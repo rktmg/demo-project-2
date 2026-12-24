@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! `cargo xtask <command>`. Replaces Gradle, aapt, d8, zipalign and apksigner for this project.
+mod api;
 mod apk;
 mod dex;
 mod licenses;
@@ -25,6 +26,8 @@ cargo xtask apk [--out FILE] [--key KEY.pem --cert CERT.pem]
 cargo xtask termux     Builds the `droiddesk` command for the Termux app (target/droiddesk-termux).
 cargo xtask shims      Builds only the programs that run inside the Ubuntu/Kali container.
 cargo xtask licenses   Updates LICENSES/RUST-CRATES.txt after a change of dependencies.
+cargo xtask api android.jar   Checks every Android name we use against a version of Android
+    (platforms/android-28/android.jar from the Android SDK).
 cargo xtask dex FILE   Writes only the glue classes, for inspection.
 cargo xtask manifest FILE   Writes only the binary manifest.
 
@@ -303,6 +306,10 @@ fn main() {
             eprintln!("{}", out.display());
             Ok(())
         }),
+        "api" => match args.next() {
+            Some(jar) => api::check(Path::new(&jar)),
+            None => Err("api needs the path of an android.jar".into()),
+        },
         "licenses" => licenses::collect(&root(), ANDROID).and_then(|t| write(&root().join("LICENSES/RUST-CRATES.txt"), t.as_bytes())),
         "dex" | "manifest" => match args.next() {
             Some(file) => write(Path::new(&file), &if command == "dex" { dex::build(droiddesk_glue::CLASSES) } else { manifest() }),

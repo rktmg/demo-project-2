@@ -14,6 +14,7 @@ aws-lc-rs = { version = "1", default-features = false, features = ["alloc", "aws
 sha1 = "0.10"
 sha2.workspace = true
 serde_json.workspace = true
+zip.workspace = true
 
 [lints]
 workspace = true
