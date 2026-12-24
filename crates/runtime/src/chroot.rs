@@ -316,34 +316,42 @@ impl ChrootRuntime {
         Ok(())
     }
 
-    /// Prepares profile and launchers in app storage, then copies them in as root.
+    /// Prepares profile and launchers in app storage, then copies them in as root. Whatever the
+    /// user changed on the desktop since the first start is kept.
     pub fn sync_home(&self, dock: &[String]) -> Result<()> {
-        let staging = self.paths.cache.join("droiddesk-xfce-profile/root");
-        let fresh = xfce::needs_install(&staging);
+        let base = self.paths.cache.join("droiddesk-xfce-profile");
+        let staging = base.join("root");
+        if xfce::needs_install(&staging) {
+            xfce::install(&staging, WALLPAPER)?;
+        }
+        // The app cannot count on being allowed to read /root itself.
+        let managed = [xfce::PANEL, xfce::GTK_CSS, xfce::WINDOW_RULE].map(|f| format!("root/{f}"));
+        let base = base.display().to_string();
+        let live = {
+            let mut args = vec!["pull", base.as_str()];
+            args.extend(managed.iter().map(String::as_str));
+            self.quietly(&args)?
+        };
+        // The panel exists since the first session, so it tells whose settings these are.
+        let fresh = !live.lines().any(|l| l == managed[0]);
+        let mut push = ["Downloads", "Documents", "Pictures", ".local"].map(|f| format!("root/{f}")).to_vec();
         if fresh {
             let mut data = vec![];
             std::io::Read::read_to_end(&mut self.platform.asset("sunset-wave-wallpaper.jpg")?, &mut data).context("read wallpaper")?;
             self.put(WALLPAPER, &data)?;
-            xfce::install(&staging, WALLPAPER)?;
+            // The staging area may be left over from an installation that was removed.
+            xfce::refresh(&staging)?;
+            push.push("root/.config".into());
         } else {
-            // Start from the panel the user has now, so only the dock launchers change.
-            let live = self.paths.rootfs().join("root/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml");
-            if let Ok(xml) = std::fs::read(live) {
-                fsutil::write(&staging.join(".config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"), xml)?;
-            }
+            push.extend([managed[0].clone(), "root/.config/xfce4/panel".into()]);
+            let updated = xfce::refresh(&staging)?.into_iter().map(|f| format!("root/{f}"));
+            push.extend(updated.filter(|f| live.lines().any(|l| l == f)));
         }
         let session = launchers::SessionHome { host: &staging, inside: "/root", launcher: LAUNCH_CLIENT };
         launchers::sync(&session, &self.platform.android_apps(), dock, |p| self.platform.app_icon_png(p))?;
-        let put = |relative: &str| {
-            let source = staging.join(relative).display().to_string();
-            self.quietly(&["put", &source, &format!("root/{relative}")]).map(drop)
-        };
-        for folder in ["Downloads", "Documents", "Pictures"] {
-            put(folder)?;
-        }
-        put(".local")?;
-        // Configuration is the user's after the first installation; only our dock is updated.
-        if fresh { put(".config") } else { put(".config/xfce4") }
+        let mut args = vec!["push", base.as_str()];
+        args.extend(push.iter().map(String::as_str));
+        self.quietly(&args).map(drop)
     }
 
     pub fn wait_ready(&self, desktop: DesktopEnv, cancel: &CancelToken, limit: Duration) -> bool {

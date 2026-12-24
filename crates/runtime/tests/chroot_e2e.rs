@@ -139,6 +139,13 @@ fn rooted_life_cycle() {
         let _ = std::process::Command::new("sh").arg("-c").arg(shot).status();
     }
 
+    // Every window has to fit a phone's screen. The file manager is the widest one, because it
+    // warns the root user in one long line.
+    engine.launch_item(droiddesk_runtime::search::Target::Folder("Documents"));
+    std::thread::sleep(Duration::from_secs(5));
+    inside(&base, "thunar -q; sleep 1");
+    assert_eq!(inside(&base, "xfconf-query -c thunar -p /last-window-maximized").trim(), "true");
+
     engine.search_packages("mousepad");
     wait(&engine, "search", 60, |m| !m.store.searching);
     assert!(engine.model().store.results.iter().any(|p| p.name == "mousepad" && p.installed));
@@ -177,9 +184,16 @@ fn rooted_life_cycle() {
     assert_eq!(inside(&base, "cat /root/Documents/note"), "original\n");
     assert_eq!(engine.model().session, SessionState::Stopped);
 
+    // What the user sets on the desktop outlives a restart, even when Android clears the cache.
+    const SETTINGS: &str = "/root/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml";
+    inside(&base, &format!("sed -i s/value=.140./value=\\\"120\\\"/ {SETTINGS}; echo mine > /root/.config/gtk-3.0/settings.ini"));
+    std::fs::remove_dir_all(base.join("app/cache/droiddesk-xfce-profile")).unwrap();
+
     // Starting again must work, and stopping must leave nothing behind.
     engine.start_session();
     wait(&engine, "second start", 60, |m| m.session == SessionState::Running);
+    assert!(inside(&base, &format!("cat {SETTINGS}")).contains("\"120\""));
+    assert_eq!(inside(&base, "cat /root/.config/gtk-3.0/settings.ini"), "mine\n");
     engine.stop_session();
     wait(&engine, "stopped", 30, |m| m.session == SessionState::Stopped);
     let left = droiddesk_process::tree::running_from(&base.join("app/files/rootfs"), &Default::default());

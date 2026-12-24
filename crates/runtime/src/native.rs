@@ -329,6 +329,7 @@ impl NativeRuntime {
             fsutil::write(&wallpaper, data)?;
             xfce::install(&home, &wallpaper.display().to_string())?;
         }
+        xfce::refresh(&home)?;
         self.sync_launchers(dock)?;
         self.sync_debian_menu();
         for entry in std::fs::read_dir(&tmp).into_iter().flatten().flatten() {

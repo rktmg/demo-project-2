@@ -12,6 +12,20 @@ pub const DOCK_SIZE_PX: u32 = 88;
 const XFCONF: &str = ".config/xfce4/xfconf/xfce-perchannel-xml";
 const CSS_START: &str = "/* DroidDesk mobile panel start */";
 const CSS_END: &str = "/* DroidDesk mobile panel end */";
+/// GTK cannot wrap the text of Thunar's "you are using the root account" bar. At full size it
+/// is wider than many phones, and a window manager does not maximize a window that does not fit.
+const CSS_RULES: &str = "\
+.xfce4-panel button {
+  padding: 4px 8px;
+}
+infobar label {
+  font-size: 65%;
+}";
+const RULE_OWNER: &str = "-- Managed by DroidDesk";
+
+pub const PANEL: &str = ".config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml";
+pub const WINDOW_RULE: &str = ".config/devilspie2/droiddesk-maximize.lua";
+pub const GTK_CSS: &str = ".config/gtk-3.0/gtk.css";
 
 pub fn needs_install(home: &Path) -> bool {
     !home.join(MARKER).exists()
@@ -40,7 +54,7 @@ pub fn install(home: &Path, wallpaper: &str) -> Result<()> {
         include_str!("../templates/60-droiddesk-monospace.conf"),
     )?;
     fsutil::write(
-        &home.join(".config/devilspie2/droiddesk-maximize.lua"),
+        &home.join(WINDOW_RULE),
         include_str!("../templates/droiddesk-maximize.lua"),
     )?;
     DesktopEntry::application("DroidDesk window fitting", "devilspie2")
@@ -69,15 +83,37 @@ pub fn install(home: &Path, wallpaper: &str) -> Result<()> {
 
 /// Adds our block to the user's GTK style sheet, replacing an older version of it.
 fn install_panel_css(home: &Path) -> Result<()> {
-    let file = home.join(".config/gtk-3.0/gtk.css");
-    let block = format!("{CSS_START}\n.xfce4-panel button {{\n  padding: 4px 8px;\n}}\n{CSS_END}\n");
+    let file = home.join(GTK_CSS);
     let existing = std::fs::read_to_string(&file).unwrap_or_default();
+    fsutil::write(&file, with_css(&existing))
+}
+
+fn with_css(existing: &str) -> String {
     let kept = match (existing.find(CSS_START), existing.find(CSS_END)) {
         (Some(start), Some(end)) if start < end => format!("{}{}", &existing[..start], &existing[end + CSS_END.len()..]),
-        _ => existing,
+        _ => existing.to_owned(),
     };
+    let block = format!("{CSS_START}\n{CSS_RULES}\n{CSS_END}\n");
     let kept = kept.trim_end();
-    fsutil::write(&file, if kept.is_empty() { block } else { format!("{kept}\n\n{block}") })
+    if kept.is_empty() { block } else { format!("{kept}\n\n{block}") }
+}
+
+/// Updates the parts we manage in a home that already has the profile and returns what changed.
+/// Everything the user can set stays, and what the user removed is not brought back.
+pub fn refresh(home: &Path) -> Result<Vec<&'static str>> {
+    let mut changed = vec![];
+    let css = std::fs::read_to_string(home.join(GTK_CSS)).unwrap_or_default();
+    if css.contains(CSS_START) && !css.contains(CSS_RULES) {
+        fsutil::write(&home.join(GTK_CSS), with_css(&css))?;
+        changed.push(GTK_CSS);
+    }
+    let rule = std::fs::read_to_string(home.join(WINDOW_RULE)).unwrap_or_default();
+    let ours = include_str!("../templates/droiddesk-maximize.lua");
+    if rule.starts_with(RULE_OWNER) && rule != ours {
+        fsutil::write(&home.join(WINDOW_RULE), ours)?;
+        changed.push(WINDOW_RULE);
+    }
+    Ok(changed)
 }
 
 /// Dark theme of the stand-alone Termux setup. Existing files are left alone.
@@ -126,9 +162,29 @@ mod tests {
         install(d.path(), "/w").unwrap();
         let text = fs::read_to_string(&css).unwrap();
         assert!(text.contains("a {}") && text.contains("b {}") && !text.contains("old") && text.matches(CSS_START).count() == 1);
-        let panel = d.path().join(XFCONF).join("xfce4-panel.xml");
+        let panel = d.path().join(PANEL);
         fs::write(&panel, "customised").unwrap();
         install(d.path(), "/w").unwrap();
         assert_eq!(fs::read_to_string(&panel).unwrap(), "customised");
+    }
+
+    #[test]
+    fn refresh_only_touches_what_is_ours() {
+        let d = tempfile::tempdir().unwrap();
+        // Nothing there: nothing is created.
+        assert!(refresh(d.path()).unwrap().is_empty() && !d.path().join(GTK_CSS).exists());
+        install(d.path(), "/w").unwrap();
+        assert!(refresh(d.path()).unwrap().is_empty());
+        // As release 2.0.0 and 1.3.1 left it, with the user's own additions.
+        let old = format!("a {{}}\n\n{CSS_START}\n.xfce4-panel button {{\n  padding: 4px 8px;\n}}\n{CSS_END}\n");
+        fs::write(d.path().join(GTK_CSS), old).unwrap();
+        fs::write(d.path().join(WINDOW_RULE), "-- Managed by DroidDesk: old\nmaximize()\n").unwrap();
+        assert_eq!(refresh(d.path()).unwrap(), [GTK_CSS, WINDOW_RULE]);
+        let css = fs::read_to_string(d.path().join(GTK_CSS)).unwrap();
+        assert!(css.starts_with("a {}") && css.contains("infobar label") && css.matches(CSS_START).count() == 1);
+        assert!(refresh(d.path()).unwrap().is_empty());
+        fs::write(d.path().join(GTK_CSS), "mine").unwrap();
+        fs::write(d.path().join(WINDOW_RULE), "-- mine").unwrap();
+        assert!(refresh(d.path()).unwrap().is_empty());
     }
 }

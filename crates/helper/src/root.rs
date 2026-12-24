@@ -67,6 +67,18 @@ pub fn run(args: &[String]) -> Result<i32> {
         }
         ("marker", [desktop]) => fsutil::write(&paths.chroot_desktop_marker(), format!("{desktop}\n")).map(|_| 0),
         ("put", [source, target]) => put(&root, Path::new(source), target).map(|_| 0),
+        ("pull", [staging, files @ ..]) => {
+            for file in files {
+                if pull(&root, file, &Path::new(staging).join(file))? {
+                    give_to_app(&paths, &Path::new(staging).join(file))?;
+                    println!("{file}");
+                }
+            }
+            Ok(0)
+        }
+        ("push", [staging, files @ ..]) => {
+            files.iter().try_for_each(|file| put(&root, &Path::new(staging).join(file), file)).map(|_| 0)
+        }
         ("snapshot", [packages]) => {
             let list = fs::read_to_string(packages).context("read package list")?;
             let list: Vec<String> = list.lines().map(str::to_owned).collect();
@@ -120,6 +132,20 @@ fn put(root: &Path, source: &Path, target: &str) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Copies a file of the root filesystem to where the app can read it. False if it is missing.
+fn pull(root: &Path, relative: &str, target: &Path) -> Result<bool> {
+    let source = droiddesk_security::safe_join(root, relative)?;
+    droiddesk_security::ensure_no_symlink_parents(root, &source)?;
+    if !fs::symlink_metadata(&source).is_ok_and(|m| m.is_file()) {
+        return Ok(false);
+    }
+    let data = fs::read(&source).context(format!("read {}", source.display()))?;
+    // The app creates the folders, so they stay its own.
+    fsutil::write_atomic(target, &data)?;
+    fsutil::set_mode(target, 0o600)?;
+    Ok(true)
 }
 
 fn pid_file(paths: &AppPaths) -> PathBuf {
