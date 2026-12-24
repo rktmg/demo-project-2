@@ -97,14 +97,20 @@ pub fn sha256_hex(data: &[u8]) -> String {
     hex(&Sha256::digest(data))
 }
 
-/// Finds a file's digest in `sha256sum` output.
-pub fn find_checksum(list: &str, file_name: &str) -> Option<String> {
-    list.lines().find_map(|line| {
-        let (sum, name) = line.split_once(char::is_whitespace)?;
-        let name = name.trim_start_matches([' ', '*']).trim_end();
-        (name.rsplit('/').next() == Some(file_name) && sum.len() == 64 && sum.bytes().all(|c| c.is_ascii_hexdigit()))
-            .then(|| sum.to_ascii_lowercase())
-    })
+/// Finds the newest file in `sha256sum` output whose name is `start`, an optional point release
+/// such as `.5`, and `end`. Returns its name and digest.
+pub fn newest_in_checksums(list: &str, start: &str, end: &str) -> Option<(String, String)> {
+    list.lines()
+        .filter_map(|line| {
+            let (sum, name) = line.split_once(char::is_whitespace)?;
+            let name = name.trim_start_matches([' ', '*']).trim_end();
+            let name = name.rsplit('/').next()?;
+            let point = name.strip_prefix(start)?.strip_suffix(end)?;
+            let point = if point.is_empty() { 0 } else { point.strip_prefix('.')?.parse::<u32>().ok()? };
+            (sum.len() == 64 && sum.bytes().all(|c| c.is_ascii_hexdigit())).then(|| (point, name.to_owned(), sum.to_ascii_lowercase()))
+        })
+        .max_by_key(|(point, ..)| *point)
+        .map(|(_, name, sum)| (name, sum))
 }
 
 /// Who is on the other end of a Unix socket.
@@ -175,10 +181,19 @@ mod tests {
     #[test]
     fn checksums() {
         assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-        let sum = "a".repeat(64);
-        let list = format!("{} *other.tar.gz\n{sum} *base-arm64.tar.gz\n", "b".repeat(64));
-        assert_eq!(find_checksum(&list, "base-arm64.tar.gz"), Some(sum));
-        assert_eq!(find_checksum(&list, "missing"), None);
+        let line = |c: &str, name: &str| format!("{} *{name}\n", c.repeat(64));
+        let list = [
+            line("b", "base-24.04.10-arm64.tar.gz"),
+            line("A", "base-24.04.9-arm64.tar.gz"),
+            line("c", "base-24.04.11-armhf.tar.gz"),
+            line("d", "base-24.04.x-arm64.tar.gz"),
+            format!("{} *base-24.04.12-arm64.tar.gz\n", "short"),
+        ]
+        .concat();
+        let newest = newest_in_checksums(&list, "base-24.04", "-arm64.tar.gz");
+        assert_eq!(newest, Some(("base-24.04.10-arm64.tar.gz".into(), "b".repeat(64))));
+        assert_eq!(newest_in_checksums(&line("e", "kali-minimal-arm64.tar.xz"), "kali-minimal", "-arm64.tar.xz").unwrap().0, "kali-minimal-arm64.tar.xz");
+        assert_eq!(newest_in_checksums(&list, "missing", "-arm64.tar.gz"), None);
     }
 
     #[test]

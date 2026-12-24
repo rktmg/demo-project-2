@@ -1,39 +1,54 @@
 # Release compliance
 
-Work needed before an APK can be distributed. This is not legal advice.
+What the licenses of the bundled files ask for, and how it is met. This is not legal advice.
 
-## Bundled binaries
+## Bundled files that are not built from this repository
 
-| File | SHA-256 |
-|---|---|
-| `vendor/arm64-v8a/libXlorie.so` | `36dad3cb3637e8d33d5deb26c4d8805582884b45cc1db3aff2cbc5f9fd2651a6` |
-| `assets/bootstrap-aarch64.zip` | `b6706d470a3e3fcf7cd5c056757c25abd0f61687a40f90ce809289efcc6969fd` |
+| File | SHA-256 | Origin |
+|---|---|---|
+| `vendor/arm64-v8a/libXlorie.so` | `36dad3cb3637e8d33d5deb26c4d8805582884b45cc1db3aff2cbc5f9fd2651a6` | Termux:X11, commit `455aeee7` with one local change |
+| `assets/bootstrap-aarch64.zip` | `b6706d470a3e3fcf7cd5c056757c25abd0f61687a40f90ce809289efcc6969fd` | Termux, release `bootstrap-2026.07.12-r1+apt.android-7`, unmodified |
+| `assets/sunset-wave-wallpaper.jpg` | `4c87bdbaf6fa4c1a19043e9959dcdf834c60004ee5c511d96df2932cc805a0be` | Pexels photo 29612109 by Steve A Johnson, resized |
 
-Both are identical to the files in DroidDesk 1.3.1. Change this table with the files.
+All are identical to the files in DroidDesk 1.3.1. A test compares this table with the files.
 
-## Provenance of libXlorie.so
+## Obligations
 
-The file names NDK r28c as its compiler. Its registered functions, their signatures and the
-class names it looks up match Termux:X11 near commit
-[`4d5af156`](https://github.com/termux/termux-x11/commit/4d5af1563678db9790195fb2b6aa52db0071ea34)
-of 27 May 2026. This is an inference from comparing the binary with the source, **not a build
-record**: local changes cannot be excluded. Whoever built it should record the commit and any
-patches, or the library should be built again.
+| Part | License | What it asks for | Where it is met |
+|---|---|---|---|
+| DroidDesk | GPL-3.0-only | License text, notices, source of the exact version, build instructions | `LICENSE`, `NOTICE.md`, this repository, `docs/BUILDING.md`; About screen in the app |
+| `libXlorie.so` | GPL-3.0 | The same, including the local change | `vendor/libXlorie/README.md` with commit, submodules, patch and commands; About screen |
+| Libraries inside it | MIT, BSD and similar | Copyright notices and license texts | `LICENSES/XLORIE.txt`; About screen |
+| Input code from Chromium | BSD-3-Clause | Notice and disclaimer | `THIRD_PARTY_NOTICES.md`; About screen |
+| 79 packages of the bootstrap | GPL-2.0, GPL-3.0, LGPL and others | License texts and corresponding source | Texts are in the archive itself. `LICENSES/BOOTSTRAP.txt` names the recipe and the source archive with checksum for each version; About screen |
+| Rust libraries, fonts | MIT, Apache-2.0, OFL and others | Notices and texts | `LICENSES/RUST-CRATES.txt`; About screen |
+| Wallpaper | Pexels License | No sale or redistribution of the picture itself on photo or wallpaper platforms. Changes and use in apps are allowed; no attribution needed | Not a free license in the sense of the GPL, but the picture is a separate file. Stores that only take free artwork, such as F-Droid, will want another one |
 
-## Open before a public release
+GPL-3.0 section 6 (d) allows pointing to a server run by someone else for the source, as long as
+it stays available. If a listed source disappears, the project has to provide it.
 
-- [ ] Record or rebuild `libXlorie.so` with its exact source, submodules and patches. GPL-3.0
-      requires offering this source.
-- [ ] Publish a list of the bootstrap's packages with versions and sources. Better: build it for
-      `com.orailnoor.droiddesk`, which would also remove the need for `hook`.
-- [ ] Confirm that bundling the wallpaper fits the Pexels License, or replace it.
-- [ ] Publish the matching source archive next to the APK.
-- [ ] Have a maintainer or lawyer review this list.
+## To do for every release
+
+- [ ] Publish the source archive of the exact version next to the APK.
+- [ ] Sign with the project's own key. Users can only update from 1.3.1 with that key.
+- [ ] Check that the links in `vendor/libXlorie/README.md` and `LICENSES/BOOTSTRAP.txt` work.
+
+## Still open
+
+- [ ] **Safety copy of the sources.** The project does not host copies of the sources of
+      `libXlorie.so` and the bootstrap yet. Uploading them next to the APK makes it independent of
+      other servers. The machine used here could not reach several of them.
+- [ ] **Build `libXlorie.so` from its source** with the NDK. Its origin was proven by comparison,
+      not by building it again. An own build would end any doubt.
+- [ ] Have a maintainer or lawyer review this file.
 
 ## Done
 
 - [x] GPL-3.0 license, notices and attribution
 - [x] In-app legal screen with all texts
+- [x] Exact source, version, local change and licenses of `libXlorie.so`
+- [x] Exact release, versions, licenses and sources of the bootstrap
+- [x] Author and license of the wallpaper
 - [x] Libraries of unknown origin removed (`libtalloc.so`, `libandroid-shmem.so`)
 - [x] License list of all Rust libraries, generated from `Cargo.lock`
 - [x] Source and build of every other native file is in this repository

@@ -186,15 +186,6 @@ impl DesktopEnv {
             Self::Kde => &["plasmashell"],
         }
     }
-    /// Package whose presence means the desktop is installed (Debian names).
-    pub fn marker_package(self) -> &'static str {
-        match self {
-            Self::Xfce4 => "xfce4",
-            Self::Lxqt => "lxqt",
-            Self::Mate => "mate-desktop-environment",
-            Self::Kde => "plasma-desktop",
-        }
-    }
     /// Packages of the Termux repositories (main and x11) for the non-root runtime.
     pub fn termux_packages(self) -> &'static [&'static str] {
         match self {
@@ -209,9 +200,21 @@ impl DesktopEnv {
             Self::Xfce4 => &[
                 "xfce4", "xfce4-terminal", "xfce4-whiskermenu-plugin", "thunar", "mousepad", "devilspie2",
             ],
-            Self::Lxqt => &["lxqt", "qterminal", "pcmanfm-qt", "featherpad"],
+            // `lxqt` itself would bring a login manager and hundreds of packages more. Recommended
+            // packages are not installed, so a window manager must be named.
+            Self::Lxqt => &["lxqt-core", "openbox", "qterminal", "pcmanfm-qt", "featherpad"],
             Self::Mate => &["mate-desktop-environment", "mate-terminal"],
-            Self::Kde => &["plasma-desktop", "konsole", "dolphin"],
+            Self::Kde => &["plasma-desktop", "kwin-x11", "systemsettings", "konsole", "dolphin"],
+        }
+    }
+    /// Wanted where the distribution has them.
+    pub fn optional_debian_packages(self) -> &'static [&'static str] {
+        match self {
+            Self::Xfce4 => &[],
+            Self::Lxqt => &["lximage-qt", "lxqt-archiver", "pavucontrol-qt", "breeze-icon-theme"],
+            Self::Mate => &["pluma"],
+            // Newer releases of Plasma have the X11 session in a package of its own.
+            Self::Kde => &["plasma-session-x11", "kate"],
         }
     }
 }
@@ -243,17 +246,18 @@ impl Distro {
             Self::Kali => "Kali Linux (NetHunter Minimal)",
         }
     }
-    pub fn url(self) -> &'static str {
+    /// Folder with the published images and their checksum list `SHA256SUMS`.
+    pub fn folder(self) -> &'static str {
         match self {
-            Self::Ubuntu => "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.4-base-arm64.tar.gz",
-            Self::Kali => "https://kali.download/nethunter-images/current/rootfs/kali-nethunter-rootfs-minimal-arm64.tar.xz",
+            Self::Ubuntu => "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release",
+            Self::Kali => "https://kali.download/nethunter-images/current/rootfs",
         }
     }
-    /// Published checksum list next to the image, used to verify the download.
-    pub fn checksums_url(self) -> &'static str {
+    /// Start and end of the image's name. Ubuntu puts the point release in between.
+    pub fn image_name(self) -> (&'static str, &'static str) {
         match self {
-            Self::Ubuntu => "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/SHA256SUMS",
-            Self::Kali => "https://kali.download/nethunter-images/current/rootfs/SHA256SUMS",
+            Self::Ubuntu => ("ubuntu-base-24.04", "-base-arm64.tar.gz"),
+            Self::Kali => ("kali-nethunter-rootfs-minimal", "-arm64.tar.xz"),
         }
     }
     pub fn archive_name(self) -> &'static str {

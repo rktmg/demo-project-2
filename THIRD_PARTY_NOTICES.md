@@ -5,9 +5,11 @@ Update this file whenever a bundled component changes.
 ## Bundled
 
 **Termux:X11 server, `libXlorie.so`**
-GPL-3.0, <https://github.com/termux/termux-x11>. Includes the X.Org server and its libraries
-under MIT-style licenses. Binary taken unchanged from DroidDesk 1.3.1. Its exact source revision
-is not recorded; see COMPLIANCE.md.
+GPL-3.0, Copyright the Termux:X11 contributors.
+<https://github.com/termux/termux-x11/tree/455aeee72caa1f81aef74dffe158b0b68179ae6e>, with one local
+change. `vendor/libXlorie/README.md` lists the source of every part. It includes the X.Org server,
+its libraries, pixman, libepoxy, libtirpc, bzip2 and libandroid-shmem under MIT and BSD-style
+licenses, whose notices are in `LICENSES/XLORIE.txt`.
 
 **Termux:X11 input handling, restated in Rust**
 GPL-3.0. Derived in part from Chromium: Copyright 2013 The Chromium Authors. All rights reserved.
@@ -28,11 +30,14 @@ IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISI
 OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 **Termux bootstrap, `bootstrap-aarch64.zip`**
-Many packages under their own licenses, whose texts are inside at `share/doc/`.
-<https://github.com/termux/termux-packages>
+Release `bootstrap-2026.07.12-r1+apt.android-7`, unmodified. 79 packages under their own licenses,
+whose texts are inside at `share/doc/` and `share/LICENSES/`. `LICENSES/BOOTSTRAP.txt` lists version,
+license and source of each one.
+<https://github.com/termux/termux-packages/tree/ac0c611f678d1e9555e3d394616c3fca9995770d>
 
 **Wallpaper "sunset wave"**
-Pexels photo 29612109, resized. Pexels License: free to use and modify; unaltered copies may not be
+Pexels photo 29612109, "Vibrant Abstract 3D Render of Ribbon-Like Structure" by Steve A Johnson,
+resized. Pexels License: free to use and modify; unaltered copies may not be
 sold or offered on other photo or wallpaper platforms.
 <https://www.pexels.com/photo/29612109/>
 

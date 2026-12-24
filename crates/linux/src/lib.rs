@@ -5,6 +5,7 @@
 pub mod bootstrap;
 pub mod chroot;
 pub mod debian;
+pub mod defaults;
 pub mod desktop_entry;
 pub mod dpkg_shim;
 pub mod elf;

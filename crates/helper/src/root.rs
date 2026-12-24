@@ -160,10 +160,18 @@ fn live_session(paths: &AppPaths) -> Option<i32> {
 
 /// Ends everything that runs inside the root filesystem; its mounts go away with it.
 fn stop(paths: &AppPaths) {
-    let pids = tree::running_in_root(&paths.rootfs());
-    tree::terminate(&pids, Duration::from_secs(2));
-    // Children born while the first round was dying.
-    tree::terminate(&tree::running_in_root(&paths.rootfs()), Duration::ZERO);
+    let root = paths.rootfs();
+    tree::terminate(&tree::running_in_root(&root), Duration::from_secs(2));
+    // A session that is still starting has children while it dies. On a slow or busy phone one
+    // more round is not enough.
+    for _ in 0..50 {
+        let pids = tree::running_in_root(&root);
+        if pids.is_empty() {
+            break;
+        }
+        tree::terminate(&pids, Duration::ZERO);
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let _ = fs::remove_file(pid_file(paths));
     chroot::detach_leftovers(&paths.rootfs());
 }

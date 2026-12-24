@@ -3,7 +3,7 @@
 use crate::platform::Platform;
 use droiddesk_core::{fsutil, AppPaths, DesktopEnv, Error, IoContext, Progress, Result, SubProgress};
 use droiddesk_gpu as gpu;
-use droiddesk_linux::{bootstrap, debian, env, launchers, menu_bridge, relocate, xfce};
+use droiddesk_linux::{bootstrap, debian, defaults, env, launchers, menu_bridge, relocate, xfce};
 use droiddesk_package_manager::{Apt, Database, Runner};
 use droiddesk_process::{self as process, tree, CancelToken, CommandSpec, Env, Output, Service};
 use std::collections::HashSet;
@@ -16,6 +16,8 @@ const DISPLAY_PACKAGES: &[&str] = &["xorg-xrandr", "pulseaudio", "xclip"];
 const XRESOURCES: &str = "Xft.dpi: 140\nXcursor.size: 32\n";
 const TOOL_PACKAGES: &[&str] = &["git", "wget", "curl", "openssh", "htop", "python", "clang"];
 const FREEDRENO: &str = "mesa-vulkan-icd-freedreno";
+/// Reading the package lists takes long on a slow phone.
+const QUERY_LIMIT: Duration = Duration::from_secs(180);
 const WALLPAPER: &str = ".local/share/backgrounds/droiddesk-ubuntu-touch.jpg";
 
 pub struct NativeRuntime {
@@ -45,7 +47,7 @@ impl Runner for PrefixRunner<'_> {
         process::run(&spec, self.cancel, &mut |d| self.progress.log(&String::from_utf8_lossy(d)))
     }
     fn query(&self, argv: &[&str]) -> Result<Output> {
-        process::run(&self.runtime.command(argv).timeout(Duration::from_secs(60)), self.cancel, &mut |_| {})
+        process::run(&self.runtime.command(argv).timeout(QUERY_LIMIT), self.cancel, &mut |_| {})
     }
     fn after_unpack(&self) {
         relocate::relocate_prefix(&self.runtime.paths);
@@ -336,6 +338,11 @@ impl NativeRuntime {
             xfce::install(&home, &wallpaper.display().to_string())?;
         }
         xfce::refresh(&home)?;
+        for (path, text) in defaults::files(desktop) {
+            if !home.join(path).exists() {
+                fsutil::write(&home.join(path), text)?;
+            }
+        }
         self.sync_launchers(desktop, dock)?;
         self.sync_debian_menu();
         for entry in std::fs::read_dir(&tmp).into_iter().flatten().flatten() {

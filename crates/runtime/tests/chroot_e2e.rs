@@ -69,6 +69,15 @@ impl Platform for HostPlatform {
     fn repaint(&self) {}
 }
 
+/// `DROIDDESK_SLOW` multiplies every time limit, for emulated processors.
+fn slow() -> u64 {
+    std::env::var("DROIDDESK_SLOW").ok().and_then(|v| v.parse().ok()).unwrap_or(1)
+}
+
+fn emulated() -> bool {
+    slow() > 1
+}
+
 fn wait(engine: &Engine, what: &str, secs: u64, mut done: impl FnMut(&Model) -> bool) {
     let start = Instant::now();
     let mut shown = String::new();
@@ -87,7 +96,7 @@ fn wait(engine: &Engine, what: &str, secs: u64, mut done: impl FnMut(&Model) -> 
             if let Some(e) = &m.setup_error {
                 panic!("{e}\n{}", m.setup.as_ref().map(|t| t.log.as_str().to_owned()).unwrap_or_default());
             }
-            assert!(start.elapsed().as_secs() < secs, "timed out: {what}; notice {:?}", m.notice);
+            assert!(start.elapsed().as_secs() < secs * slow(), "timed out: {what}; notice {:?}", m.notice);
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -113,42 +122,70 @@ fn rooted_life_cycle() {
     wait(&engine, "root probed", 20, |m| m.root == Some(true));
     let mounts = std::fs::read_to_string("/proc/mounts").unwrap().lines().count();
 
-    engine.start_setup(true, Distro::Ubuntu, DesktopEnv::Xfce4);
+    // `DROIDDESK_DESKTOP` chooses another desktop; its own tools are then not looked at.
+    let desktop = std::env::var("DROIDDESK_DESKTOP").map_or(DesktopEnv::Xfce4, |d| DesktopEnv::from_id(&d).unwrap());
+    let xfce = desktop == DesktopEnv::Xfce4;
+    engine.start_setup(true, Distro::Ubuntu, desktop);
     wait(&engine, "setup finished", 1500, |m| m.setup_done);
-    assert_eq!(engine.model().desktop, Some(DesktopEnv::Xfce4));
+    assert_eq!(engine.model().desktop, Some(desktop));
     engine.dismiss_setup();
 
     engine.start_session();
     wait(&engine, "desktop running", 60, |m| m.session != SessionState::Starting);
     assert_eq!(engine.model().session, SessionState::Running, "{:?}", engine.model().notice);
-    std::thread::sleep(Duration::from_secs(8));
+    std::thread::sleep(Duration::from_secs(8 * slow()));
+    // QEMU's own threads keep an emulated program from joining the session's mount namespace.
+    // What happens inside a running session can then not be looked at.
+    let xfce = xfce && !emulated();
+    if emulated() {
+        engine.stop_session();
+        wait(&engine, "stopped", 60, |m| m.session == SessionState::Stopped);
+    }
     println!("processes: {}", inside(&base, "ps -eo comm= | sort -u | tr \"\\n\" \" \""));
 
     // A dock launcher inside the session reaches the Android side.
     inside(&base, "droiddesk-launch com.android.chrome; droiddesk-launch action:wifi");
     std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(*launched.lock().unwrap(), ["com.android.chrome", "setting:wifi"]);
-    let dock = inside(&base, "xfconf-query -c xfce4-panel -p /plugins/plugin-30/items");
-    assert!(dock.contains("droiddesk-android-com.android.chrome.desktop"), "{dock}");
-    engine.set_dock(vec![]);
-    wait(&engine, "dock updated", 30, |m| m.notice.as_ref().is_some_and(|n| n.text == "Dock updated"));
-    assert!(!inside(&base, "xfconf-query -c xfce4-panel -p /panels/panel-2/plugin-ids").contains("30"));
+    if !emulated() {
+        assert_eq!(*launched.lock().unwrap(), ["com.android.chrome", "setting:wifi"]);
+    }
+    if xfce {
+        let dock = inside(&base, "xfconf-query -c xfce4-panel -p /plugins/plugin-30/items");
+        assert!(dock.contains("droiddesk-android-com.android.chrome.desktop"), "{dock}");
+        engine.set_dock(vec![]);
+        wait(&engine, "dock updated", 30, |m| m.notice.as_ref().is_some_and(|n| n.text == "Dock updated"));
+        assert!(!inside(&base, "xfconf-query -c xfce4-panel -p /panels/panel-2/plugin-ids").contains("30"));
+    }
     if let Ok(shot) = std::env::var("DROIDDESK_SCREENSHOT") {
         engine.launch_item(droiddesk_runtime::search::Target::Folder("Documents"));
-        std::thread::sleep(Duration::from_secs(5));
+        std::thread::sleep(Duration::from_secs(8 * slow()));
         let _ = std::process::Command::new("sh").arg("-c").arg(shot).status();
     }
 
-    // Every window has to fit a phone's screen. The file manager is the widest one, because it
-    // warns the root user in one long line.
-    engine.launch_item(droiddesk_runtime::search::Target::Folder("Documents"));
-    std::thread::sleep(Duration::from_secs(5));
-    inside(&base, "thunar -q; sleep 1");
-    assert_eq!(inside(&base, "xfconf-query -c thunar -p /last-window-maximized").trim(), "true");
+    if xfce {
+        // Every window has to fit a phone's screen. The file manager is the widest one, because it
+        // warns the root user in one long line.
+        engine.launch_item(droiddesk_runtime::search::Target::Folder("Documents"));
+        std::thread::sleep(Duration::from_secs(5 * slow()));
+        inside(&base, "thunar -q; sleep 1");
+        assert_eq!(inside(&base, "xfconf-query -c thunar -p /last-window-maximized").trim(), "true");
+    }
+
+    // Updates of the distribution itself, including programs that the other runtime holds back.
+    engine.check_upgrades(true);
+    wait(&engine, "updates listed", 300, |m| m.store.upgrades_checked);
+    let pending = engine.model().store.upgrades.len();
+    println!("{pending} updates");
+    if pending > 0 {
+        engine.upgrade_all();
+        wait(&engine, "updated", 3600, |m| m.package_task.is_none() && m.store.upgrades_checked);
+        assert_eq!(engine.model().store.upgrades, [], "{:?}", engine.model().notice);
+        assert_eq!(engine.model().session == SessionState::Running, !emulated());
+    }
 
     engine.search_packages("mousepad");
     wait(&engine, "search", 60, |m| !m.store.searching);
-    assert!(engine.model().store.results.iter().any(|p| p.name == "mousepad" && p.installed));
+    assert!(engine.model().store.results.iter().any(|p| p.name == "mousepad" && p.installed == (desktop == DesktopEnv::Xfce4)));
     engine.install_package("sl");
     wait(&engine, "package installed", 300, |m| m.package_task.is_none());
     assert!(inside(&base, "ls /usr/games/sl").contains("sl"), "{:?}", engine.model().notice);
@@ -186,18 +223,22 @@ fn rooted_life_cycle() {
 
     // What the user sets on the desktop outlives a restart, even when Android clears the cache.
     const SETTINGS: &str = "/root/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml";
-    inside(&base, &format!("sed -i s/value=.140./value=\\\"120\\\"/ {SETTINGS}; echo mine > /root/.config/gtk-3.0/settings.ini"));
-    std::fs::remove_dir_all(base.join("app/cache/droiddesk-xfce-profile")).unwrap();
+    if xfce {
+        inside(&base, &format!("sed -i s/value=.140./value=\\\"120\\\"/ {SETTINGS}; echo mine > /root/.config/gtk-3.0/settings.ini"));
+        std::fs::remove_dir_all(base.join("app/cache/droiddesk-xfce-profile")).unwrap();
+    }
 
     // Starting again must work, and stopping must leave nothing behind.
     engine.start_session();
     wait(&engine, "second start", 60, |m| m.session == SessionState::Running);
-    assert!(inside(&base, &format!("cat {SETTINGS}")).contains("\"120\""));
-    assert_eq!(inside(&base, "cat /root/.config/gtk-3.0/settings.ini"), "mine\n");
+    if xfce {
+        assert!(inside(&base, &format!("cat {SETTINGS}")).contains("\"120\""));
+        assert_eq!(inside(&base, "cat /root/.config/gtk-3.0/settings.ini"), "mine\n");
+    }
     engine.stop_session();
     wait(&engine, "stopped", 30, |m| m.session == SessionState::Stopped);
     let left = droiddesk_process::tree::running_from(&base.join("app/files/rootfs"), &Default::default());
     assert!(left.is_empty(), "{left:?}");
     assert_eq!(std::fs::read_to_string("/proc/mounts").unwrap().lines().count(), mounts);
-    assert!(!droiddesk_process::tree::all_running(&["xfdesktop"]));
+    assert!(!droiddesk_process::tree::all_running(desktop.ready_processes()));
 }

@@ -1,0 +1,6 @@
+<?xml version="1.1" encoding="UTF-8"?>
+
+<!-- The phone is the only screen. Turning it must not open the display settings. -->
+<channel name="displays" version="1.0">
+  <property name="Notify" type="int" value="0"/>
+</channel>

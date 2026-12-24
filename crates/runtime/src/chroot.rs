@@ -5,7 +5,7 @@ use crate::http::Http;
 use crate::platform::Platform;
 use droiddesk_core::{fsutil, AppPaths, DesktopEnv, Distro, Error, IoContext, Progress, Result, SubProgress};
 use droiddesk_helper::protocol::Parser;
-use droiddesk_linux::{chroot::LAUNCH_CLIENT, desktop_entry::{self, DesktopEntry}, launchers, rootfs, snapshot, xfce};
+use droiddesk_linux::{chroot::LAUNCH_CLIENT, defaults, desktop_entry::{self, DesktopEntry}, launchers, rootfs, snapshot, xfce};
 use droiddesk_package_manager::{Apt, Database, Runner};
 use droiddesk_process::{self as process, CancelToken, CommandSpec, Output, Service};
 use droiddesk_security as security;
@@ -16,8 +16,10 @@ use std::time::Duration;
 
 const CORE_PACKAGES: &[&str] = &["locales", "ca-certificates", "wget", "curl", "dbus-x11", "xclip", "x11-utils", "x11-xserver-utils", "procps", "desktop-file-utils"];
 const GRAPHICS_PACKAGES: &[&str] = &["mesa-vulkan-drivers", "libgl1-mesa-dri", "libglx-mesa0", "libgl1", "vulkan-tools"];
-const LOOK_PACKAGES: &[&str] = &["papirus-icon-theme", "adwaita-icon-theme-full", "fonts-noto-core", "fonts-dejavu-core"];
+const LOOK_PACKAGES: &[&str] = &["papirus-icon-theme", "fonts-noto-core", "fonts-dejavu-core"];
 const TOOL_PACKAGES: &[&str] = &["git", "nano", "htop", "wget", "curl", "python3", "python3-pip", "openssh-client", "sudo"];
+/// Reading the package lists takes long on a slow phone.
+const QUERY_LIMIT: Duration = Duration::from_secs(180);
 const WALLPAPER: &str = "/usr/share/backgrounds/droiddesk/ubuntu-touch.jpg";
 
 pub struct ChrootRuntime {
@@ -53,7 +55,7 @@ impl Runner for RootRunner<'_> {
         self.exec(argv, limit, false)
     }
     fn query(&self, argv: &[&str]) -> Result<Output> {
-        self.exec(argv, Some(Duration::from_secs(60)), true)
+        self.exec(argv, Some(QUERY_LIMIT), true)
     }
     fn relocated(&self) -> bool {
         false
@@ -159,16 +161,22 @@ impl ChrootRuntime {
             optional(apt.install(GRAPHICS_PACKAGES, &part(0.50, 0.08)))?;
             progress.step(0.58, &format!("Installing {}...", desktop.label()));
             apt.install(desktop.debian_packages(), &part(0.58, 0.24))?;
-            progress.step(0.82, "Installing HiDPI icon theme...");
-            for package in LOOK_PACKAGES {
-                // Names differ between distributions; each one is a bonus.
-                optional(apt.install(&[package], &part(0.82, 0.02)))?;
+            // The names of these differ between distributions; each one is a bonus.
+            progress.step(0.82, "Installing icons and fonts...");
+            for package in desktop.optional_debian_packages().iter().chain(LOOK_PACKAGES) {
+                if apt.is_available(package) {
+                    optional(apt.install(&[package], &part(0.82, 0.02)))?;
+                }
             }
             progress.step(0.90, "Installing Desktop Essentials tools...");
             optional(apt.install(TOOL_PACKAGES, &part(0.90, 0.07)))?;
             progress.step(0.97, "Cleaning up...");
             optional(apt.clean())
         })?;
+        // Plasma for one is about to give up X11.
+        if !self.paths.rootfs().join("usr/bin").join(desktop.session_program()).exists() {
+            return Err(Error::NotReady(format!("This {} has no {} for X11. Choose another desktop.", distro.label(), desktop.label())));
+        }
         self.quietly(&["marker", desktop.id()])?;
         progress.step(1.0, &format!("{} installed", desktop.label()));
         Ok(())
@@ -181,35 +189,8 @@ impl ChrootRuntime {
 
     fn download(&self, http: &Http, distro: Distro, cancel: &CancelToken, progress: &dyn Progress) -> Result<PathBuf> {
         let target = self.paths.downloads().join(distro.archive_name());
-        progress.step(0.0, "Connecting to download server...");
-        let name = distro.url().rsplit('/').next().unwrap_or_default();
-        let sum = match http.text(distro.checksums_url(), 1 << 20) {
-            Ok(list) => security::find_checksum(&list, name),
-            Err(e) => {
-                log::warn!("checksum list: {e}");
-                None
-            }
-        };
-        let sum = sum.ok_or_else(|| Error::Network(format!("no published checksum for {name}; not installing an unverified system")))?;
-        for attempt in 0..2 {
-            http.download(distro.url(), &target, None, cancel, &mut |done, total| {
-                let mb = |b: u64| b / (1 << 20);
-                match total {
-                    Some(total) if total > 0 => progress.step(
-                        done as f32 / total as f32,
-                        &format!("Downloading {}: {} MB / {} MB", distro.label(), mb(done), mb(total)),
-                    ),
-                    _ => progress.step(0.0, &format!("Downloading {}: {} MB", distro.label(), mb(done))),
-                }
-            })?;
-            if security::sha256_file(&target)? == sum {
-                return Ok(target);
-            }
-            // A resumed file may mix two releases of the image; try once from scratch.
-            fsutil::remove_any(&target)?;
-            log::warn!("checksum mismatch on attempt {attempt}");
-        }
-        Err(Error::Network("the downloaded system image is damaged".into()))
+        fetch_image(http, distro.folder(), distro.image_name(), &target, distro.label(), cancel, progress)?;
+        Ok(target)
     }
 
     /// Writes a root-owned file through a staged copy.
@@ -327,12 +308,31 @@ impl ChrootRuntime {
         if desktop == DesktopEnv::Xfce4 {
             push.extend(self.stage_xfce(&base, &staging)?);
         }
+        push.extend(self.stage_defaults(desktop, &base)?);
         let base = base.display().to_string();
         let session = launchers::SessionHome { host: &staging, inside: "/root", launcher: LAUNCH_CLIENT, desktop };
         launchers::sync(&session, &self.platform.android_apps(), dock, |p| self.platform.app_icon_png(p))?;
         let mut args = vec!["push", base.as_str()];
         args.extend(push.iter().map(String::as_str));
         self.quietly(&args).map(drop)
+    }
+
+    /// Stages the default settings that the user does not have yet and returns their paths.
+    fn stage_defaults(&self, desktop: DesktopEnv, base: &Path) -> Result<Vec<String>> {
+        let files: Vec<_> = defaults::files(desktop).iter().map(|(path, text)| (format!("root/{path}"), *text)).collect();
+        if files.is_empty() {
+            return Ok(vec![]);
+        }
+        let base_arg = base.display().to_string();
+        let mut args = vec!["pull", base_arg.as_str()];
+        args.extend(files.iter().map(|(path, _)| path.as_str()));
+        let live = self.quietly(&args)?;
+        let mut push = vec![];
+        for (path, text) in files.into_iter().filter(|(path, _)| !live.lines().any(|l| l == path)) {
+            fsutil::write(&base.join(&path), text)?;
+            push.push(path);
+        }
+        Ok(push)
     }
 
     /// Brings the staged profile together with what is on the desktop now and returns the files
@@ -408,6 +408,32 @@ impl ChrootRuntime {
     }
 }
 
+/// Downloads the newest image that `folder`'s checksum list names, continuing an earlier attempt.
+fn fetch_image(http: &Http, folder: &str, name: (&str, &str), target: &Path, label: &str, cancel: &CancelToken, progress: &dyn Progress) -> Result<()> {
+    progress.step(0.0, "Connecting to download server...");
+    let list = http.text(&format!("{folder}/SHA256SUMS"), 1 << 20)?;
+    let (file, sum) = security::newest_in_checksums(&list, name.0, name.1)
+        .ok_or_else(|| Error::Network(format!("no published checksum for {label}; not installing an unverified system")))?;
+    for attempt in 0..2 {
+        http.download(&format!("{folder}/{file}"), target, None, cancel, &mut |done, total| {
+            let mb = |b: u64| b / (1 << 20);
+            match total {
+                Some(total) if total > 0 => {
+                    progress.step(done as f32 / total as f32, &format!("Downloading {label}: {} MB / {} MB", mb(done), mb(total)));
+                }
+                _ => progress.step(0.0, &format!("Downloading {label}: {} MB", mb(done))),
+            }
+        })?;
+        if security::sha256_file(target)? == sum {
+            return Ok(());
+        }
+        // A resumed file may mix two releases of the image; try once from scratch.
+        fsutil::remove_any(target)?;
+        log::warn!("checksum mismatch on attempt {attempt}");
+    }
+    Err(Error::Network("the downloaded system image is damaged".into()))
+}
+
 /// Failure of a nice-to-have step is logged; cancellation still stops everything.
 fn optional(result: Result<()>) -> Result<()> {
     match result {
@@ -416,5 +442,49 @@ fn optional(result: Result<()>) -> Result<()> {
             Ok(())
         }
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http::tests::{reply, server};
+    use droiddesk_core::NoProgress;
+
+    const NAME: (&str, &str) = ("base-24.04", "-arm64.tar.gz");
+
+    fn fetch(list: String, image: &'static [u8], target: &Path) -> Result<()> {
+        let url = server(move |path, range| match (path, range) {
+            ("/f/SHA256SUMS", _) => reply("200 OK", list.as_bytes()),
+            ("/f/base-24.04.5-arm64.tar.gz", None) => reply("200 OK", image),
+            ("/f/base-24.04.5-arm64.tar.gz", Some(r)) => {
+                let from: usize = r.trim_start_matches("bytes=").trim_end_matches('-').parse().unwrap();
+                reply("206 Partial Content", &image[from..])
+            }
+            _ => reply("404 Not Found", b""),
+        });
+        fetch_image(&Http::insecure_for_tests(), &format!("{url}/f"), NAME, target, "Test", &CancelToken::new(), &NoProgress)
+    }
+
+    #[test]
+    fn the_newest_image_is_fetched_and_verified() {
+        let d = tempfile::tempdir().unwrap();
+        let target = d.path().join("image");
+        let image = b"a complete image";
+        let list = |sum: &str| format!("{} *base-24.04.4-arm64.tar.gz\n{sum} *base-24.04.5-arm64.tar.gz\n", "0".repeat(64));
+        let good = list(&security::sha256_hex(image));
+        fetch(good.clone(), image, &target).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), image);
+        // Continues an interrupted download.
+        std::fs::write(&target, &image[..6]).unwrap();
+        fetch(good.clone(), image, &target).unwrap();
+        // The interrupted download was an older release: starts again.
+        std::fs::write(&target, b"older ").unwrap();
+        fetch(good, image, &target).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), image);
+        // Never keeps something that is not what was published.
+        assert!(fetch(list(&"1".repeat(64)), image, &target).unwrap_err().to_string().contains("damaged"));
+        assert!(!target.exists());
+        assert!(fetch("".into(), image, &target).unwrap_err().to_string().contains("no published checksum"));
     }
 }

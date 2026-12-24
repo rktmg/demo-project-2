@@ -39,7 +39,7 @@ pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
                     app.changing_desktop = !app.changing_desktop;
                 }
                 if app.changing_desktop {
-                    change_desktop(app, ui, p, m, actions);
+                    egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 0)).show(ui, |ui| change_desktop(app, ui, p, m, actions));
                 }
             }
             if widgets::row(ui, p, Lead::Icon(icon::PLAY, SUCCESS), "Open automatically", "Start the desktop when DroidDesk opens", Trail::Switch(s.auto_start_desktop)).clicked() {

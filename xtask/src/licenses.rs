@@ -85,3 +85,43 @@ pub fn collect(root: &Path, target: &str) -> Result<String, String> {
     }
     Ok(all)
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::{read, root};
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+
+    fn text(path: &str) -> String {
+        String::from_utf8(read(&root().join(path)).unwrap()).unwrap()
+    }
+
+    /// Whoever replaces one of these files must also say where the new one comes from.
+    #[test]
+    fn bundled_binaries_are_the_documented_ones() {
+        let compliance = text("COMPLIANCE.md");
+        for file in ["vendor/arm64-v8a/libXlorie.so", "assets/bootstrap-aarch64.zip", "assets/sunset-wave-wallpaper.jpg"] {
+            let sum: String = Sha256::digest(read(&root().join(file)).unwrap()).iter().map(|b| format!("{b:02x}")).collect();
+            assert!(compliance.contains(&sum), "{file} has SHA-256 {sum}, which COMPLIANCE.md does not list");
+            if file.ends_with(".so") {
+                assert!(text("vendor/libXlorie/README.md").contains(&sum));
+            }
+        }
+    }
+
+    #[test]
+    fn every_bootstrap_package_has_a_source() {
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(read(&root().join("assets/bootstrap-aarch64.zip")).unwrap())).unwrap();
+        let mut status = String::new();
+        zip.by_name("var/lib/dpkg/status").unwrap().read_to_string(&mut status).unwrap();
+        let list = text("LICENSES/BOOTSTRAP.txt");
+        let field = |p: &str, name: &str| p.lines().find_map(|l| l.strip_prefix(name)).unwrap_or_default().trim().to_owned();
+        let packages: Vec<&str> = status.split("\n\n").filter(|p| p.contains("Package: ")).collect();
+        assert_eq!(packages.len(), 79);
+        for p in packages {
+            let head = format!("\n{} {}\n    Recipe: ", field(p, "Package:"), field(p, "Version:"));
+            let entry = list.split_once(&head).unwrap_or_else(|| panic!("{head} is not in LICENSES/BOOTSTRAP.txt")).1;
+            assert!(entry.lines().nth(1).unwrap().starts_with("    Source: "), "{head}");
+        }
+    }
+}

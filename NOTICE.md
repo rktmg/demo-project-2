@@ -11,7 +11,7 @@ artwork and behaviour.
 DroidDesk incorporates and builds on Termux:X11, which is licensed under GPL-3.0:
 
 - `vendor/arm64-v8a/libXlorie.so` is its X server and renderer, in binary form and unmodified by
-  the rewrite.
+  the rewrite. `vendor/libXlorie/README.md` tells its exact source.
 - The finger gestures in `crates/display` and the on-screen keyboard logic in `crates/android`
   restate its input classes in Rust. Parts of those classes came from Chromium, Copyright The
   Chromium Authors, under a BSD-style license; see THIRD_PARTY_NOTICES.md.

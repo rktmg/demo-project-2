@@ -85,6 +85,11 @@ impl<'a> Apt<'a> {
         self.runner.run(&["dpkg", "--configure", "-a"], Some(CONFIGURE_LIMIT))?.check("dpkg --configure").map(drop)
     }
 
+    /// Whether the package lists know this package.
+    pub fn is_available(&self, package: &str) -> bool {
+        is_safe_package_name(package) && self.runner.query(&["apt-cache", "show", "--no-all-versions", package]).is_ok_and(|o| o.success())
+    }
+
     pub fn is_installed(&self, package: &str) -> bool {
         self.runner.database().is_installed(package)
     }

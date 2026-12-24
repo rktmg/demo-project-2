@@ -20,7 +20,8 @@ use jni::objects::{GlobalRef, JObject, JValue};
 use jni::JNIEnv;
 use std::os::fd::{AsRawFd, IntoRawFd};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::time::Duration;
 
 const MATCH_PARENT: i32 = -1;
@@ -127,7 +128,7 @@ impl Screen for OverlayScreen {
     fn after(&mut self, _: &egui::Context, _: bool) {
         for action in self.actions.drain(..) {
             match action {
-                OverlayAction::Keys(keys) => post(0, move |env| send_keys(env, &keys)),
+                OverlayAction::Keys(keys) => send_keys(&keys),
                 OverlayAction::ShowKeyboard => post(0, |env| show_keyboard(env, true)),
                 OverlayAction::NextInputMode => {
                     let next = self.engine.settings().input_mode.next();
@@ -255,7 +256,7 @@ pub fn pause(env: &mut JNIEnv) {
         let mode = i.gestures.mode();
         (i.keyboard.release_all(), i.gestures.set_mode(mode))
     });
-    send_keys(env, &keys);
+    send_keys(&keys);
     send(env, &buttons);
 }
 
@@ -447,28 +448,52 @@ fn send(env: &mut JNIEnv, actions: &[Action]) {
     }
 }
 
-pub fn send_keys(env: &mut JNIEnv, keys: &[KeyAction]) {
-    let Some(view) = lorie() else { return };
-    for k in keys {
-        let result = match k {
-            // libXlorie indexes a table of 304 entries with the key code, unchecked.
-            KeyAction::Key { code, .. } if !(0..304).contains(code) => Ok(()),
-            KeyAction::Key { scan, code, down } => {
-                call(env, view.as_obj(), "sendKeyEvent", "(IIZI)Z", &[JValue::Int(*scan), JValue::Int(*code), JValue::Bool((*down).into()), JValue::Int(0)]).map(drop)
+/// Hands keys and text to the X server, in order and without waiting: the library sleeps 2.5 ms
+/// after every character, and a long text pasted by the keyboard would freeze the screen.
+pub fn send_keys(keys: &[KeyAction]) {
+    static QUEUE: OnceLock<Option<Mutex<Sender<Vec<KeyAction>>>>> = OnceLock::new();
+    if keys.is_empty() || lorie().is_none() {
+        return;
+    }
+    if keys.iter().any(|k| matches!(k, KeyAction::Text(_))) {
+        TYPED.store(true, Ordering::Relaxed);
+    }
+    let queue = QUEUE.get_or_init(|| {
+        let (tx, rx) = channel::<Vec<KeyAction>>();
+        let thread = std::thread::Builder::new().name("keys".into()).spawn(move || {
+            for keys in rx {
+                logged("key", jvm::with(|env| type_keys(env, &keys)));
             }
-            KeyAction::Text(text) => {
-                TYPED.store(true, Ordering::Relaxed);
-                env.byte_array_from_slice(text.as_bytes())
-                    .map_err(err)
-                    .and_then(|bytes| call(env, view.as_obj(), "sendTextEvent", "([B)V", &[(&*bytes).into()]).map(drop))
-            }
-        };
-        logged("key", result);
+        });
+        logged("key thread", thread.map_err(|e| Error::other(e.to_string()))).map(|_| Mutex::new(tx))
+    });
+    if let Some(q) = queue {
+        let _ = lock(q).send(keys.to_vec());
     }
 }
 
+fn type_keys(env: &mut JNIEnv, keys: &[KeyAction]) -> Result<()> {
+    for k in keys {
+        // The desktop may have closed in the meantime.
+        let Some(view) = lorie() else { return Ok(()) };
+        match k {
+            // libXlorie indexes a table of 304 entries with the key code, unchecked.
+            KeyAction::Key { code, .. } if !(0..304).contains(code) => {}
+            KeyAction::Key { scan, code, down } => {
+                call(env, view.as_obj(), "sendKeyEvent", "(IIZI)Z", &[JValue::Int(*scan), JValue::Int(*code), JValue::Bool((*down).into()), JValue::Int(0)])?;
+            }
+            KeyAction::Text(text) => {
+                let bytes = env.byte_array_from_slice(text.as_bytes()).map_err(err)?;
+                call(env, view.as_obj(), "sendTextEvent", "([B)V", &[(&*bytes).into()])?;
+                env.delete_local_ref(bytes).map_err(err)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Text from the on-screen keyboard: remove `back` characters, then type.
-pub fn typed(env: &mut JNIEnv, back: usize, text: &str) {
+pub fn typed(back: usize, text: &str) {
     use droiddesk_display::keys::code::DEL;
     let mut keys = vec![];
     for _ in 0..back {
@@ -481,26 +506,26 @@ pub fn typed(env: &mut JNIEnv, back: usize, text: &str) {
         repaint();
     }
     TYPED.store(true, Ordering::Relaxed);
-    send_keys(env, &keys);
+    send_keys(&keys);
 }
 
 /// One press and release, then one-shot modifiers let go.
-pub fn tap_key(env: &mut JNIEnv, code: i32) {
+pub fn tap_key(code: i32) {
     let mut keys: Vec<_> = [true, false].map(|down| KeyAction::Key { scan: 0, code, down }).into();
     let extra = EXTRA.read().unwrap_or_else(PoisonError::into_inner).clone();
     if let Some(extra) = extra {
         keys.extend(lock(&extra).typed());
         repaint();
     }
-    send_keys(env, &keys);
+    send_keys(&keys);
 }
 
 /// True when the key went to Linux.
-pub fn key(env: &mut JNIEnv, event: KeyInput) -> bool {
+pub fn key(event: KeyInput) -> bool {
     match with_input(|i| i.keyboard.handle(event)) {
         KeyResult::System => false,
         KeyResult::Send(keys) => {
-            send_keys(env, &keys);
+            send_keys(&keys);
             true
         }
     }

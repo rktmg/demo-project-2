@@ -42,6 +42,7 @@ pub fn install(home: &Path, wallpaper: &str) -> Result<()> {
         ("xfwm4.xml", include_str!("../templates/xfwm4.xml")),
         ("xsettings.xml", include_str!("../templates/xsettings.xml")),
         ("xfce4-terminal.xml", include_str!("../templates/xfce4-terminal.xml")),
+        ("displays.xml", include_str!("../templates/displays.xml")),
     ] {
         fsutil::write(&xfconf.join(name), content)?;
     }

@@ -337,3 +337,33 @@ fn textures_survive_losing_the_window() {
     assert!(bright > 5000, "white text is drawn, got {bright} bright pixels");
 }
 
+
+#[test]
+fn every_desktop_can_be_chosen_without_root_and_changed_later() {
+    let mut rig = Rig::new();
+    rig.engine.model().root = Some(false);
+    rig.settle();
+    rig.tap("Set up desktop");
+    assert!(rig.sees("XFCE desktop"), "{}", rig.all_text());
+    rig.tap("LXQt");
+    assert!(rig.sees("LXQt desktop") && rig.sees("layout and dock come with XFCE only"));
+    shoot(&mut rig, "15-choose-desktop");
+
+    let mut rig = Rig::new();
+    installed(&rig);
+    rig.settle();
+    rig.tap("Settings");
+    rig.tap("Desktop environment");
+    assert!(rig.sees("XFCE is in use"), "{}", rig.all_text());
+    rig.tap("MATE");
+    shoot(&mut rig, "16-change-desktop");
+    rig.engine.model().session = SessionState::Running;
+    rig.settle();
+    assert!(rig.sees("Stop the desktop first"));
+    rig.engine.model().session = SessionState::Stopped;
+    rig.settle();
+    rig.tap("Install and use MATE");
+    let settings = rig.engine.settings();
+    assert_eq!(settings.desktop, DesktopEnv::Mate);
+    rig.engine.cancel_setup();
+}

@@ -437,7 +437,7 @@ fn edit<T>(env: &mut JNIEnv, connection: &JObject, f: impl FnOnce(&mut Ime) -> (
         f(slot.get_or_insert_default())
     };
     for e in &edits {
-        apply(env, kind, e);
+        apply(kind, e);
     }
     if !reports.is_empty() {
         logged("cursor", report(env, kind, &reports));
@@ -445,11 +445,11 @@ fn edit<T>(env: &mut JNIEnv, connection: &JObject, f: impl FnOnce(&mut Ime) -> (
     out
 }
 
-fn apply(env: &mut JNIEnv, kind: i32, e: &Edit) {
+fn apply(kind: i32, e: &Edit) {
     let key = match e {
         Edit::Type { back, text } => {
             if kind == KIND_X11 {
-                desktop::typed(env, *back, text);
+                desktop::typed(*back, text);
             } else if let Some(s) = surface_of(kind) {
                 s.events(surface::typed_events(*back, text));
             }
@@ -461,7 +461,7 @@ fn apply(env: &mut JNIEnv, kind: i32, e: &Edit) {
         Edit::Right => code::DPAD_RIGHT,
     };
     if kind == KIND_X11 {
-        desktop::tap_key(env, key);
+        desktop::tap_key(key);
     } else if let Some(s) = surface_of(kind) {
         let mut events = surface::key_events(key, 0, true);
         events.extend(surface::key_events(key, 0, false));
@@ -566,7 +566,7 @@ extern "system" fn view_key_pre_ime(env: Env, this: Obj, event: Obj) -> jboolean
     guard(env, "key", 0, |env| {
         if kind(env, &this) == KIND_X11 {
             if let Some(k) = key_input(env, &event) {
-                if desktop::key(env, k) {
+                if desktop::key(k) {
                     return Ok(1);
                 }
             }
@@ -719,7 +719,7 @@ extern "system" fn ime_key(env: Env, this: Obj, event: Obj) -> jboolean {
     guard(env, "ime", 0, |env| {
         let Some(k) = key_input(env, &event) else { return Ok(0) };
         let taken = if kind(env, &this) == KIND_X11 {
-            desktop::key(env, k)
+            desktop::key(k)
         } else {
             let events = surface::key_events(k.code, k.unicode, k.down);
             let any = !events.is_empty();

@@ -1,0 +1,326 @@
+Packages in assets/bootstrap-aarch64.zip
+
+This is the unmodified bootstrap of Termux, release bootstrap-2026.07.12-r1+apt.android-7.
+All 79 package versions are those of termux-packages at that tag, commit
+ac0c611f678d1e9555e3d394616c3fca9995770d, and all 3197 files match the checksums inside.
+
+Recipes and patches of every package, which together with the sources below are the
+corresponding source:
+https://github.com/termux/termux-packages/tree/ac0c611f678d1e9555e3d394616c3fca9995770d
+The folder is packages/<recipe>. "In the recipe" means that the folder holds the source itself.
+License texts are in the archive, below share/doc and share/LICENSES.
+If a source has moved, ask at https://github.com/orailnoor/DroidDesk/issues
+
+pcre2 10.47
+    Recipe: pcre2    License: BSD 3-Clause
+    Source: https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.47/pcre2-10.47.tar.bz2
+            SHA-256 47fe8c99461250d42f89e6e8fdaeba9da057855d06eb7fc08d9ca03fd08d7bc7
+libandroid-selinux 14.0.0.11-1
+    Recipe: libandroid-selinux    License: Public Domain
+    Source: https://android.googlesource.com/platform/external/selinux
+libandroid-support 29-1
+    Recipe: libandroid-support    License: Apache-2.0, MIT
+    Source: https://github.com/termux/libandroid-support/archive/refs/tags/v29.tar.gz
+            SHA-256 8f74ce0f9cf70ec29f548696c248cac0ba560a2d8916a0fe1cf9316d5f167a80
+    Source: https://github.com/termux/wcwidth/archive/refs/tags/v4.tar.gz
+            SHA-256 08489e00f797ffb3b71f9c1894c83e5ebe12c90a2ee0e1f9dc7c6eb29a2ff1a8
+libc++ 29
+    Recipe: libc++    License: NCSA
+    Source: https://dl.google.com/android/repository/android-ndk-r29-linux.zip
+            SHA-256 4abbbcdc842f3d4879206e9695d52709603e52dd68d3c1fff04b3b5e7a308ecf
+libgmp 6.3.0-2
+    Recipe: libgmp    License: LGPL-3.0
+    Source: https://mirrors.kernel.org/gnu/gmp/gmp-6.3.0.tar.xz
+            SHA-256 a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898
+libiconv 1.18-1
+    Recipe: libiconv    License: LGPL-2.1, GPL-3.0
+    Source: https://mirrors.kernel.org/gnu/libiconv/libiconv-1.18.tar.gz
+            SHA-256 3b08f5f4f9b4eb82f151a7040bfd6fe6c6fb922efe4b1659c66ea933276965e8
+ca-certificates 1:2026.05.14
+    Recipe: ca-certificates    License: MPL-2.0
+    Source: https://curl.se/ca/cacert-2026-05-14.pem
+            SHA-256 86a1f3366afac7c6f8ae9f3c779ac221129328c43f0ab2b8817eb2f362a5025c
+zlib 1.3.2
+    Recipe: zlib    License: ZLIB
+    Source: https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.xz
+            SHA-256 d7a0654783a4da529d1bb793b7ad9c3318020af77667bcae35f95d0e42a792f3
+openssl 1:3.6.3
+    Recipe: openssl    License: Apache-2.0
+    Source: https://github.com/openssl/openssl/releases/download/openssl-3.6.3/openssl-3.6.3.tar.gz
+            SHA-256 243a86649cf6f23eeb6a2ff2456e09e5d77dd9018a54d3d96b0c6bdd6ba6c7f1
+coreutils 9.11-1
+    Recipe: coreutils    License: GPL-3.0
+    Source: https://mirrors.kernel.org/gnu/coreutils/coreutils-9.11.tar.xz
+            SHA-256 394024eda0a5955217ceda9cd1201e65dc8fa3aa29c2951135a49521d57c3cc3
+libbz2 1.0.8-8
+    Recipe: libbz2    License: BSD
+    Source: https://fossies.org/linux/misc/bzip2-1.0.8.tar.xz
+            SHA-256 47fd74b2ff83effad0ddf62074e6fad1f6b4a77a96e121ab421c20a216371a1f
+bzip2 1.0.8-8
+    Recipe: libbz2    License: BSD
+    Source: https://fossies.org/linux/misc/bzip2-1.0.8.tar.xz
+            SHA-256 47fd74b2ff83effad0ddf62074e6fad1f6b4a77a96e121ab421c20a216371a1f
+diffutils 3.12-2
+    Recipe: diffutils    License: GPL-3.0
+    Source: https://mirrors.kernel.org/gnu/diffutils/diffutils-3.12.tar.xz
+            SHA-256 7c8b7f9fc8609141fdea9cece85249d308624391ff61dedaf528fcb337727dfd
+gzip 1.14-1
+    Recipe: gzip    License: GPL-3.0
+    Source: https://mirrors.kernel.org/gnu/gzip/gzip-1.14.tar.xz
+            SHA-256 01a7b881bd220bfdf615f97b8718f80bdfd3f6add385b993dcf6efd14e8c0ac6
+ncurses 6.6.20260307+really6.5.20250830
+    Recipe: ncurses    License: MIT
+    Source: https://github.com/ThomasDickey/ncurses-snapshots/archive/5f58399b2de47ed14bdfe3a0cb149293b27893d5.tar.gz
+            SHA-256 28cd102efe6a2610e830cc79cf270da6ff0427b2022900a9a36d2761522f9576
+    Source: https://dist.schmorp.de/rxvt-unicode/Attic/rxvt-unicode-9.31.tar.bz2
+            SHA-256 aaa13fcbc149fe0f3f391f933279580f74a96fd312d6ed06b8ff03c2d46672e8
+less 704
+    Recipe: less    License: GPL-3.0, custom
+    Source: https://www.greenwoodsoftware.com/less/less-704.tar.gz
+            SHA-256 20a0b0a2bb2525fa53c7eee9beb854b4c9cf172eabb209af7020743547bfe9fb
+liblzma 5.8.3
+    Recipe: liblzma    License: LGPL-2.1, GPL-2.0, GPL-3.0
+    Source: https://github.com/tukaani-project/xz/releases/download/v5.8.3/xz-5.8.3.tar.xz
+            SHA-256 fff1ffcf2b0da84d308a14de513a1aa23d4e9aa3464d17e64b9714bfdd0bbfb6
+libmd 1.1.0-1
+    Recipe: libmd    License: custom
+    Source: https://archive.hadrons.org/software/libmd/libmd-1.1.0.tar.xz
+            SHA-256 1bd6aa42275313af3141c7cf2e5b964e8b1fd488025caf2f971f43b00776b332
+attr 2.5.2-1
+    Recipe: attr    License: GPL-2.0
+    Source: http://download.savannah.gnu.org/releases/attr/attr-2.5.2.tar.gz
+            SHA-256 39bf67452fa41d0948c2197601053f48b3d78a029389734332a6309a680c6c87
+libacl 2.3.2
+    Recipe: libacl    License: LGPL-2.1, GPL-2.0
+    Source: https://download.savannah.gnu.org/releases/acl/acl-2.3.2.tar.gz
+            SHA-256 5f2bdbad629707aa7d85c623f994aa8a1d2dec55a73de5205bac0bf6058a2f7c
+libandroid-glob 0.6-3
+    Recipe: libandroid-glob    License: BSD 3-Clause
+    Source: in the recipe
+tar 1.35-2
+    Recipe: tar    License: GPL-3.0
+    Source: https://mirrors.kernel.org/gnu/tar/tar-1.35.tar.xz
+            SHA-256 4d62ff37342ec7aed748535323930c7cf94acf71c3591882b26a7ea50f3edc16
+xz-utils 5.8.3
+    Recipe: liblzma    License: LGPL-2.1, GPL-2.0, GPL-3.0
+    Source: https://github.com/tukaani-project/xz/releases/download/v5.8.3/xz-5.8.3.tar.xz
+            SHA-256 fff1ffcf2b0da84d308a14de513a1aa23d4e9aa3464d17e64b9714bfdd0bbfb6
+zstd 1.5.7-1
+    Recipe: zstd    License: GPL-2.0
+    Source: https://github.com/facebook/zstd/archive/refs/tags/v1.5.7.tar.gz
+            SHA-256 37d7284556b20954e56e1ca85b80226768902e2edabd3b649e9e72c0c9012ee3
+dpkg 1.22.6-5
+    Recipe: dpkg    License: GPL-2.0
+    Source: git+https://salsa.debian.org/dpkg-team/dpkg.git
+findutils 4.10.0-1
+    Recipe: findutils    License: GPL-3.0
+    Source: https://mirrors.kernel.org/gnu/findutils/findutils-4.10.0.tar.xz
+            SHA-256 1387e0b67ff247d2abde998f90dfbf70c1491391a59ddfecb8ae698789f0a4f5
+libgpg-error 1.58
+    Recipe: libgpg-error    License: LGPL-2.1
+    Source: https://www.gnupg.org/ftp/gcrypt/libgpg-error/libgpg-error-1.58.tar.bz2
+            SHA-256 f943aea9a830a8bd938e5124b579efaece24a3225ff4c3d27611a80ce1260c27
+libassuan 3.0.2-1
+    Recipe: libassuan    License: GPL-2.0
+    Source: https://www.gnupg.org/ftp/gcrypt/libassuan/libassuan-3.0.2.tar.bz2
+            SHA-256 d2931cdad266e633510f9970e1a2f346055e351bb19f9b78912475b8074c36f6
+libgcrypt 1.11.2-1
+    Recipe: libgcrypt    License: GPL-2.0, LGPL-2.1, BSD 3-Clause, MIT, Public Domain
+    Source: https://www.gnupg.org/ftp/gcrypt/libgcrypt/libgcrypt-1.11.2.tar.bz2
+            SHA-256 6ba59dd192270e8c1d22ddb41a07d95dcdbc1f0fb02d03c4b54b235814330aac
+libnpth 1.6-3
+    Recipe: libnpth    License: LGPL-2.0
+    Source: https://www.gnupg.org/ftp/gcrypt/npth/npth-1.6.tar.bz2
+            SHA-256 1393abd9adcf0762d34798dc34fdcf4d0d22a8410721e76f1e3afcd1daa4e2d1
+gpgv 2.5.17
+    Recipe: gnupg    License: GPL-3.0
+    Source: https://www.gnupg.org/ftp/gcrypt/gnupg/gnupg-2.5.17.tar.bz2
+            SHA-256 2c1fbe20e2958fd8fb53cf37d7c38e84a900edc0d561a1c4af4bc3a10888685d
+grep 3.12-3
+    Recipe: grep    License: GPL-3.0
+    Source: https://mirrors.kernel.org/gnu/grep/grep-3.12.tar.xz
+            SHA-256 2649b27c0e90e632eadcd757be06c6e9a4f48d941de51e7c0f83ff76408a07b9
+libnettle 4.0+really3.10.2
+    Recipe: libnettle    License: GPL-2.0, LGPL-3.0
+    Source: https://mirrors.kernel.org/gnu/nettle/nettle-3.10.2.tar.gz
+            SHA-256 fe9ff51cb1f2abb5e65a6b8c10a92da0ab5ab6eaf26e7fc2b675c45f1fb519b5
+libunistring 1.3-1
+    Recipe: libunistring    License: LGPL-3.0, GPL-2.0
+    Source: https://mirrors.kernel.org/gnu/libunistring/libunistring-1.3.tar.xz
+            SHA-256 f245786c831d25150f3dfb4317cda1acc5e3f79a5da4ad073ddca58886569527
+libidn2 2.3.8-1
+    Recipe: libidn2    License: LGPL-3.0, GPL-2.0, GPL-3.0
+    Source: https://mirrors.kernel.org/gnu/libidn/libidn2-2.3.8.tar.gz
+            SHA-256 f557911bf6171621e1f72ff35f5b1825bb35b52ed45325dcdee931e5d3c0787a
+libevent 2.1.13
+    Recipe: libevent    License: BSD 3-Clause
+    Source: https://github.com/libevent/libevent/archive/refs/tags/release-2.1.13-stable.tar.gz
+            SHA-256 1a0885e17dc78afbaeddf13cf849f9238bbc24acdc178464a0d1934d7c5ffbd5
+libnghttp2 1.69.0
+    Recipe: libnghttp2    License: MIT
+    Source: https://github.com/nghttp2/nghttp2/releases/download/v1.69.0/nghttp2-1.69.0.tar.xz
+            SHA-256 1fb324b6ec2c56f6bde0658f4139ffd8209fa9e77ce98fd7a5f63af8d0e508ad
+libngtcp2 1.24.0
+    Recipe: libngtcp2    License: MIT
+    Source: https://github.com/ngtcp2/ngtcp2/releases/download/v1.24.0/ngtcp2-1.24.0.tar.gz
+            SHA-256 be7bf725d0108cf65a43e7f439ecb7ce791fea0bbe9b51dfaa1f272903b5ef8b
+resolv-conf 1.3
+    Recipe: resolv-conf    License: Public Domain
+    Source: in the recipe
+libunbound 1.25.1-1
+    Recipe: libunbound    License: BSD 3-Clause
+    Source: https://nlnetlabs.nl/downloads/unbound/unbound-1.25.1.tar.gz
+            SHA-256 0fe8b6277b0959cfd17562debac0aa5f71e0b02dc4ffa9c60271c583edab586f
+libgnutls 3.8.13
+    Recipe: libgnutls    License: LGPL-2.1, GPL-3.0
+    Source: https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-3.8.13.tar.xz
+            SHA-256 ffed8ec1bf09c2426d4f14aae377de4753b53e537d685e604e99a8b16ca9c97e
+liblz4 1.10.0-1
+    Recipe: liblz4    License: GPL-2.0
+    Source: https://github.com/lz4/lz4/archive/refs/tags/v1.10.0.tar.gz
+            SHA-256 537512904744b35e232912055ccf8ec66d768639ff3abe5788d90d792ec5f48b
+sed 4.9-2
+    Recipe: sed    License: GPL-3.0
+    Source: https://mirrors.kernel.org/gnu/sed/sed-4.9.tar.xz
+            SHA-256 6e226b732e1cd739464ad6862bd1a1aba42d7982922da7a53519631d24975181
+termux-keyring 3.13
+    Recipe: termux-keyring    License: Apache-2.0
+    Source: in the recipe
+termux-licenses 2.1
+    Recipe: termux-licenses    License: GPL-3.0
+    Source: in the recipe
+xxhash 0.8.3-1
+    Recipe: xxhash    License: BSD, GPL-2.0
+    Source: https://github.com/Cyan4973/xxHash/archive/refs/tags/v0.8.3.tar.gz
+            SHA-256 aae608dfe8213dfd05d909a57718ef82f30722c392344583d3f39050c7f29a80
+apt 2.8.1-2
+    Recipe: apt    License: GPL-2.0
+    Source: https://salsa.debian.org/apt-team/apt/-/archive/2.8.1/apt-2.8.1.tar.bz2
+            SHA-256 87ca18392c10822a133b738118505f7d04e0b31ba1122bf5d32911311cb2dc7e
+readline 8.3.3
+    Recipe: readline    License: GPL-3.0
+    Source: https://mirrors.kernel.org/gnu/readline/readline-8.3.tar.gz
+            SHA-256 fe5383204467828cd495ee8d1d3c037a7eba1389c22bc6a041f627976f9061cc
+libnghttp3 1.17.0
+    Recipe: libnghttp3    License: MIT
+    Source: https://github.com/ngtcp2/nghttp3/releases/download/v1.17.0/nghttp3-1.17.0.tar.xz
+            SHA-256 e8b798272b9282045cb83577dcf7bd7fcd22bb3a43aec0eb1a24f675b4cef0b8
+libssh2 1.11.1-2
+    Recipe: libssh2    License: BSD 3-Clause
+    Source: https://www.libssh2.org/download/libssh2-1.11.1.tar.gz
+            SHA-256 d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7
+libcurl 8.21.0
+    Recipe: libcurl    License: MIT
+    Source: https://github.com/curl/curl/releases/download/curl-8_21_0/curl-8.21.0.tar.xz
+            SHA-256 aa1b66a70eace83dc624508745646c08ae561de512ab403adffb93ac87fc72e6
+curl 8.21.0
+    Recipe: libcurl    License: MIT
+    Source: https://github.com/curl/curl/releases/download/curl-8_21_0/curl-8.21.0.tar.xz
+            SHA-256 aa1b66a70eace83dc624508745646c08ae561de512ab403adffb93ac87fc72e6
+dash 0.5.12-2
+    Recipe: dash    License: BSD 3-Clause
+    Source: https://git.kernel.org/pub/scm/utils/dash/dash.git/snapshot/dash-0.5.12.tar.gz
+            SHA-256 0d632f6b945058d84809cac7805326775bd60cb4a316907d0bd4228ff7107154
+libmpfr 4.2.1-1
+    Recipe: libmpfr    License: LGPL-3.0
+    Source: https://mirrors.kernel.org/gnu/mpfr/mpfr-4.2.1.tar.xz
+            SHA-256 277807353a6726978996945af13e52829e3abd7a9a5b7fb2793894e18f1fcbb2
+gawk 5.3.2
+    Recipe: gawk    License: GPL-3.0
+    Source: https://mirrors.kernel.org/gnu/gawk/gawk-5.3.2.tar.xz
+            SHA-256 f8c3486509de705192138b00ef2c00bbbdd0e84c30d5c07d23fc73a9dc4cc9cc
+procps 3.3.17-6
+    Recipe: procps    License: LGPL-2.0
+    Source: https://sourceforge.net/projects/procps-ng/files/Production/procps-ng-3.3.17.tar.xz
+            SHA-256 4518b3e7aafd34ec07d0063d250fd474999b20b200218c3ae56f5d2113f141b4
+psmisc 23.7-1
+    Recipe: psmisc    License: GPL-2.0
+    Source: https://fossies.org/linux/misc/psmisc-23.7.tar.xz
+            SHA-256 58c55d9c1402474065adae669511c191de374b0871eec781239ab400b907c327
+termux-am 0.8.0-2
+    Recipe: termux-am    License: Apache-2.0
+    Source: https://github.com/termux/TermuxAm/archive/refs/tags/v0.8.0.tar.gz
+            SHA-256 7d4cfa2bfff93d5fc89fc89e537d2c072e08918276b140b7ed48ea45ebfbe8f3
+termux-am-socket 1.5.0-1
+    Recipe: termux-am-socket    License: GPL-3.0
+    Source: https://github.com/termux/termux-am-socket/archive/refs/tags/1.5.0.tar.gz
+            SHA-256 5175023c7fd675492451a72d06b75c772f257685b69fe117227bae5a5e6f5494
+termux-core 0.4.0-1
+    Recipe: termux-core    License: MIT
+    Source: https://github.com/termux/termux-core-package/archive/refs/tags/v0.4.0.tar.gz
+            SHA-256 af6299f341292ca98d1748a06e342fe29fbc9eb485a7c1ba5c9f91ba72b4f44a
+termux-exec 1:2.5.0-1
+    Recipe: termux-exec    License: Apache-2.0
+    Source: https://github.com/termux/termux-exec-package/archive/refs/tags/v2.5.0.tar.gz
+            SHA-256 5c5eeb1565ad4379ce227ee3017f9fe88611c03ca91f00b8a3fadcf6f7396f51
+libandroid-posix-semaphore 0.1-4
+    Recipe: libandroid-posix-semaphore    License: MIT
+    Source: in the recipe
+libcap-ng 2:0.9.3
+    Recipe: libcap-ng    License: LGPL-2.1
+    Source: https://github.com/stevegrubb/libcap-ng/archive/refs/tags/v0.9.3.tar.gz
+            SHA-256 fe11ebbb55904763b3532f19069f13ec319042634620180a03bd4653d301563e
+libsmartcols 2.42.1-4
+    Recipe: util-linux    License: GPL-3.0-or-later, GPL-2.0-or-later, LGPL-2.1-or-later, BSD 3-Clause, BSD, ISC
+    Source: https://www.kernel.org/pub/linux/utils/util-linux/v2.42/util-linux-2.42.1.tar.xz
+            SHA-256 82e9158eb12a9b0b569d84e1687fed9dd18fe89ccd8ef5ac3427218a7c0d7f7f
+util-linux 2.42.1-4
+    Recipe: util-linux    License: GPL-3.0-or-later, GPL-2.0-or-later, LGPL-2.1-or-later, BSD 3-Clause, BSD, ISC
+    Source: https://www.kernel.org/pub/linux/utils/util-linux/v2.42/util-linux-2.42.1.tar.xz
+            SHA-256 82e9158eb12a9b0b569d84e1687fed9dd18fe89ccd8ef5ac3427218a7c0d7f7f
+dialog 1.3-20260107-1
+    Recipe: dialog    License: LGPL-2.1
+    Source: https://invisible-island.net/archives/dialog/dialog-1.3-20260107.tgz
+            SHA-256 78b3dd18d95e50f0be8f9b9c1e7cffe28c9bf1cdf20d5b3ef17279c4da35c5b5
+termux-tools 1.46.0+really1.45.0-1
+    Recipe: termux-tools    License: GPL-3.0
+    Source: https://github.com/termux/termux-tools/archive/refs/tags/v1.45.0.tar.gz
+            SHA-256 1ae29b1b875d95cc626dae323b45a2ace759969862d96094b2fa6d13bffe20d2
+bash 5.3.9-1
+    Recipe: bash    License: GPL-3.0
+    Source: https://mirrors.kernel.org/gnu/bash/bash-5.3.tar.gz
+            SHA-256 0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba
+command-not-found 3.5.0-1
+    Recipe: command-not-found    License: Apache-2.0
+    Source: https://github.com/termux/command-not-found/archive/refs/tags/v3.5.0.tar.gz
+            SHA-256 1c3681c9c5046a2f9ecaa250361e78cdc30ba2baabc0dfa11accfb6982721b13
+ed 1.22.5
+    Recipe: ed    License: GPL-2.0
+    Source: https://mirrors.kernel.org/gnu/ed/ed-1.22.5.tar.lz
+            SHA-256 56e107ddc2f29dad6690376c15bf9751509e1ee3b8241710e44edbe5c3a158cc
+debianutils 5.23.2-1
+    Recipe: debianutils    License: GPL-2.0
+    Source: https://deb.debian.org/debian/pool/main/d/debianutils/debianutils_5.23.2.tar.xz
+            SHA-256 79e524b7526dba2ec5c409d0ee52ebec135815cf5b2907375d444122e0594b69
+dos2unix 7.5.6
+    Recipe: dos2unix    License: BSD 2-Clause
+    Source: https://waterlander.net/dos2unix/files/dos2unix-7.5.6.tar.gz
+            SHA-256 63650acbd0c7fa8623429bcbf93a888e3351a1cad0f556cf41876f5673dd7d0b
+inetutils 2.7
+    Recipe: inetutils    License: GPL-3.0
+    Source: https://mirrors.kernel.org/gnu/inetutils/inetutils-2.7.tar.gz
+            SHA-256 a156be1cde3c5c0ffefc262180d9369a60484087907aa554c62787d2f40ec086
+libtirpc 1.3.7-1
+    Recipe: libtirpc    License: BSD
+    Source: https://downloads.sourceforge.net/sourceforge/libtirpc/libtirpc-1.3.7.tar.bz2
+            SHA-256 b47d3ac19d3549e54a05d0019a6c400674da716123858cfdb6d3bdd70a66c702
+lsof 4.99.7
+    Recipe: lsof    License: custom
+    Source: https://github.com/lsof-org/lsof/archive/refs/tags/4.99.7/lsof-4.99.7.tar.gz
+            SHA-256 bac1b0acbc50aede42fc97dffaa0b0475e97973e36a6351de5f349c6155afc68
+nano 9.1
+    Recipe: nano    License: GPL-3.0
+    Source: https://nano-editor.org/dist/latest/nano-9.1.tar.xz
+            SHA-256 5f47764274cb7532349ce0aa20ec10f1e8e851a6e9fa3eb66812c43d196db042
+net-tools 2.10.0-1
+    Recipe: net-tools    License: GPL-2.0
+    Source: https://sourceforge.net/projects/net-tools/files/net-tools-2.10.tar.xz
+            SHA-256 b262435a5241e89bfa51c3cabd5133753952f7a7b7b93f32e08cb9d96f580d69
+patch 2.8-1
+    Recipe: patch    License: GPL-2.0
+    Source: https://mirrors.kernel.org/gnu/patch/patch-2.8.tar.xz
+            SHA-256 f87cee69eec2b4fcbf60a396b030ad6aa3415f192aa5f7ee84cad5e11f7f5ae3
+unzip 6.0-10
+    Recipe: unzip    License: BSD
+    Source: https://downloads.sourceforge.net/infozip/unzip60.tar.gz
+            SHA-256 036d96991646d0449ed0aa952e4fbe21b476ce994abc276e49d30e686708bd37
