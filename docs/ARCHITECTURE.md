@@ -28,7 +28,7 @@
 | `x11` | X server environment, connection hand-over, screen size | none |
 | `display` | Gestures, keys, scaling | none |
 | `runtime` | The engine: state, tasks, store, updates. Independent of Android through the `Platform` trait | none |
-| `ui` | Screens and overlay with egui; EGL in `render.rs` | EGL and OpenGL ES calls |
+| `ui` | Screens and overlay with egui; EGL in `render.rs`; the phone's fonts in `fonts.rs` | EGL and OpenGL ES calls, mapping font files |
 | `helper` | The only program that runs as root; also `dpkg` in the relocated system | none |
 | `hook` | Redirects paths inside Termux programs | libc interposition |
 | `shim-launch`, `shim-close-range` | Small objects used inside Ubuntu, without a C library | system calls |
@@ -75,6 +75,19 @@ animation. With nothing to do it uses no processor time. OpenGL textures are kep
 takes the window away.
 
 The wake lock is held only while Linux or an installation runs, with a notification.
+
+## Text
+
+Android lists its fonts in `/system/etc/fonts.xml`. `ui` offers all of them to egui, which asks for a
+font whenever it meets a character that it cannot draw yet. The files are mapped into memory, not
+copied. For characters shared by Chinese, Japanese and Korean, the phone's language decides the order.
+
+## Screen readers
+
+egui describes each frame as an AccessKit tree: names, roles, states and actions. `accesskit_android`
+turns it into Android's node objects. The class `DdNodeProvider` only forwards the questions of the
+system. The descriptions are made from the first question on, so they cost nothing when no screen
+reader runs. The picture of the Linux desktop is announced as such; its contents are not described.
 
 ## Android version
 

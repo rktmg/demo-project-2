@@ -6,20 +6,22 @@ DroidDesk installs a complete desktop with windows, files, terminal, browser and
 packages, and shows it on the phone or on a connected monitor. It is not an emulator: programs
 run directly on the phone's processor.
 
-> **Version 2.0.0 is a rewrite and has not yet run on a phone.** It was tested on a PC as far as
-> that is possible. [docs/TESTING.md](docs/TESTING.md) lists what was tested and what was not.
+> **Version 2 is a rewrite and has not yet run on a phone.** It was tested on a PC as far as that is
+> possible, including its ARM64 programs with Android 9's C library. [docs/TESTING.md](docs/TESTING.md) lists what was tested and what was not.
 > Back up your data before trying it.
 
 ## Features
 
 - Works with and without root, on ARM64 phones with Android 9 or later
-- Rooted: Ubuntu or Kali with XFCE, LXQt, MATE or KDE Plasma
-- Not rooted: Termux packages with XFCE
-- Hardware graphics on Adreno through Turnip and Zink
+- XFCE, LXQt, MATE or KDE Plasma, changeable later. DroidDesk's dock and touch-friendly layout come
+  with XFCE
+- Rooted: Ubuntu or Kali. Not rooted: Termux packages
+- Not rooted: sound, and hardware graphics on Adreno through Turnip and Zink
 - Touch, trackpad mode, mouse, pen, and real or on-screen keyboards
 - App store, terminal, snapshots, storage overview
 - Android apps in the Linux menu and dock, shared clipboard
 - Can replace the phone's home screen
+- Works with screen readers, and shows text in all scripts that the phone has fonts for
 
 ## Install
 
@@ -79,12 +81,13 @@ over USB:
 | [BUILDING.md](docs/BUILDING.md) | Build the APK with one command |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Crates and processes |
 | [TESTING.md](docs/TESTING.md) | Tests, results, device checklist |
-| [AUDIT.md](docs/AUDIT.md) | The Flutter version, and what was wrong with it |
+| [AUDIT.md](docs/AUDIT.md) | What was wrong with the Flutter version and with 2.0.0 |
 | [MIGRATION.md](docs/MIGRATION.md) | Plan and status of every feature |
 | [RELEASING.md](RELEASING.md) | Keys and releases |
 
-The application is Rust. The X server, `libXlorie.so`, is an unmodified part of Termux:X11
-written in C, and the Linux programs are what their projects publish.
+The application is Rust. The X server, `libXlorie.so`, is a part of Termux:X11 written in C;
+[its source](vendor/libXlorie/README.md) is documented. The Linux programs are what their projects
+publish.
 
 ## License
 

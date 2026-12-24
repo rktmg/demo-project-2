@@ -4,7 +4,7 @@ On Linux. Other systems should work for the APK but have not been tried.
 
 ## Requirements
 
-- Rust 1.85 or later with `rustup`:
+- Rust 1.95 or later with `rustup`:
   `rustup target add aarch64-linux-android && rustup component add rust-src`
 - Android NDK r27 or later, with `ANDROID_NDK_HOME` pointing to it
 
@@ -27,6 +27,7 @@ want to update your own test installations, or uninstall first.
 | `cargo xtask termux` | `target/droiddesk-termux`, the command for the Termux app |
 | `cargo xtask shims` | The two objects used inside Ubuntu |
 | `cargo xtask licenses` | Updates the list of library licenses |
+| `cargo xtask api android.jar` | Compares every Android name with a version of Android, see [TESTING.md](TESTING.md) |
 | `cargo build --release -p droiddesk-cli` | On a Raspberry Pi: the USB monitor client |
 
 `cargo xtask shims`, which `apk` includes, compiles Rust's `core` with the `-Zbuild-std` option.
