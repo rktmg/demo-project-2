@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-3.0-only
+use super::scroll;
+use crate::app::{Actions, App, Page};
+use crate::theme::{Palette, ERROR, PRIMARY, SUCCESS, WARNING};
+use crate::widgets::{self, Lead, Trail};
+use droiddesk_config::ThemeMode;
+use droiddesk_runtime::Model;
+use egui::{RichText, Ui};
+use egui_phosphor::regular as icon;
+
+const SCALES: [(u32, &str); 4] = [(100, "100%"), (125, "125%"), (150, "150%"), (200, "200%")];
+
+pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
+    let s = app.engine.settings();
+    scroll(ui, "settings", |ui| {
+        ui.add_space(8.0);
+        ui.label(RichText::new("Settings").size(30.0));
+
+        widgets::section(ui, p, "Appearance");
+        let modes = [(ThemeMode::System, "Automatic"), (ThemeMode::Light, "Light"), (ThemeMode::Dark, "Dark")];
+        if let Some(mode) = widgets::segmented(ui, p, s.theme, &modes) {
+            actions.push(Box::new(move |a| a.engine.update_settings(|s| s.theme = mode)));
+        }
+
+        widgets::section(ui, p, "Desktop size");
+        if let Some(scale) = ui.push_id("scale", |ui| widgets::segmented(ui, p, s.display_scale, &SCALES)).inner {
+            actions.push(Box::new(move |a| a.engine.update_settings(|s| s.display_scale = scale)));
+        }
+        ui.label(RichText::new("  Larger values make everything on the desktop bigger.").size(13.0).color(p.muted));
+
+        widgets::section(ui, p, "Desktop");
+        widgets::list(ui, p, |ui| {
+            if widgets::row(ui, p, Lead::Icon(icon::PLAY, SUCCESS), "Open automatically", "Start the desktop when DroidDesk opens", Trail::Switch(s.auto_start_desktop)).clicked() {
+                actions.push(Box::new(|a| a.engine.update_settings(|s| s.auto_start_desktop = !s.auto_start_desktop)));
+            }
+            if widgets::row(ui, p, Lead::Icon(icon::HOUSE_LINE, PRIMARY), "Home app", "Open Linux with the Home button", Trail::Switch(m.is_home)).clicked() {
+                actions.push(Box::new(|a| a.engine.toggle_home_app()));
+            }
+            let battery = if m.battery_unrestricted { "Allowed" } else { "Restricted" };
+            if widgets::row(ui, p, Lead::Icon(icon::BATTERY_CHARGING, WARNING), "Background use", "Keeps the session alive in other apps", Trail::Value(battery)).clicked() {
+                actions.push(Box::new(|a| a.engine.platform().request_battery_exemption()));
+            }
+        });
+
+        widgets::section(ui, p, "This phone");
+        widgets::list(ui, p, |ui| {
+            widgets::row(ui, p, Lead::Icon(icon::DEVICE_MOBILE, p.muted), "Device", &m.device.model, Trail::None);
+            let ram = format!("Android {} · {} MB memory", m.device.android, m.device.ram_mb);
+            widgets::row(ui, p, Lead::Icon(icon::CPU, p.muted), "System", &ram, Trail::None);
+            widgets::row(ui, p, Lead::Icon(icon::GRAPHICS_CARD, p.muted), m.gpu, m.renderer, Trail::None);
+            widgets::row(ui, p, Lead::Icon(icon::LINUX_LOGO, p.muted), "Linux", m.system_label(), Trail::None);
+            if widgets::row(ui, p, Lead::Icon(icon::HARD_DRIVES, p.muted), "Storage", "Space used by Linux and clean-up", Trail::Chevron).clicked() {
+                actions.push(Box::new(|a| a.open_page(Page::Storage)));
+            }
+        });
+
+        widgets::section(ui, p, "DroidDesk");
+        widgets::list(ui, p, |ui| {
+            let (text, color) = if m.update.checking {
+                ("Checking for updates...".to_owned(), p.muted)
+            } else if let Some(e) = &m.update.error {
+                (e.clone(), ERROR)
+            } else if let Some(r) = &m.update.available {
+                (format!("Version {} is available", r.version), SUCCESS)
+            } else {
+                (format!("Version {}. Tap to check for updates", m.version), PRIMARY)
+            };
+            if widgets::row(ui, p, Lead::Icon(icon::DOWNLOAD_SIMPLE, color), "App update", &text, Trail::Chevron).clicked() {
+                actions.push(Box::new(|a| a.engine.check_for_update(true)));
+            }
+            if widgets::row(ui, p, Lead::Icon(icon::SCROLL, p.muted), "About and licenses", "GPL-3.0, credits, notices", Trail::Chevron).clicked() {
+                actions.push(Box::new(|a| a.open_page(Page::About)));
+            }
+        });
+    });
+}

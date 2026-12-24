@@ -1,0 +1,27 @@
+[package]
+name = "droiddesk-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "droiddesk"
+crate-type = ["cdylib", "rlib"]
+
+# Empty on every other system, so `cargo test --workspace` works on a PC.
+[target.'cfg(target_os = "android")'.dependencies]
+droiddesk-config.workspace = true
+droiddesk-core.workspace = true
+droiddesk-display.workspace = true
+droiddesk-glue.workspace = true
+droiddesk-linux.workspace = true
+droiddesk-runtime.workspace = true
+droiddesk-ui.workspace = true
+droiddesk-x11.workspace = true
+egui.workspace = true
+jni = "0.21"
+log.workspace = true
+zip.workspace = true
+
+[lints]
+workspace = true

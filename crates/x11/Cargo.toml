@@ -1,0 +1,17 @@
+[package]
+name = "droiddesk-x11"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+droiddesk-core.workspace = true
+droiddesk-security.workspace = true
+log.workspace = true
+rustix.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

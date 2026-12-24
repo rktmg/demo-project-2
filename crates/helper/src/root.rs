@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! `droiddesk-helper root <files> <native-lib> <command> [args]`, started through `su`.
+use crate::protocol::StdoutProgress;
+use droiddesk_core::{fsutil, AppPaths, DesktopEnv, Error, IoContext, Result, RuntimeMode};
+use droiddesk_linux::{chroot, env, rootfs, snapshot};
+use droiddesk_process::{capture, tree, wait_until, CancelToken, CommandSpec, Service};
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const XRESOURCES: &str =
+    "Xft.dpi: 140\nXft.antialias: 1\nXft.hinting: 1\nXft.hintstyle: hintslight\nXft.rgba: rgb\nXcursor.size: 32\n";
+/// Size of a server that has not heard from the phone's display yet.
+const FALLBACK_SCREEN: (u16, u16) = (1280, 1024);
+
+pub fn run(args: &[String]) -> Result<i32> {
+    let [files, native_lib, command, rest @ ..] = args else {
+        return Err(Error::Invalid("usage: root <files> <native-lib> <command> [args]".into()));
+    };
+    if droiddesk_security::own_uid() != 0 {
+        return Err(Error::NotReady("root access was not granted".into()));
+    }
+    let paths = AppPaths::new(files, Path::new(files).join("../cache"), native_lib);
+    let root = paths.rootfs();
+    match (command.as_str(), rest) {
+        ("extract", [archive]) => {
+            chroot::detach_leftovers(&root);
+            rootfs::extract(Path::new(archive), &root, &StdoutProgress)?;
+            rootfs::configure(&root, &paths)?;
+            Ok(0)
+        }
+        ("configure", []) => rootfs::configure(&root, &paths).map(|_| 0),
+        ("remove", []) => {
+            stop(&paths);
+            chroot::assert_no_mounts_below(&root)?;
+            fsutil::remove_any(&root).map(|_| 0)
+        }
+        ("exec", [program, args @ ..]) => {
+            rootfs::refresh_dns(&root)?;
+            chroot::enter(&root, &paths.x11_socket_dir(), live_session(&paths))?;
+            let mut env = env::chroot(Path::new(chroot::CLOSE_RANGE_SHIM).exists());
+            // apt's helpers must not talk to the session's display or bus while installing.
+            if program == "apt-get" || program == "dpkg" {
+                env.remove("DISPLAY");
+                env.remove("DBUS_SESSION_BUS_ADDRESS");
+            }
+            Err(replace(CommandSpec::new(program).args(args.iter().cloned()).envs(&env)))
+        }
+        ("session", [desktop]) => session(&paths, DesktopEnv::from_id(desktop).unwrap_or_default()),
+        ("wait-ready", [desktop, seconds]) => {
+            let names = DesktopEnv::from_id(desktop).unwrap_or_default().ready_processes();
+            let limit = Duration::from_secs(seconds.parse().unwrap_or(45));
+            // An ended session counts as decided, so the caller does not sit out the limit.
+            let mut seen = false;
+            wait_until(limit, Duration::from_millis(150), &CancelToken::new(), || {
+                let live = live_session(&paths).is_some();
+                seen |= live;
+                tree::all_running(names) || (seen && !live)
+            });
+            Ok(i32::from(!(tree::all_running(names) && live_session(&paths).is_some())))
+        }
+        ("stop", []) => {
+            stop(&paths);
+            Ok(0)
+        }
+        ("marker", [desktop]) => fsutil::write(&paths.chroot_desktop_marker(), format!("{desktop}\n")).map(|_| 0),
+        ("put", [source, target]) => put(&root, Path::new(source), target).map(|_| 0),
+        ("snapshot", [packages]) => {
+            let list = fs::read_to_string(packages).context("read package list")?;
+            let list: Vec<String> = list.lines().map(str::to_owned).collect();
+            let info = snapshot::create(&paths.snapshots(), &root.join("root"), RuntimeMode::Chroot, &list)?;
+            give_to_app(&paths, &paths.snapshots())?;
+            give_to_app(&paths, &paths.snapshots().join(&info.name))?;
+            Ok(0)
+        }
+        ("restore", [name]) => {
+            for package in snapshot::restore(&paths.snapshots(), name, &root.join("root"), RuntimeMode::Chroot)? {
+                println!("{package}");
+            }
+            Ok(0)
+        }
+        ("release-home-role", [user]) if user.bytes().all(|c| c.is_ascii_digit()) => Err(replace(
+            CommandSpec::new("/system/bin/cmd")
+                .args(["role", "remove-role-holder", "--user", user.as_str(), "android.app.role.HOME", droiddesk_core::APP_ID])
+                .env("PATH", "/system/bin"),
+        )),
+        _ => Err(Error::Invalid(format!("unknown command: {command}"))),
+    }
+}
+
+fn replace(spec: CommandSpec) -> Error {
+    use std::os::unix::process::CommandExt;
+    let e = std::process::Command::new(&spec.program).args(&spec.args).env_clear().envs(&spec.env).exec();
+    Error::io(format!("start {}", spec.program.display()), e)
+}
+
+fn give_to_app(paths: &AppPaths, path: &Path) -> Result<()> {
+    let owner = fs::metadata(&paths.files).context("stat app files")?;
+    std::os::unix::fs::lchown(path, Some(owner.uid()), Some(owner.gid())).context("change snapshot owner")
+}
+
+/// Copies a file or directory staged by the app into the root filesystem, owned by root.
+fn put(root: &Path, source: &Path, target: &str) -> Result<()> {
+    let target = droiddesk_security::safe_join(root, target.trim_start_matches('/'))?;
+    let mut stack = vec![(source.to_path_buf(), target)];
+    while let Some((from, to)) = stack.pop() {
+        droiddesk_security::ensure_no_symlink_parents(root, &to)?;
+        let meta = fs::symlink_metadata(&from).context(format!("stat {}", from.display()))?;
+        if meta.is_dir() {
+            fs::create_dir_all(&to).context(format!("create {}", to.display()))?;
+            for entry in fs::read_dir(&from).context("list")?.flatten() {
+                stack.push((entry.path(), to.join(entry.file_name())));
+            }
+        } else if meta.is_file() {
+            let data = fs::read(&from).context(format!("read {}", from.display()))?;
+            fsutil::write_atomic(&to, &data)?;
+            fsutil::set_mode(&to, meta.mode() & 0o755)?;
+        }
+    }
+    Ok(())
+}
+
+fn pid_file(paths: &AppPaths) -> PathBuf {
+    paths.tmp().join("chroot-session.pid")
+}
+
+/// Pid of the running session, verified to really live in our root filesystem.
+fn live_session(paths: &AppPaths) -> Option<i32> {
+    let pid = fs::read_to_string(pid_file(paths)).ok()?.trim().parse().ok()?;
+    tree::running_in_root(&paths.rootfs()).contains(&pid).then_some(pid)
+}
+
+/// Ends everything that runs inside the root filesystem; its mounts go away with it.
+fn stop(paths: &AppPaths) {
+    let pids = tree::running_in_root(&paths.rootfs());
+    tree::terminate(&pids, Duration::from_secs(2));
+    // Children born while the first round was dying.
+    tree::terminate(&tree::running_in_root(&paths.rootfs()), Duration::ZERO);
+    let _ = fs::remove_file(pid_file(paths));
+    chroot::detach_leftovers(&paths.rootfs());
+}
+
+fn session(paths: &AppPaths, desktop: DesktopEnv) -> Result<i32> {
+    if live_session(paths).is_some() {
+        return Err(Error::NotReady("the desktop is already running".into()));
+    }
+    // Daemons of a session that ended by logging out may still be around.
+    stop(paths);
+    let root = paths.rootfs();
+    rootfs::configure(&root, paths)?;
+    // Opened now, written once the namespace is complete: joining a half-built one is useless.
+    let mut pid = fs::File::create(pid_file(paths)).context("create pid file")?;
+    chroot::enter(&root, &paths.x11_socket_dir(), None)?;
+    writeln!(pid, "{}", std::process::id()).context("write pid file")?;
+    drop(pid);
+
+    let env = env::chroot(true);
+    let tool = |name: &str| CommandSpec::new(name).envs(&env).timeout(Duration::from_secs(5));
+    let size = std::cell::Cell::new(None);
+    let ready = wait_until(Duration::from_secs(5), Duration::from_millis(100), &CancelToken::new(), || {
+        size.set(droiddesk_x11::screen_size(Path::new("/tmp/.X11-unix/X0"), Duration::from_secs(1)).ok());
+        size.get().is_some_and(|s| s != FALLBACK_SCREEN)
+    });
+    println!("X server ready: {ready}, screen {:?}", size.get());
+
+    fsutil::write(Path::new("/root/.Xresources"), XRESOURCES)?;
+    // Cosmetic; a minimal installation may lack these programs.
+    for spec in [
+        tool("xrdb").args(["-merge", "/root/.Xresources"]),
+        tool("xsetroot").args(["-cursor_name", "left_ptr"]),
+        // Makes the window manager see the final geometry.
+        tool("xrandr").arg("--auto"),
+    ] {
+        if let Err(e) = capture(&spec) {
+            println!("{e}");
+        }
+    }
+
+    let _ = fs::remove_file("/tmp/dbus-session");
+    let bus = Service::start(
+        "dbus",
+        &CommandSpec::new("dbus-daemon")
+            .args(["--session", "--nofork", "--nopidfile"])
+            .arg(format!("--address={}", env["DBUS_SESSION_BUS_ADDRESS"]))
+            .envs(&env),
+    )?;
+    if !wait_until(Duration::from_secs(3), Duration::from_millis(20), &CancelToken::new(), || Path::new("/tmp/dbus-session").exists()) {
+        return Err(Error::other("dbus-daemon did not create its socket"));
+    }
+    println!("Starting {} on DISPLAY=:0", desktop.label());
+    let mut child = std::process::Command::new(desktop.session_program())
+        .env_clear()
+        .envs(&env)
+        .spawn()
+        .context(format!("start {}", desktop.session_program()))?;
+    // Panels read the geometry when they start; refresh it once they are up.
+    let refresh = tool("xrandr").arg("--auto");
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(5));
+        let _ = capture(&refresh);
+    });
+    let status = child.wait().context("wait for the desktop")?;
+    println!("{} ended: {}", desktop.label(), droiddesk_process::describe(status));
+    bus.stop();
+    Ok(status.code().unwrap_or(1))
+}

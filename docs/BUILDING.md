@@ -1,0 +1,51 @@
+# Building
+
+On Linux. Other systems should work for the APK but have not been tried.
+
+## Requirements
+
+- Rust 1.85 or later with `rustup`:
+  `rustup target add aarch64-linux-android && rustup component add rust-src`
+- Android NDK r27 or later, with `ANDROID_NDK_HOME` pointing to it
+
+Java, Gradle, the Android SDK, Flutter and CMake are not needed.
+
+## Build
+
+```sh
+export ANDROID_NDK_HOME=/path/to/ndk
+cargo xtask apk
+```
+
+The result is `target/droiddesk.apk`, signed with a development key that is created on first
+use in `target/dev-key`. Android only updates an app with the same key; keep the file if you
+want to update your own test installations, or uninstall first.
+
+| Command | Result |
+|---|---|
+| `cargo xtask apk --key key.pem --cert cert.pem --out FILE` | APK with your key |
+| `cargo xtask termux` | `target/droiddesk-termux`, the command for the Termux app |
+| `cargo xtask shims` | The two objects used inside Ubuntu |
+| `cargo xtask licenses` | Updates the list of library licenses |
+| `cargo build --release -p droiddesk-cli` | On a Raspberry Pi: the USB monitor client |
+
+`cargo xtask shims`, which `apk` includes, compiles Rust's `core` with the `-Zbuild-std` option.
+`xtask` sets `RUSTC_BOOTSTRAP=1` for this step, so a stable toolchain works.
+
+## Reproducing
+
+Versions are fixed by `Cargo.lock`, build paths are removed from the libraries, and all times in
+the APK are constant. On the machine that made the test APK, two builds in different folders with the
+same RSA key were identical byte for byte. The development key uses ECDSA, whose signatures
+contain randomness. Builds on different machines have not been compared yet.
+
+## How the published test APK was built
+
+Google's servers were not reachable from the machine that made it, so it was **not** built with
+the NDK. Clang 18 and LLD linked it against stub libraries generated from the public symbol lists
+in the Android source code (API 28), with Rust 1.97.0 and `DROIDDESK_BUILD_STD=1`, which compiles
+the standard library from source. The route with the NDK described above is prepared in
+`xtask` but has not been tried.
+
+Any other toolchain can be used the same way: if `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER` is
+set, `xtask` leaves compiler and linker alone.

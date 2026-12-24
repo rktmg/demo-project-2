@@ -1,0 +1,22 @@
+[package]
+name = "droiddesk-shim-launch"
+description = "Asks the Android side to open an app; runs under bionic, glibc and musl alike"
+version = "2.0.0"
+edition = "2021"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "droiddesk-launch"
+path = "src/main.rs"
+test = false
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+strip = true
+
+[profile.dev]
+panic = "abort"
+
+[workspace]

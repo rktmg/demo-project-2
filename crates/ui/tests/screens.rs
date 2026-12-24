@@ -1,0 +1,352 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Uses the app the way a person does: by tapping what is on the screen.
+//! With `DROIDDESK_SHOTS=<dir>` every screen is also rendered with OpenGL ES and saved.
+mod common;
+
+use common::{Rig, INSETS, SCALE, SIZE};
+use droiddesk_core::DesktopEnv;
+use droiddesk_linux::snapshot::SnapshotInfo;
+use droiddesk_package_manager::{Package, Upgrade};
+use droiddesk_runtime::model::{PackageAction, PackageTask, SessionState, Task};
+use droiddesk_runtime::storage::StorageInfo;
+use droiddesk_runtime::update::Release;
+use droiddesk_ui::{render::Renderer, Insets, Overlay, OverlayAction};
+
+fn shoot(rig: &mut Rig, name: &str) {
+    let Ok(dir) = std::env::var("DROIDDESK_SHOTS") else { return };
+    // Fresh fonts and textures for the new GL context.
+    rig.ctx.set_fonts(egui::FontDefinitions::empty());
+    rig.frame(vec![]);
+    droiddesk_ui::theme::install_fonts(&rig.ctx);
+    let out = rig.settle();
+    save(&rig.ctx.clone(), out, egui::Color32::BLACK, &format!("{dir}/{name}.png"));
+}
+
+fn save(ctx: &egui::Context, out: egui::FullOutput, background: egui::Color32, file: &str) {
+    let mut r = Renderer::offscreen(SIZE).expect("software OpenGL ES");
+    r.paint(ctx, out, background).unwrap();
+    image::save_buffer(file, &r.pixels(), SIZE.0, SIZE.1, image::ColorType::Rgba8).unwrap();
+}
+
+fn installed(rig: &Rig) {
+    let mut m = rig.engine.model();
+    m.desktop = Some(DesktopEnv::Xfce4);
+    m.root = Some(false);
+    m.gpu = "Adreno (Snapdragon)";
+    m.renderer = "Turnip + Zink";
+    m.version = "2.0.0".into();
+    m.battery_unrestricted = false;
+    m.android_apps = droiddesk_runtime::Platform::android_apps(&*rig.phone);
+}
+
+#[test]
+fn first_run_to_failed_setup_and_back() {
+    let mut rig = Rig::new();
+    rig.engine.model().gpu = "Mali (MediaTek/Exynos/Tensor)";
+    rig.settle();
+    assert!(rig.sees("Your desktop."), "{}", rig.all_text());
+    shoot(&mut rig, "01-welcome");
+    rig.tap("Set up desktop");
+    rig.wait("root probe", |r| {
+        r.settle();
+        r.sees("You will get")
+    });
+    shoot(&mut rig, "02-options");
+    rig.tap("Install");
+    // The pretend phone ships no bootstrap, so the setup fails right away and says why.
+    rig.wait("failure", |r| {
+        r.settle();
+        r.sees("Setup failed")
+    });
+    assert!(rig.sees("no asset bootstrap-aarch64.zip"), "{}", rig.all_text());
+    assert_eq!(rig.calls(), ["keep_alive true", "keep_alive false"]);
+    rig.tap("Copy log");
+    assert!(rig.app.copied.take().unwrap().contains("bootstrap"));
+    assert!(rig.app.back());
+    rig.settle();
+    assert!(rig.sees("Install"));
+    assert!(rig.app.back());
+    rig.settle();
+    assert!(rig.sees("Set up desktop"));
+    assert!(!rig.app.back(), "nothing left to close");
+}
+
+#[test]
+fn setup_progress_and_success() {
+    let mut rig = Rig::new();
+    {
+        let mut m = rig.engine.model();
+        let mut t = Task::new("Installing XFCE desktop packages...");
+        t.fraction = 0.46;
+        t.log.push_str("$ apt-get install -y xfce4 xfce4-terminal\nReading package lists...\nBuilding dependency tree...\nGet:1 https://packages-cf.termux.dev x11/main aarch64 xfce4 [2344 B]\nUnpacking xfwm4 (4.20.0) ...\n");
+        m.setup = Some(t);
+    }
+    rig.settle();
+    assert!(rig.sees("46%"));
+    shoot(&mut rig, "03-installing");
+    rig.tap("Cancel");
+    assert!(rig.engine.model().setup.as_ref().unwrap().cancelling);
+    installed(&rig);
+    rig.engine.model().setup = None;
+    rig.engine.model().setup_done = true;
+    rig.settle();
+    assert!(rig.sees("Ready"));
+    rig.tap("Open desktop");
+    assert_eq!(rig.calls(), ["keep_alive true", "show_desktop"]);
+    assert!(rig.sees("Workspace"));
+}
+
+#[test]
+fn home_store_and_removal() {
+    let mut rig = Rig::new();
+    installed(&rig);
+    rig.settle();
+    shoot(&mut rig, "04-home");
+    rig.tap("Open desktop");
+    assert!(rig.calls().contains(&"show_desktop".to_owned()));
+    rig.engine.model().session = SessionState::Running;
+    rig.settle();
+    assert!(rig.sees("Return to desktop") && rig.sees("Stop Linux"));
+    rig.tap("Allow background use");
+    assert!(rig.calls().contains(&"battery".to_owned()));
+
+    rig.tap("Apps");
+    assert!(rig.sees("Firefox") && rig.sees("Blender"));
+    rig.engine.model().store.upgrades = vec![Upgrade { name: "htop".into(), installed: "3.3".into(), available: "3.4".into() }];
+    rig.engine.model().store.upgrades_checked = true;
+    shoot(&mut rig, "05-store");
+    rig.tap("Updates (1)");
+    assert!(rig.sees("3.3 to 3.4") && rig.sees("Update all"));
+    rig.tap("Installed");
+    // The tab reloads the list in the background; let that finish first.
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    rig.engine.model().store.installed =
+        vec![Package { name: "gimp".into(), version: "3.0".into(), section: "graphics".into(), installed: true, gui: true, ..Default::default() }];
+    rig.tap("Remove");
+    assert!(rig.sees("Remove GIMP?"));
+    rig.tap("Cancel");
+    assert!(!rig.sees("Remove GIMP?") && rig.engine.model().package_task.is_none());
+
+    let mut task = Task::new("Installing gimp...");
+    task.fraction = 0.6;
+    rig.engine.model().package_task = Some(PackageTask { action: PackageAction::Install, package: "gimp".into(), name: "GIMP".into(), task });
+    rig.tap("Home");
+    assert!(rig.sees("Installing GIMP"));
+    shoot(&mut rig, "06-home-busy");
+}
+
+#[test]
+fn tools_dock_and_snapshots() {
+    let mut rig = Rig::new();
+    installed(&rig);
+    rig.engine.model().snapshots =
+        vec![SnapshotInfo { name: "DroidDesk-20261224-101500.zip".into(), size: 48 << 20, created: 1_798_107_300 }];
+    rig.tap("Desktop Tools");
+    assert!(rig.sees("Dock · 1 of 8 Android apps"), "{}", rig.all_text());
+    rig.tap("Add an Android app");
+    rig.tap("Maps");
+    assert_eq!(rig.engine.settings().dock_packages.unwrap(), ["com.android.chrome", "com.maps"]);
+    assert!(rig.sees("Dock · 2 of 8 Android apps"));
+    rig.tap("Close");
+    shoot(&mut rig, "07-tools");
+    rig.tap("Delete");
+    assert!(rig.sees("Delete snapshot?"));
+    assert!(rig.app.back(), "back closes the question first");
+    rig.settle();
+    assert!(rig.sees("Desktop snapshot") && !rig.sees("Delete snapshot?"));
+    assert!(rig.app.back());
+    rig.settle();
+    assert!(rig.sees("Workspace"));
+}
+
+#[test]
+fn storage_settings_and_themes() {
+    let mut rig = Rig::new();
+    installed(&rig);
+    rig.app.open_page_storage_for_tests();
+    rig.wait("measured", |r| !r.engine.model().measuring_storage);
+    rig.engine.model().storage =
+        Some(StorageInfo { device_free: 61 << 30, device_total: 128 << 30, system: 7 << 30, home: 2 << 30, cache: 900 << 20, packages: 1204 });
+    rig.settle();
+    assert!(rig.sees("1204 packages") && rig.sees("Free 900 MB"), "{}", rig.all_text());
+    shoot(&mut rig, "08-storage");
+    assert!(rig.app.back());
+    rig.settle();
+    rig.tap("Settings");
+    rig.tap("Light");
+    assert_eq!(rig.engine.settings().theme, droiddesk_config::ThemeMode::Light);
+    assert!(!rig.app.is_dark());
+    shoot(&mut rig, "09-settings-light");
+    rig.tap("200%");
+    assert_eq!(rig.engine.settings().display_scale, 200);
+    rig.tap("Open automatically");
+    assert!(rig.engine.settings().auto_start_desktop);
+    rig.tap("Home app");
+    assert!(rig.calls().contains(&"home".to_owned()));
+    rig.swipe_up(700.0);
+    rig.tap("About and licenses");
+    assert!(rig.sees("GNU General Public License"));
+}
+
+#[test]
+fn terminal_runs_and_recalls() {
+    let mut rig = Rig::new();
+    installed(&rig);
+    rig.engine.model().terminal.log.push_str("$ uname -a\nLinux localhost 6.1.99-android14 aarch64 Android\n$ git --version\ngit version 2.51.0\n");
+    rig.tap("Terminal");
+    shoot(&mut rig, "10-terminal");
+    rig.tap("Command");
+    rig.frame(vec![egui::Event::Text("echo hi".into())]);
+    let key = |key, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+    rig.frame(vec![key(egui::Key::Enter, true), key(egui::Key::Enter, false)]);
+    rig.wait("result", |r| r.engine.model().terminal.log.as_str().contains("Linux is not installed yet"));
+    rig.settle();
+    rig.frame(vec![key(egui::Key::ArrowUp, true)]);
+    rig.settle();
+    assert!(rig.sees("echo hi"));
+}
+
+#[test]
+fn update_dialog() {
+    let mut rig = Rig::new();
+    installed(&rig);
+    {
+        let mut m = rig.engine.model();
+        m.update.available = Some(Release {
+            tag: "v2.1.0".into(),
+            version: "2.1.0".into(),
+            notes: "- Faster start\n- Fixes for Android 16".into(),
+            page: "https://github.com/x".into(),
+            apk_url: "https://github.com/x.apk".into(),
+            apk_size: 41 << 20,
+            digest: None,
+        });
+        m.update.prompt = true;
+    }
+    rig.settle();
+    assert!(rig.sees("Faster start"));
+    shoot(&mut rig, "11-update");
+    rig.tap("Skip this version");
+    assert_eq!(rig.engine.settings().update_skipped_tag.as_deref(), Some("v2.1.0"));
+    assert!(!rig.sees("Faster start"));
+}
+
+struct OverlayRig {
+    rig: Rig,
+    overlay: Overlay,
+    ctx: egui::Context,
+    insets: Insets,
+    time: f64,
+}
+
+impl OverlayRig {
+    fn frame(&mut self, events: Vec<egui::Event>) -> (Vec<OverlayAction>, egui::FullOutput) {
+        self.time += 0.1;
+        let mut input = egui::RawInput { screen_rect: Some(Rig::screen()), time: Some(self.time), events, max_texture_side: Some(8192), ..Default::default() };
+        input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(SCALE);
+        let mut actions = vec![];
+        let (overlay, engine, insets) = (&mut self.overlay, &self.rig.engine, self.insets);
+        let out = self.ctx.run(input, |ctx| {
+            actions = overlay.update(ctx, engine, insets, 50.0, droiddesk_config::InputMode::Trackpad, true);
+        });
+        (actions, out)
+    }
+    fn touch(&mut self, at: egui::Pos2) -> Vec<OverlayAction> {
+        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let mut out = self.frame(vec![egui::Event::PointerMoved(at), button(true)]).0;
+        out.extend(self.frame(vec![button(false)]).0);
+        out.extend(self.frame(vec![egui::Event::PointerGone]).0);
+        out
+    }
+}
+
+#[test]
+fn desktop_overlay() {
+    let rig = Rig::new();
+    let ctx = egui::Context::default();
+    let mut o = OverlayRig { overlay: Overlay::new(&ctx), rig, ctx, insets: INSETS, time: 0.0 };
+    let screen = Rig::screen();
+    {
+        let mut m = o.rig.engine.model();
+        m.session = SessionState::Starting;
+        m.starting_since = Some(std::time::Instant::now());
+    }
+    let mut deltas = o.frame(vec![]).1.textures_delta;
+    assert!(o.overlay.takes(screen.center()), "the loading screen blocks the desktop");
+    let mut out = o.frame(vec![]).1;
+    deltas.append(std::mem::take(&mut out.textures_delta));
+    if let Ok(dir) = std::env::var("DROIDDESK_SHOTS") {
+        out.textures_delta = deltas;
+        save(&o.ctx, out, egui::Color32::TRANSPARENT, &format!("{dir}/12-loading.png"));
+    }
+    o.rig.engine.model().session = SessionState::Running;
+    o.frame(vec![]);
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    for _ in 0..5 {
+        o.frame(vec![]);
+    }
+    assert!(!o.overlay.takes(screen.center()), "touches reach the desktop");
+    let handle = egui::pos2(screen.right() - 34.0, screen.bottom() - 50.0 - 34.0);
+    assert!(o.overlay.takes(handle));
+    assert!(o.touch(handle).is_empty());
+    o.frame(vec![]);
+    // The open pill: keyboard on the left, input mode in the middle, close on the right.
+    let y = handle.y;
+    let left = screen.right() - 8.0 - 248.0;
+    assert_eq!(o.touch(egui::pos2(left + 26.0, y)), [OverlayAction::ShowKeyboard]);
+    assert_eq!(o.touch(egui::pos2(left + 120.0, y)), [OverlayAction::NextInputMode]);
+    o.touch(egui::pos2(left + 222.0, y));
+    o.frame(vec![]);
+    assert!(!o.overlay.takes(egui::pos2(left + 26.0, y)), "closed again");
+
+    // Extra keys appear with the keyboard and let go when it closes.
+    o.insets.keyboard = 300.0;
+    o.frame(vec![]);
+    o.frame(vec![]);
+    let bar = screen.bottom() - 300.0 - 23.0;
+    let press = o.touch(egui::pos2(30.0, bar));
+    assert_eq!(press.len(), 2, "Esc goes down and up: {press:?}");
+    let ctrl = o.touch(egui::pos2(150.0, bar));
+    assert_eq!(ctrl.len(), 1, "{ctrl:?}");
+    o.insets.keyboard = 0.0;
+    let (released, _) = o.frame(vec![]);
+    assert!(matches!(&released[..], [OverlayAction::Keys(k)] if k.len() == 1), "{released:?}");
+}
+
+/// Android removes the window whenever the app is hidden; icons and text must survive.
+#[test]
+fn textures_survive_losing_the_window() {
+    let Ok(mut r) = Renderer::windowless() else {
+        eprintln!("skipped: no OpenGL ES here");
+        return;
+    };
+    let mut rig = Rig::new();
+    let out = rig.settle();
+    let ctx = rig.ctx.clone();
+    r.paint(&ctx, out, egui::Color32::BLACK).unwrap();
+    r.detach().unwrap();
+    r.resize_for_tests(SIZE).unwrap();
+    let out = rig.settle();
+    assert!(out.textures_delta.set.is_empty(), "egui does not send its textures twice");
+    r.paint(&ctx, out, egui::Color32::BLACK).unwrap();
+    let bright = r.pixels().chunks(4).filter(|p| p[0] > 200 && p[1] > 200 && p[2] > 200).count();
+    assert!(bright > 5000, "white text is drawn, got {bright} bright pixels");
+}
+
+/// Checks the fallback with a real font, as on a phone.
+#[test]
+fn devanagari_has_glyphs() {
+    let dir = std::path::Path::new("/usr/share/fonts/truetype/noto");
+    if !dir.join("NotoSansDevanagari-Regular.ttf").exists() {
+        eprintln!("skipped: no Noto fonts here");
+        return;
+    }
+    let ctx = egui::Context::default();
+    let has = |ctx: &egui::Context| {
+        let _ = ctx.run(Default::default(), |_| {});
+        ctx.fonts(|f| f.has_glyphs(&egui::FontId::proportional(16.0), "नमस्ते नेपाल"))
+    };
+    assert!(!has(&ctx));
+    droiddesk_ui::theme::install_fonts_from(&ctx, dir);
+    assert!(has(&ctx));
+}

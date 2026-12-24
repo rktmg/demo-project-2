@@ -1,0 +1,11 @@
+[package]
+name = "droiddesk-display"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+droiddesk-config.workspace = true
+
+[lints]
+workspace = true
