@@ -227,6 +227,7 @@ fn session(paths: &AppPaths, desktop: DesktopEnv) -> Result<i32> {
     let mut child = std::process::Command::new(desktop.session_program())
         .env_clear()
         .envs(&env)
+        .env("XDG_CURRENT_DESKTOP", desktop.xdg_name())
         .spawn()
         .context(format!("start {}", desktop.session_program()))?;
     // Panels read the geometry when they start; refresh it once they are up.

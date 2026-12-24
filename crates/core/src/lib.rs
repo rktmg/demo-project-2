@@ -142,7 +142,8 @@ impl DesktopEnv {
     pub fn session_program(self) -> &'static str {
         match self {
             Self::Xfce4 => "startxfce4",
-            Self::Lxqt => "lxqt-session",
+            // Sets the variables by which LXQt finds its own configuration.
+            Self::Lxqt => "startlxqt",
             Self::Mate => "mate-session",
             Self::Kde => "startplasma-x11",
         }

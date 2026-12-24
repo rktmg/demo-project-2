@@ -170,6 +170,12 @@ impl ChrootRuntime {
             }
             progress.step(0.90, "Installing Desktop Essentials tools...");
             optional(apt.install(TOOL_PACKAGES, &part(0.90, 0.07)))?;
+            if desktop == DesktopEnv::Mate {
+                self.put(WALLPAPER, &self.wallpaper()?)?;
+                self.put(&format!("usr/{}", defaults::MATE_SCHEMA), defaults::mate_schema(WALLPAPER).as_bytes())?;
+                let compile = self.command(&["glib-compile-schemas", "/usr/share/glib-2.0/schemas"]);
+                optional(process::capture(&compile).map(drop))?;
+            }
             progress.step(0.97, "Cleaning up...");
             optional(apt.clean())
         })?;
@@ -317,6 +323,12 @@ impl ChrootRuntime {
         self.quietly(&args).map(drop)
     }
 
+    fn wallpaper(&self) -> Result<Vec<u8>> {
+        let mut data = vec![];
+        std::io::Read::read_to_end(&mut self.platform.asset("sunset-wave-wallpaper.jpg")?, &mut data).context("read wallpaper")?;
+        Ok(data)
+    }
+
     /// Stages the default settings that the user does not have yet and returns their paths.
     fn stage_defaults(&self, desktop: DesktopEnv, base: &Path) -> Result<Vec<String>> {
         let files: Vec<_> = defaults::files(desktop).iter().map(|(path, text)| (format!("root/{path}"), *text)).collect();
@@ -356,9 +368,7 @@ impl ChrootRuntime {
             push.extend(updated.filter(|f| live.contains(&f.as_str())));
             return Ok(push);
         }
-        let mut data = vec![];
-        std::io::Read::read_to_end(&mut self.platform.asset("sunset-wave-wallpaper.jpg")?, &mut data).context("read wallpaper")?;
-        self.put(WALLPAPER, &data)?;
+        self.put(WALLPAPER, &self.wallpaper()?)?;
         Ok(vec!["root/.config".into()])
     }
 

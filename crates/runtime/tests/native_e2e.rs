@@ -265,7 +265,7 @@ mod repo {
             simple("dbus", "libstub", &["dbus-daemon"]),
             simple("pulseaudio", "dbus", &["pulseaudio", "pactl"]),
             simple("xfce4", "dbus, thunar", &["xfce4-session", "xfwm4", "xfce4-panel", "xfdesktop"]),
-            simple("lxqt", "dbus, pcmanfm-qt", &["lxqt-session", "openbox", "lxqt-panel"]),
+            simple("lxqt", "dbus, pcmanfm-qt", &["startlxqt", "lxqt-session", "openbox", "lxqt-panel"]),
             simple("mate", "dbus", &["mate-session", "marco", "mate-panel"]),
             simple("plasma-desktop", "dbus, kwin-x11", &["startplasma-x11", "plasmashell"]),
             simple("xorg-xrdb", "libstub", &["xrdb"]),
@@ -440,10 +440,10 @@ mod stub {
             }
             "pactl" => println!("0\tAAudio_sink\tmodule-aaudio-sink.c"),
             "xfce4-session" => session(&["xfwm4", "xfce4-panel", "xfdesktop"]),
-            "lxqt-session" => session(&["openbox", "lxqt-panel"]),
+            "startlxqt" => session(&["lxqt-session", "openbox", "lxqt-panel"]),
             "mate-session" => session(&["marco", "mate-panel"]),
             "startplasma-x11" => session(&["plasmashell"]),
-            "xfwm4" | "xfce4-panel" | "xfdesktop" | "openbox" | "lxqt-panel" | "marco" | "mate-panel" | "plasmashell" => sleep(),
+            "xfwm4" | "xfce4-panel" | "xfdesktop" | "openbox" | "lxqt-session" | "lxqt-panel" | "marco" | "mate-panel" | "plasmashell" => sleep(),
             _ => {}
         }
     }

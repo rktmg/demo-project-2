@@ -137,6 +137,14 @@ impl NativeRuntime {
         })?;
         progress.step(0.96, "Finalizing native Linux environment...");
         relocate::patch_xfce(&self.paths)?;
+        if desktop == DesktopEnv::Mate {
+            let (schema, wallpaper) = (self.paths.prefix().join(defaults::MATE_SCHEMA), self.write_wallpaper()?);
+            fsutil::write(&schema, defaults::mate_schema(&wallpaper))?;
+            let compile = self.command(&["glib-compile-schemas", &schema.with_file_name("").display().to_string()]);
+            if let Err(e) = process::capture(&compile.timeout(QUERY_LIMIT)) {
+                log::warn!("MATE defaults: {e}");
+            }
+        }
         fsutil::write_atomic(&self.paths.native_desktop_marker(), desktop.id().as_bytes())?;
         progress.step(1.0, "Native Linux setup complete");
         Ok(())
@@ -331,11 +339,7 @@ impl NativeRuntime {
         self.repair(desktop, cancel, progress)?;
         let (home, tmp) = (self.paths.home(), self.paths.tmp());
         if desktop == DesktopEnv::Xfce4 && xfce::needs_install(&home) {
-            let wallpaper = home.join(WALLPAPER);
-            let mut data = vec![];
-            std::io::Read::read_to_end(&mut self.platform.asset("sunset-wave-wallpaper.jpg")?, &mut data).context("read wallpaper")?;
-            fsutil::write(&wallpaper, data)?;
-            xfce::install(&home, &wallpaper.display().to_string())?;
+            xfce::install(&home, &self.write_wallpaper()?)?;
         }
         xfce::refresh(&home)?;
         for (path, text) in defaults::files(desktop) {
@@ -374,6 +378,14 @@ impl NativeRuntime {
         }
         *self.lock() = Some(Session { environment: desktop, desktop: Service::start("desktop", &session)?, bus });
         Ok(())
+    }
+
+    fn write_wallpaper(&self) -> Result<String> {
+        let file = self.paths.home().join(WALLPAPER);
+        let mut data = vec![];
+        std::io::Read::read_to_end(&mut self.platform.asset("sunset-wave-wallpaper.jpg")?, &mut data).context("read wallpaper")?;
+        fsutil::write(&file, data)?;
+        Ok(file.display().to_string())
     }
 
     pub fn sync_launchers(&self, desktop: DesktopEnv, dock: &[String]) -> Result<()> {
