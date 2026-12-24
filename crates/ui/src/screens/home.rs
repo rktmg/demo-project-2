@@ -11,7 +11,7 @@ use egui_phosphor::regular as icon;
 pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
     scroll(ui, "home", |ui| {
         ui.add_space(8.0);
-        ui.label(RichText::new("DroidDesk").size(30.0));
+        widgets::heading(ui, RichText::new("DroidDesk").size(30.0), 1);
         ui.add_space(4.0);
         session(ui, p, m, actions);
         if m.package_task.is_some() {
@@ -66,7 +66,7 @@ fn session(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
         ui.horizontal(|ui| {
             let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 24.0), egui::Sense::hover());
             ui.painter().circle_filled(rect.center(), 5.0, dot);
-            ui.label(RichText::new(state).size(20.0));
+            widgets::heading(ui, RichText::new(state).size(20.0), 1);
         });
         ui.label(RichText::new(hint).size(14.5).color(p.muted));
         ui.add_space(2.0);
@@ -98,9 +98,9 @@ pub fn package_task(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) 
         };
         ui.label(RichText::new(title).size(17.0));
         widgets::progress(ui, p, t.task.fraction);
-        ui.add(egui::Label::new(RichText::new(&t.task.status).size(13.5).color(p.muted)).truncate());
+        widgets::status(ui, RichText::new(&t.task.status).size(13.5).color(p.muted), true);
         egui::CollapsingHeader::new(RichText::new("Details").size(14.0)).show(ui, |ui| widgets::log_view(ui, p, t.task.log.as_str(), 160.0));
-        if t.action != PackageAction::Remove && widgets::pill(ui, "Cancel", ERROR, !t.task.cancelling).clicked() {
+        if t.action != PackageAction::Remove && widgets::pill(ui, "Cancel", &format!("Cancel, {}", t.name), ERROR, !t.task.cancelling).clicked() {
             actions.push(Box::new(|a| a.engine.cancel_package_task()));
         }
     });

@@ -14,7 +14,7 @@ pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
     let s = app.engine.settings();
     scroll(ui, "settings", |ui| {
         ui.add_space(8.0);
-        ui.label(RichText::new("Settings").size(30.0));
+        widgets::heading(ui, RichText::new("Settings").size(30.0), 1);
 
         widgets::section(ui, p, "Appearance");
         let modes = [(ThemeMode::System, "Automatic"), (ThemeMode::Light, "Light"), (ThemeMode::Dark, "Dark")];

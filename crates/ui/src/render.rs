@@ -135,7 +135,7 @@ impl Renderer {
     }
 
     /// Paints one frame on `background` (premultiplied; transparent for the overlay).
-    pub fn paint(&mut self, ctx: &egui::Context, output: egui::FullOutput, background: egui::Color32) -> Result<()> {
+    pub fn paint(&mut self, ctx: &egui::Context, mut output: egui::FullOutput, background: egui::Color32) -> Result<()> {
         let [r, g, b, a] = background.to_normalized_gamma_f32();
         // SAFETY: our context is current on this thread.
         unsafe {
@@ -145,7 +145,7 @@ impl Renderer {
         }
         let scale = output.pixels_per_point;
         let primitives = ctx.tessellate(output.shapes, scale);
-        self.painter.paint_and_update_textures(self.size.into(), scale, &primitives, &output.textures_delta);
+        self.painter.paint_and_update_textures(self.size.into(), scale, &primitives, &mut output.textures_delta);
         self.egl.swap_buffers(self.display, self.surface).map_err(egl_err("swap buffers"))
     }
 

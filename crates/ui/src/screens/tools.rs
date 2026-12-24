@@ -128,7 +128,8 @@ fn snapshots(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
             ui.horizontal(|ui| {
                 let idle = m.snapshot_busy.is_none();
                 let name = s.name.clone();
-                if widgets::pill(ui, "Restore", PRIMARY, idle).clicked() {
+                let date = droiddesk_runtime::storage::display_date(s.created);
+                if widgets::pill(ui, "Restore", &format!("Restore snapshot of {date}"), PRIMARY, idle).clicked() {
                     actions.push(Box::new(move |a| {
                         a.confirm = Some(Confirm {
                             title: "Restore this snapshot?".into(),
@@ -140,7 +141,7 @@ fn snapshots(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
                     }));
                 }
                 let name = s.name.clone();
-                if widgets::pill(ui, "Delete", ERROR, idle).clicked() {
+                if widgets::pill(ui, "Delete", &format!("Delete snapshot of {date}"), ERROR, idle).clicked() {
                     actions.push(Box::new(move |a| {
                         a.confirm = Some(Confirm {
                             title: "Delete snapshot?".into(),

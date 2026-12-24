@@ -56,10 +56,10 @@ mod tests {
     #[test]
     fn decodes_png_and_svg_and_survives_garbage() {
         let logo = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/logo.png")).unwrap();
-        assert!(decode(&Icon::Png(logo.clone())).unwrap().size[0] <= 144);
+        assert!(decode(&Icon::Png(logo.clone())).unwrap().resolution()[0] <= 144);
         let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#f00"/></svg>"##;
         let image = decode(&Icon::Svg(svg.to_vec())).unwrap();
-        assert_eq!(image.pixels[0], egui::Color32::RED);
+        assert_eq!(image.pixels()[0], egui::Color32::RED);
         assert!(decode(&Icon::Png(logo[..200].to_vec())).is_none());
         assert!(decode(&Icon::Svg(b"<svg".to_vec())).is_none());
     }

@@ -6,7 +6,7 @@ use crate::theme::{Palette, ERROR, PRIMARY, SUCCESS, WARNING};
 use crate::widgets::{self, Kind, Lead, Trail};
 use droiddesk_core::{text::format_bytes, DesktopEnv, Distro};
 use droiddesk_runtime::{icons::Icon, storage, Model};
-use egui::{vec2, Align, Layout, RichText, Ui};
+use egui::{Align, Layout, RichText, Ui};
 use egui_phosphor::regular as icon;
 
 const LOGO: &[u8] = include_bytes!("../../../../assets/logo.png");
@@ -30,7 +30,7 @@ pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
 
 fn logo(app: &mut App, ui: &mut Ui, size: f32) {
     if let Some(id) = app.images.get(ui.ctx(), "logo", || Some(Icon::Png(LOGO.to_vec()))) {
-        ui.image((id, vec2(size, size)));
+        widgets::picture(ui, id, size);
     }
 }
 
@@ -39,7 +39,7 @@ fn welcome(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Act
         ui.add_space(36.0);
         logo(app, ui, 88.0);
         ui.add_space(12.0);
-        widgets::wrapped(ui, RichText::new("Your desktop.\nNow on Android.").size(34.0));
+        widgets::heading(ui, RichText::new("Your desktop.\nNow on Android.").size(34.0), 1);
         widgets::wrapped(ui, RichText::new("A complete Linux desktop that runs locally on your phone.").size(16.0).color(p.muted));
         ui.add_space(16.0);
         widgets::list(ui, p, |ui| {
@@ -62,7 +62,7 @@ fn options(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Act
         if widgets::icon_button(ui, p, icon::CARET_LEFT, "Back").clicked() {
             actions.push(Box::new(|a| a.setup_options = false));
         }
-        ui.label(RichText::new("Set up").size(22.0));
+        widgets::heading(ui, RichText::new("Set up").size(22.0), 1);
     });
     let Some(root) = m.root else {
         ui.add_space(80.0);
@@ -121,7 +121,7 @@ fn options(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Act
 fn note(ui: &mut Ui, color: egui::Color32, glyph: &str, text: &str) {
     ui.horizontal_top(|ui| {
         ui.add_space(4.0);
-        ui.label(RichText::new(glyph).size(18.0).color(color));
+        widgets::glyph(ui, glyph, 18.0, color);
         widgets::wrapped(ui, RichText::new(text).size(14.0).color(color));
     });
 }
@@ -129,14 +129,14 @@ fn note(ui: &mut Ui, color: egui::Color32, glyph: &str, text: &str) {
 fn running(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
     let Some(task) = &m.setup else { return };
     ui.add_space(24.0);
-    ui.label(RichText::new("Setting up").size(28.0));
+    widgets::heading(ui, RichText::new("Setting up").size(28.0), 1);
     ui.add_space(12.0);
     ui.horizontal(|ui| {
         ui.label(RichText::new(format!("{:.0}%", task.fraction * 100.0)).size(44.0));
     });
     widgets::progress(ui, p, task.fraction);
     ui.add_space(4.0);
-    ui.add(egui::Label::new(RichText::new(&task.status).color(p.muted)).truncate());
+    widgets::status(ui, RichText::new(&task.status).color(p.muted), true);
     ui.add_space(8.0);
     let height = (ui.available_height() - 90.0).max(120.0);
     widgets::log_view(ui, p, task.log.as_str(), height);
@@ -148,7 +148,10 @@ fn running(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
 
 fn failed(ui: &mut Ui, p: &Palette, error: &str, log: &str, actions: &mut Actions) {
     ui.add_space(24.0);
-    ui.label(RichText::new(format!("{}  Setup failed", icon::WARNING_CIRCLE)).size(26.0).color(ERROR));
+    ui.horizontal(|ui| {
+        widgets::glyph(ui, icon::WARNING_CIRCLE, 26.0, ERROR);
+        widgets::heading(ui, RichText::new("Setup failed").size(26.0).color(ERROR), 1);
+    });
     widgets::wrapped(ui, RichText::new(droiddesk_core::text::tail(error, 500)).size(15.0));
     widgets::wrapped(ui, RichText::new("Finished steps are kept. Trying again continues where it stopped.").size(14.0).color(p.muted));
     ui.add_space(8.0);
@@ -175,8 +178,8 @@ fn failed(ui: &mut Ui, p: &Palette, error: &str, log: &str, actions: &mut Action
 fn done(ui: &mut Ui, p: &Palette, actions: &mut Actions) {
     ui.add_space(ui.available_height() * 0.22);
     ui.with_layout(Layout::top_down(Align::Center), |ui| {
-        ui.label(RichText::new(icon::CHECK_CIRCLE).size(84.0).color(SUCCESS));
-        ui.label(RichText::new("Ready").size(30.0));
+        widgets::glyph(ui, icon::CHECK_CIRCLE, 84.0, SUCCESS);
+        widgets::heading(ui, RichText::new("Ready").size(30.0), 1);
         ui.label(RichText::new("Your Linux desktop is installed.").color(p.muted));
         ui.add_space(24.0);
         if widgets::button(ui, p, "Open desktop", Kind::Primary, true).clicked() {

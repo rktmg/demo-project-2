@@ -75,7 +75,7 @@ pub struct App {
 
 impl App {
     pub fn new(engine: Engine, ctx: &Context) -> Self {
-        theme::install_fonts(ctx);
+        crate::fonts::install(ctx);
         let s = engine.settings();
         Self {
             engine,
@@ -155,7 +155,8 @@ impl App {
         false
     }
 
-    pub fn update(&mut self, ctx: &Context, insets: Insets) {
+    pub fn update(&mut self, ui: &mut egui::Ui, insets: Insets) {
+        let ctx = &ui.ctx().clone();
         let palette = theme::palette(self.engine.settings().theme, self.system_dark);
         if self.palette != Some(palette) {
             theme::apply(ctx, &palette);
@@ -170,7 +171,7 @@ impl App {
             let welcome = !m.is_set_up() || setting_up;
             let bottom = insets.bottom.max(insets.keyboard);
             if !welcome && self.page.is_none() && insets.keyboard == 0.0 {
-                self.tab_bar(ctx, &p, insets.bottom);
+                self.tab_bar(ui, &p, insets.bottom);
             }
             // Panels end at the tab bar; without one, keep clear of the keyboard or gesture bar.
             let reserve = if welcome || self.page.is_some() || insets.keyboard > 0.0 { bottom + 8.0 } else { 0.0 };
@@ -182,13 +183,13 @@ impl App {
             });
             if reserve > 0.0 {
                 // A margin is limited to 127 points, less than a keyboard.
-                egui::TopBottomPanel::bottom("reserve")
+                egui::Panel::bottom("reserve")
                     .frame(egui::Frame::new().fill(p.background))
                     .show_separator_line(false)
-                    .exact_height(reserve)
-                    .show(ctx, |_| {});
+                    .exact_size(reserve)
+                    .show(ui, |_| {});
             }
-            egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
+            egui::CentralPanel::default().frame(frame).show(ui, |ui| {
                 if welcome {
                     screens::setup::show(self, ui, &p, &m, &mut actions);
                 } else if let Some(page) = self.page {
@@ -215,12 +216,12 @@ impl App {
         }
     }
 
-    fn tab_bar(&mut self, ctx: &Context, p: &Palette, inset: f32) {
-        egui::TopBottomPanel::bottom("tabs")
+    fn tab_bar(&mut self, ui: &mut egui::Ui, p: &Palette, inset: f32) {
+        egui::Panel::bottom("tabs")
             .frame(egui::Frame::new().fill(p.card))
             .show_separator_line(false)
-            .exact_height(62.0 + inset)
-            .show(ctx, |ui| {
+            .exact_size(62.0 + inset)
+            .show(ui, |ui| {
                 let tabs = [
                     (Tab::Home, icon::HOUSE, "Home"),
                     (Tab::Apps, icon::STOREFRONT, "Apps"),
@@ -231,8 +232,8 @@ impl App {
                 let width = rect.width() / tabs.len() as f32;
                 for (i, (tab, glyph, label)) in tabs.into_iter().enumerate() {
                     let part = egui::Rect::from_min_size(rect.min + vec2(width * i as f32, 0.0), vec2(width, 62.0));
-                    let response = ui.interact(part, ui.id().with(label), egui::Sense::click());
-                    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, tab == self.tab, label));
+                    let response = ui.interact(part, ui.scope_id().with(label), egui::Sense::click());
+                    widgets::describe(&response, egui::Role::Tab, label, |n| n.set_selected(tab == self.tab));
                     let color = if tab == self.tab { theme::PRIMARY } else { p.muted };
                     let c = part.center();
                     ui.painter().text(c - vec2(0.0, 9.0), Align2::CENTER_CENTER, glyph, FontId::proportional(24.0), color);
@@ -256,7 +257,7 @@ impl App {
                     a.back();
                 }));
             }
-            ui.label(RichText::new(title).size(22.0));
+            widgets::heading(ui, RichText::new(title).size(22.0), 1);
         });
         ui.add_space(4.0);
     }
@@ -270,16 +271,16 @@ impl App {
             Tone::Success => (icon::CHECK_CIRCLE, theme::SUCCESS),
             Tone::Error => (icon::WARNING_CIRCLE, theme::ERROR),
         };
-        egui::Area::new("notice".into())
+        egui::Area::new(egui::Id::unique("notice"))
             .order(egui::Order::Tooltip)
             .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -(insets.bottom.max(insets.keyboard) + 76.0)))
             .interactable(false)
             .show(ctx, |ui| {
                 egui::Frame::new().fill(p.raised).corner_radius(14.0).inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
-                    ui.set_max_width(ctx.screen_rect().width() - 64.0);
+                    ui.set_max_width(ctx.content_rect().width() - 64.0);
                     ui.horizontal_top(|ui| {
-                        ui.label(RichText::new(glyph).size(20.0).color(color));
-                        widgets::wrapped(ui, RichText::new(droiddesk_core::text::tail(&n.text, 300)).size(14.5));
+                        widgets::glyph(ui, glyph, 20.0, color);
+                        widgets::status(ui, RichText::new(droiddesk_core::text::tail(&n.text, 300)).size(14.5), false);
                     });
                 });
             });
@@ -289,7 +290,7 @@ impl App {
         if let Some(c) = &self.confirm {
             let mut answer = None;
             sheet(ctx, "confirm", |ui| {
-                ui.label(RichText::new(&c.title).size(20.0));
+                widgets::heading(ui, RichText::new(&c.title).size(20.0), 1);
                 widgets::wrapped(ui, RichText::new(&c.body).size(15.0).color(p.muted));
                 ui.add_space(6.0);
                 if widgets::button(ui, p, &c.action, if c.danger { Kind::Danger } else { Kind::Primary }, true).clicked() {
@@ -312,9 +313,9 @@ impl App {
 
 /// Modal panel in the middle of the screen.
 pub fn sheet(ctx: &Context, id: &str, add: impl FnOnce(&mut egui::Ui)) {
-    let frame = egui::Frame::window(&ctx.style()).inner_margin(20);
-    egui::Modal::new(egui::Id::new(id)).frame(frame).show(ctx, |ui| {
-        ui.set_width((ctx.screen_rect().width() - 88.0).min(420.0));
+    let frame = egui::Frame::window(&ctx.global_style()).inner_margin(20);
+    egui::Modal::new(egui::Id::unique(id)).frame(frame).show(ctx, |ui| {
+        ui.set_width((ctx.content_rect().width() - 88.0).min(420.0));
         ui.spacing_mut().item_spacing.y = 10.0;
         add(ui);
     });

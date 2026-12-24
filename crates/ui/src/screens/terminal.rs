@@ -9,7 +9,7 @@ use egui_phosphor::regular as icon;
 pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Terminal").size(30.0));
+        widgets::heading(ui, RichText::new("Terminal").size(30.0), 1);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if widgets::icon_button(ui, p, icon::TRASH, "Clear output").clicked() {
                 actions.push(Box::new(|a| a.engine.terminal_clear()));
@@ -21,7 +21,7 @@ pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
                     a.engine.notify(droiddesk_runtime::model::Tone::Info, "Terminal output copied");
                 }));
             }
-            if m.terminal.running && widgets::pill(ui, "Stop", ERROR, true).clicked() {
+            if m.terminal.running && widgets::pill(ui, "Stop", "Stop command", ERROR, true).clicked() {
                 actions.push(Box::new(|a| a.engine.terminal_interrupt()));
             }
         });

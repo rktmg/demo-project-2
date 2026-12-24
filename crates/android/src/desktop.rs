@@ -28,6 +28,7 @@ const X_SERVER_LIMIT: Duration = Duration::from_secs(15);
 
 struct Desk {
     activity: GlobalRef,
+    view: GlobalRef,
     overlay: Arc<Surface>,
 }
 
@@ -115,7 +116,8 @@ impl Screen for OverlayScreen {
     fn background(&self) -> egui::Color32 {
         egui::Color32::TRANSPARENT
     }
-    fn update(&mut self, ctx: &egui::Context, insets: Insets, dark: bool) {
+    fn update(&mut self, ui: &mut egui::Ui, insets: Insets, dark: bool) {
+        let ctx = &ui.ctx().clone();
         let s = self.engine.settings();
         // The dock grows with the desktop scale; it is given in X11 pixels.
         let dock = (droiddesk_linux::xfce::DOCK_SIZE_PX * s.display_scale / 100) as f32 / ctx.pixels_per_point();
@@ -148,6 +150,10 @@ pub fn overlay_takes(x: f32, y: f32, density: f32) -> bool {
 
 pub fn overlay() -> Option<Arc<Surface>> {
     lock(&DESK).as_ref().map(|d| d.overlay.clone())
+}
+
+pub fn overlay_view() -> Option<GlobalRef> {
+    lock(&DESK).as_ref().map(|d| d.view.clone())
 }
 
 pub fn set_keyboard_open(open: bool) {
@@ -189,7 +195,7 @@ pub fn create(env: &mut JNIEnv, activity: &JObject) -> Result<()> {
         *EXTRA.write().unwrap_or_else(PoisonError::into_inner) = Some(overlay.extra.clone());
         OverlayScreen { overlay, engine: screen_engine.clone(), actions: vec![] }
     }));
-    let old = lock(&DESK).replace(Desk { activity: env.new_global_ref(activity).map_err(err)?, overlay });
+    let old = lock(&DESK).replace(Desk { activity: env.new_global_ref(activity).map_err(err)?, view: env.new_global_ref(&view).map_err(err)?, overlay });
     drop(old);
     call(env, activity, "setContentView", "(Landroid/view/View;)V", &[(&frame).into()])?;
     immersive(env, activity)
@@ -216,6 +222,8 @@ fn x11_view(env: &mut JNIEnv) -> Result<GlobalRef> {
         // No blue focus frame around the desktop.
         call(env, &view, "setDefaultFocusHighlightEnabled", "(Z)V", &[JValue::Bool(0)])?;
     }
+    // What Linux programs show cannot be described; at least say what this is.
+    crate::accessibility::describe_view(env, &view, "Linux desktop")?;
     let holder = call_obj(env, &view, "getHolder", "()Landroid/view/SurfaceHolder;", &[])?;
     call(env, &holder, "addCallback", "(Landroid/view/SurfaceHolder$Callback;)V", &[(&view).into()])?;
     let view = env.new_global_ref(view).map_err(err)?;
@@ -272,6 +280,7 @@ pub fn destroy(env: &mut JNIEnv, activity: &JObject) {
     if ours {
         *desk = None;
         lock(&SOLID).clear();
+        crate::accessibility::forget(KIND_OVERLAY);
     }
 }
 

@@ -17,7 +17,7 @@ pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
         actions.push(Box::new(|a| a.engine.load_installed()));
     }
     ui.add_space(8.0);
-    ui.label(RichText::new("Apps").size(30.0));
+    widgets::heading(ui, RichText::new("Apps").size(30.0), 1);
     let updates = if m.store.upgrades.is_empty() { "Updates".to_owned() } else { format!("Updates ({})", m.store.upgrades.len()) };
     let tabs = [(StoreTab::Discover, "Discover"), (StoreTab::Updates, updates.as_str()), (StoreTab::Installed, "Installed")];
     if let Some(tab) = widgets::segmented(ui, p, app.store_tab, &tabs) {
@@ -54,8 +54,10 @@ fn package_row(app: &mut App, ui: &mut Ui, p: &Palette, package: &str, name: &st
 
 fn install_action(ui: &mut Ui, m: &Model, package: &str, installed: bool, actions: &mut Actions) {
     if installed {
-        ui.label(RichText::new(icon::CHECK_CIRCLE).size(22.0).color(SUCCESS)).on_hover_text("Installed");
-    } else if widgets::pill(ui, "Install", PRIMARY, m.package_task.is_none()).clicked() {
+        let (rect, r) = ui.allocate_exact_size(egui::vec2(22.0, 24.0), egui::Sense::hover());
+        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, icon::CHECK_CIRCLE, egui::FontId::proportional(22.0), SUCCESS);
+        widgets::describe(&r, egui::Role::Label, "Installed", |_| {});
+    } else if widgets::pill(ui, "Install", &format!("Install {}", catalog::display_name(package)), PRIMARY, m.package_task.is_none()).clicked() {
         let package = package.to_owned();
         actions.push(Box::new(move |a| a.engine.install_package(&package)));
     }
@@ -118,7 +120,7 @@ fn discover(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
 fn empty(ui: &mut Ui, p: &Palette, glyph: &str, title: &str, hint: &str) {
     ui.add_space(48.0);
     ui.vertical_centered(|ui| {
-        ui.label(RichText::new(glyph).size(44.0).color(p.muted));
+        widgets::glyph(ui, glyph, 44.0, p.muted);
         ui.label(RichText::new(title).size(18.0));
         ui.label(RichText::new(hint).size(14.5).color(p.muted));
     });
@@ -169,7 +171,7 @@ fn installed(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut A
                 let about = if item.version.is_empty() { item.description.clone() } else { format!("{} · {}", item.version, item.section) };
                 let removable = item.removable() && item.name != "debian";
                 package_row(app, ui, p, &item.name, &name, &about, PRIMARY, |ui| {
-                    if removable && widgets::pill(ui, "Remove", ERROR, m.package_task.is_none()).clicked() {
+                    if removable && widgets::pill(ui, "Remove", &format!("Remove {name}"), ERROR, m.package_task.is_none()).clicked() {
                         let (package, name) = (item.name.clone(), name.clone());
                         actions.push(Box::new(move |a| {
                             a.confirm = Some(Confirm {

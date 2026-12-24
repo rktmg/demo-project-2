@@ -14,7 +14,7 @@ const LICENSE: &str = include_str!("../../../../LICENSE");
 pub fn show(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
     scroll(ui, "about", |ui| {
         widgets::card(ui, p, |ui| {
-            ui.label(RichText::new(format!("DroidDesk {}", m.version)).size(20.0));
+            widgets::heading(ui, RichText::new(format!("DroidDesk {}", m.version)).size(20.0), 1);
             widgets::wrapped(ui, RichText::new("Free software under the GNU General Public License, version 3 only. It comes without any warranty.").size(14.5).color(p.muted));
             widgets::wrapped(
                 ui,
@@ -45,8 +45,8 @@ pub fn show(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
         egui::CollapsingHeader::new(RichText::new("Rust libraries").size(16.0)).show(ui, |ui| {
             let lines: Vec<&str> = CRATES.lines().collect();
             let font = egui::FontId::monospace(10.0);
-            let height = ui.fonts(|f| f.row_height(&font));
-            egui::ScrollArea::both().id_salt("crates").max_height(420.0).show_rows(ui, height, lines.len(), |ui, rows| {
+            let height = ui.fonts_mut(|f| f.row_height(&font));
+            egui::ScrollArea::both().scroll_source(widgets::DRAG).id_salt("crates").max_height(420.0).show_rows(ui, height, lines.len(), |ui, rows| {
                 for l in &lines[rows] {
                     ui.add(egui::Label::new(RichText::new(*l).font(font.clone()).color(p.muted)).wrap_mode(egui::TextWrapMode::Extend));
                 }

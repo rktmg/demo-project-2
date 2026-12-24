@@ -101,6 +101,16 @@ pub struct Rig {
     pub insets: Insets,
     time: f64,
     texts: Vec<(String, Rect)>,
+    /// What a screen reader gets, after `ctx.enable_accesskit()`.
+    pub spoken: Vec<(egui::accesskit::NodeId, egui::accesskit::Node)>,
+    /// All texture changes since the start.
+    textures: egui::TexturesDelta,
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        self.textures.clear();
+    }
 }
 
 impl Rig {
@@ -115,19 +125,24 @@ impl Rig {
         });
         let ctx = egui::Context::default();
         let app = App::new(engine.clone(), &ctx);
-        Self { phone, engine, ctx, app, insets: INSETS, time: 0.0, texts: vec![] }
+        Self { phone, engine, ctx, app, insets: INSETS, time: 0.0, texts: vec![], spoken: vec![], textures: Default::default() }
     }
 
     pub fn screen() -> Rect {
         Rect::from_min_size(Pos2::ZERO, egui::vec2(SIZE.0 as f32 / SCALE, SIZE.1 as f32 / SCALE))
     }
 
+    /// Draws once. The texture changes are kept for `picture`.
     pub fn frame(&mut self, events: Vec<Event>) -> egui::FullOutput {
         self.time += 0.1;
         let mut input = egui::RawInput { screen_rect: Some(Self::screen()), time: Some(self.time), events, max_texture_side: Some(8192), ..Default::default() };
         input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(SCALE);
         let (app, insets) = (&mut self.app, self.insets);
-        let out = self.ctx.run(input, |ctx| app.update(ctx, insets));
+        let mut out = self.ctx.run_ui(input, |ui| app.update(ui, insets));
+        if let Some(update) = out.platform_output.accesskit_update.take() {
+            self.spoken = update.nodes;
+        }
+        self.textures.append(std::mem::take(&mut out.textures_delta));
         self.texts.clear();
         for s in &out.shapes {
             collect(&s.shape, s.clip_rect, &mut self.texts);
@@ -136,14 +151,17 @@ impl Rig {
     }
 
     /// Lets animations finish.
-    pub fn settle(&mut self) -> egui::FullOutput {
-        let mut deltas = egui::TexturesDelta::default();
+    pub fn settle(&mut self) {
         for _ in 0..12 {
-            deltas.append(self.frame(vec![]).textures_delta);
+            self.frame(vec![]);
         }
+    }
+
+    /// The screen with every texture since the start, for a new renderer.
+    pub fn picture(&mut self) -> egui::FullOutput {
+        self.settle();
         let mut out = self.frame(vec![]);
-        deltas.append(std::mem::take(&mut out.textures_delta));
-        out.textures_delta = deltas;
+        out.textures_delta = self.textures.clone();
         out
     }
 

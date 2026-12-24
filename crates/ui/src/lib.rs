@@ -3,7 +3,9 @@
 //! loading screen above the Linux desktop. [`render`] puts either on an EGL surface.
 #![deny(unsafe_code)]
 
+pub mod access;
 mod app;
+pub mod fonts;
 mod images;
 mod overlay;
 pub mod render;

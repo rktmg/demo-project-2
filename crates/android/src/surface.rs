@@ -8,6 +8,7 @@ use jni::objects::JObject;
 use jni::JNIEnv;
 use std::ffi::c_void;
 use std::sync::mpsc::{channel, sync_channel, Receiver, RecvTimeoutError, Sender, SyncSender};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -43,7 +44,7 @@ impl Drop for Window {
 pub trait Screen: 'static {
     /// Colour behind everything; transparent for overlays.
     fn background(&self) -> egui::Color32;
-    fn update(&mut self, ctx: &egui::Context, insets: Insets, dark: bool);
+    fn update(&mut self, ui: &mut egui::Ui, insets: Insets, dark: bool);
     /// After each frame; `keyboard` tells whether a text field has focus.
     fn after(&mut self, ctx: &egui::Context, keyboard: bool);
     /// Android's back gesture; false when there is nothing left to close.
@@ -60,11 +61,14 @@ enum Msg {
     Insets(Insets),
     Look { density: f32, dark: bool },
     Back(Box<dyn FnOnce() + Send>),
+    /// Describe every frame for the view of this kind from now on.
+    Describe(i32),
     Repaint,
 }
 
 pub struct Surface {
     tx: Mutex<Sender<Msg>>,
+    described: AtomicBool,
 }
 
 impl Surface {
@@ -74,12 +78,12 @@ impl Surface {
             let ctx = egui::Context::default();
             let screen = make(&ctx);
             let make = Box::new(make);
-            Loop { ctx, screen, make, renderer: None, window: None, density, dark, insets: Insets::default(), start: Instant::now(), events: vec![] }.run(&rx);
+            Loop { ctx, screen, make, renderer: None, window: None, density, dark, insets: Insets::default(), start: Instant::now(), events: vec![], describe: None }.run(&rx);
         });
         if let Err(e) = spawned {
             log::error!("render thread: {e}");
         }
-        Self { tx: Mutex::new(tx) }
+        Self { tx: Mutex::new(tx), described: AtomicBool::new(false) }
     }
 
     fn send(&self, msg: Msg) {
@@ -109,6 +113,12 @@ impl Surface {
     pub fn back(&self, otherwise: impl FnOnce() + Send + 'static) {
         self.send(Msg::Back(Box::new(otherwise)));
     }
+    /// Starts descriptions for accessibility services. Cheap to repeat.
+    pub fn describe(&self, kind: i32) {
+        if !self.described.swap(true, Ordering::Relaxed) {
+            self.send(Msg::Describe(kind));
+        }
+    }
     pub fn repaint(&self) {
         self.send(Msg::Repaint);
     }
@@ -127,6 +137,7 @@ struct Loop<S> {
     insets: Insets,
     start: Instant,
     events: Vec<Event>,
+    describe: Option<i32>,
 }
 
 impl<S: Screen> Loop<S> {
@@ -182,6 +193,10 @@ impl<S: Screen> Loop<S> {
                     otherwise();
                 }
             }
+            Msg::Describe(kind) => {
+                self.describe = Some(kind);
+                self.ctx.enable_accesskit();
+            }
             Msg::Repaint => {}
         }
     }
@@ -214,6 +229,9 @@ impl<S: Screen> Loop<S> {
         self.renderer = None;
         self.window = None;
         self.ctx = egui::Context::default();
+        if self.describe.is_some() {
+            self.ctx.enable_accesskit();
+        }
         self.screen = (self.make)(&self.ctx);
     }
 
@@ -231,7 +249,8 @@ impl<S: Screen> Loop<S> {
         };
         input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(self.density);
         let (screen, insets, dark) = (&mut self.screen, self.insets, self.dark);
-        let output = self.ctx.run(input, |ctx| screen.update(ctx, insets, dark));
+        let mut output = self.ctx.run_ui(input, |ui| screen.update(ui, insets, dark));
+        let tree = output.platform_output.accesskit_update.take();
         let delay = output.viewport_output.get(&egui::ViewportId::ROOT).map_or(Duration::MAX, |v| v.repaint_delay);
         let background = self.screen.background();
         if let Err(e) = renderer.paint(&self.ctx, output, background) {
@@ -245,7 +264,10 @@ impl<S: Screen> Loop<S> {
             }
             return Duration::from_millis(200);
         }
-        self.screen.after(&self.ctx, self.ctx.wants_keyboard_input());
+        if let (Some(kind), Some(tree)) = (self.describe, tree) {
+            crate::accessibility::update(kind, tree);
+        }
+        self.screen.after(&self.ctx, self.ctx.egui_wants_keyboard_input());
         delay
     }
 }

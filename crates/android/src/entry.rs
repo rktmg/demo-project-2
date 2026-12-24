@@ -4,7 +4,7 @@ use crate::ime::{Edit, Ime};
 use crate::jvm::{self, call, call_bool, call_int, call_obj, class, context, err, jstr, lock, logged, new, post, static_call, string};
 use crate::platform::{own_intent, start, AndroidPlatform};
 use crate::surface::{self, Screen, Surface, Window};
-use crate::{desktop, installer, logger, service};
+use crate::{accessibility, desktop, installer, logger, service};
 use droiddesk_core::{Error, Result};
 use droiddesk_display::keys::{code, KeyInput};
 use droiddesk_glue::{self as glue, Body, KIND_APP, KIND_OVERLAY, KIND_X11};
@@ -54,9 +54,19 @@ pub fn start_engine(env: &mut JNIEnv) -> Result<Engine> {
         return Ok(e.clone());
     }
     let platform = Arc::new(AndroidPlatform::new(env)?);
+    let locale = language(env).unwrap_or_default();
+    log::info!("language {locale:?}");
+    droiddesk_ui::fonts::set_locale(&locale);
     let _ = std::fs::create_dir_all(platform.paths().tmp());
     let engine = Engine::new(platform, Http::new());
     Ok(ENGINE.get_or_init(|| engine).clone())
+}
+
+/// Tag of the phone's language, such as `ne-NP`.
+fn language(env: &mut JNIEnv) -> Result<String> {
+    let locale = static_call(env, "java/util/Locale", "getDefault", "()Ljava/util/Locale;", &[])?.l().map_err(err)?;
+    let tag = call_obj(env, &locale, "toLanguageTag", "()Ljava/lang/String;", &[])?;
+    Ok(string(env, &tag).unwrap_or_default())
 }
 
 pub fn density(env: &mut JNIEnv, context: &JObject) -> Result<f32> {
@@ -153,9 +163,9 @@ impl Screen for AppScreen {
     fn background(&self) -> egui::Color32 {
         if self.app.is_dark() { egui::Color32::BLACK } else { egui::Color32::WHITE }
     }
-    fn update(&mut self, ctx: &egui::Context, insets: Insets, dark: bool) {
+    fn update(&mut self, ui: &mut egui::Ui, insets: Insets, dark: bool) {
         self.app.system_dark = dark;
-        self.app.update(ctx, insets);
+        self.app.update(ui, insets);
     }
     fn after(&mut self, _: &egui::Context, keyboard: bool) {
         if std::mem::replace(&mut self.keyboard, keyboard) != keyboard {
@@ -280,6 +290,29 @@ fn surface_of(kind: i32) -> Option<Arc<Surface>> {
     }
 }
 
+/// The view itself.
+pub fn view_of(kind: i32) -> Option<GlobalRef> {
+    match kind {
+        KIND_APP => lock(&MAIN).as_ref().map(|m| m.view.clone()),
+        KIND_X11 => desktop::view(),
+        KIND_OVERLAY => desktop::overlay_view(),
+        _ => None,
+    }
+}
+
+fn hover(env: &mut JNIEnv, view: &JObject, event: &JObject) -> Result<bool> {
+    let kind = kind(env, view);
+    if kind == KIND_X11 {
+        return super_call(env, view, glue::SURFACE_VIEW, "onHoverEvent", "(Landroid/view/MotionEvent;)Z", &[event.into()]);
+    }
+    let action = call_int(env, event, "getAction", &[]);
+    let (x, y) = (jvm::call_float(env, event, "getX", &[]), jvm::call_float(env, event, "getY", &[]));
+    let known = accessibility::hover(env, kind, action, x, y);
+    // Where the overlay is empty, the desktop below is explored.
+    let density = density(env, context()).unwrap_or(2.0);
+    Ok(known && (kind != KIND_OVERLAY || desktop::overlay_takes(x, y, density)))
+}
+
 fn surface_changed(env: &mut JNIEnv, view: &JObject, holder: &JObject, size: (u32, u32)) -> Result<()> {
     let kind = kind(env, view);
     if kind == KIND_X11 {
@@ -319,7 +352,13 @@ fn generic_motion(env: &mut JNIEnv, view: &JObject, event: &JObject) -> bool {
             let axis = |env: &mut JNIEnv, a: i32| jvm::call_float(env, event, "getAxisValue", &[JValue::Int(a)]);
             let delta = egui::vec2(axis(env, 10), axis(env, 9));
             if let Some(s) = main_surface() {
-                s.events(vec![egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta, modifiers: egui::Modifiers::NONE }]);
+                s.events(vec![egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Line,
+                    delta,
+                    modifiers: egui::Modifiers::NONE,
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                }]);
             }
             true
         }
@@ -574,6 +613,33 @@ extern "system" fn view_insets(env: Env, this: Obj, insets: Obj) -> jobject {
 extern "system" fn view_clip_changed(env: Env, _this: Obj) {
     guard(env, "clipboard", (), desktop::clipboard_changed);
 }
+extern "system" fn view_hover(env: Env, this: Obj, event: Obj) -> jboolean {
+    guard(env, "hover", 0, |env| hover(env, &this, &event).map(Into::into))
+}
+extern "system" fn view_nodes(env: Env, this: Obj) -> jobject {
+    guard(env, "accessibility", std::ptr::null_mut(), |env| {
+        let kind = kind(env, &this);
+        Ok(accessibility::provider(env, kind, surface_of(kind))?.into_raw())
+    })
+}
+extern "system" fn nodes_info(env: Env, this: Obj, id: jint) -> jobject {
+    guard(env, "accessibility node", std::ptr::null_mut(), |env| {
+        let kind = kind(env, &this);
+        accessibility::node_info(env, kind, id, false)
+    })
+}
+extern "system" fn nodes_focus(env: Env, this: Obj, which: jint) -> jobject {
+    guard(env, "accessibility focus", std::ptr::null_mut(), |env| {
+        let kind = kind(env, &this);
+        accessibility::node_info(env, kind, which, true)
+    })
+}
+extern "system" fn nodes_action(env: Env, this: Obj, id: jint, action: jint, arguments: Obj) -> jboolean {
+    guard(env, "accessibility action", 0, |env| {
+        let kind = kind(env, &this);
+        accessibility::perform(env, kind, id, action, &arguments, surface_of(kind)).map(Into::into)
+    })
+}
 extern "system" fn view_reset_ime(_env: Env, _this: Obj) {
     desktop::reset_ime();
 }
@@ -699,6 +765,7 @@ extern "system" fn main_on_destroy(env: Env, this: Obj) {
         let mut main = lock(&MAIN);
         if main.as_ref().is_some_and(|m| env.is_same_object(m.activity.as_obj(), &this).unwrap_or(false)) {
             *main = None;
+            accessibility::forget(KIND_APP);
         }
         Ok(())
     });
@@ -841,6 +908,8 @@ fn natives() -> Vec<Entry> {
             "onCreateInputConnection" "(Landroid/view/inputmethod/EditorInfo;)Landroid/view/inputmethod/InputConnection;" view_input_connection,
             "onApplyWindowInsets" "(Landroid/view/WindowInsets;)Landroid/view/WindowInsets;" view_insets,
             "onPrimaryClipChanged" "()V" view_clip_changed,
+            "onHoverEvent" "(Landroid/view/MotionEvent;)Z" view_hover,
+            "getAccessibilityNodeProvider" "()Landroid/view/accessibility/AccessibilityNodeProvider;" view_nodes,
             "resetIme" "()V" view_reset_ime,
             "setClipboardText" "(Ljava/lang/String;)V" view_set_clipboard,
             "requestClipboard" "()V" view_request_clipboard,
@@ -859,6 +928,11 @@ fn natives() -> Vec<Entry> {
             "setSelection" "(II)Z" ime_select,
             "performEditorAction" "(I)Z" ime_action,
             "sendKeyEvent" "(Landroid/view/KeyEvent;)Z" ime_key,
+        }
+        glue::NODES => {
+            "createAccessibilityNodeInfo" "(I)Landroid/view/accessibility/AccessibilityNodeInfo;" nodes_info,
+            "findFocus" "(I)Landroid/view/accessibility/AccessibilityNodeInfo;" nodes_focus,
+            "performAction" "(IILandroid/os/Bundle;)Z" nodes_action,
         }
         glue::MAIN => {
             "onCreate" "(Landroid/os/Bundle;)V" main_on_create,

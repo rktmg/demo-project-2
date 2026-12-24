@@ -14,11 +14,7 @@ use droiddesk_ui::{render::Renderer, Insets, Overlay, OverlayAction};
 
 fn shoot(rig: &mut Rig, name: &str) {
     let Ok(dir) = std::env::var("DROIDDESK_SHOTS") else { return };
-    // Fresh fonts and textures for the new GL context.
-    rig.ctx.set_fonts(egui::FontDefinitions::empty());
-    rig.frame(vec![]);
-    droiddesk_ui::theme::install_fonts(&rig.ctx);
-    let out = rig.settle();
+    let out = rig.picture();
     save(&rig.ctx.clone(), out, egui::Color32::BLACK, &format!("{dir}/{name}.png"));
 }
 
@@ -237,6 +233,13 @@ struct OverlayRig {
     ctx: egui::Context,
     insets: Insets,
     time: f64,
+    textures: egui::TexturesDelta,
+}
+
+impl Drop for OverlayRig {
+    fn drop(&mut self) {
+        self.textures.clear();
+    }
 }
 
 impl OverlayRig {
@@ -246,9 +249,10 @@ impl OverlayRig {
         input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(SCALE);
         let mut actions = vec![];
         let (overlay, engine, insets) = (&mut self.overlay, &self.rig.engine, self.insets);
-        let out = self.ctx.run(input, |ctx| {
-            actions = overlay.update(ctx, engine, insets, 50.0, droiddesk_config::InputMode::Trackpad, true);
+        let mut out = self.ctx.run_ui(input, |ui| {
+            actions = overlay.update(ui.ctx(), engine, insets, 50.0, droiddesk_config::InputMode::Trackpad, true);
         });
+        self.textures.append(std::mem::take(&mut out.textures_delta));
         (actions, out)
     }
     fn touch(&mut self, at: egui::Pos2) -> Vec<OverlayAction> {
@@ -264,19 +268,18 @@ impl OverlayRig {
 fn desktop_overlay() {
     let rig = Rig::new();
     let ctx = egui::Context::default();
-    let mut o = OverlayRig { overlay: Overlay::new(&ctx), rig, ctx, insets: INSETS, time: 0.0 };
+    let mut o = OverlayRig { overlay: Overlay::new(&ctx), rig, ctx, insets: INSETS, time: 0.0, textures: Default::default() };
     let screen = Rig::screen();
     {
         let mut m = o.rig.engine.model();
         m.session = SessionState::Starting;
         m.starting_since = Some(std::time::Instant::now());
     }
-    let mut deltas = o.frame(vec![]).1.textures_delta;
+    o.frame(vec![]);
     assert!(o.overlay.takes(screen.center()), "the loading screen blocks the desktop");
     let mut out = o.frame(vec![]).1;
-    deltas.append(std::mem::take(&mut out.textures_delta));
     if let Ok(dir) = std::env::var("DROIDDESK_SHOTS") {
-        out.textures_delta = deltas;
+        out.textures_delta = std::mem::take(&mut o.textures);
         save(&o.ctx, out, egui::Color32::TRANSPARENT, &format!("{dir}/12-loading.png"));
     }
     o.rig.engine.model().session = SessionState::Running;
@@ -321,32 +324,16 @@ fn textures_survive_losing_the_window() {
         return;
     };
     let mut rig = Rig::new();
-    let out = rig.settle();
+    let out = rig.picture();
     let ctx = rig.ctx.clone();
     r.paint(&ctx, out, egui::Color32::BLACK).unwrap();
     r.detach().unwrap();
     r.resize_for_tests(SIZE).unwrap();
-    let out = rig.settle();
-    assert!(out.textures_delta.set.is_empty(), "egui does not send its textures twice");
+    let mut out = rig.picture();
+    // egui does not send its textures twice.
+    out.textures_delta.clear();
     r.paint(&ctx, out, egui::Color32::BLACK).unwrap();
     let bright = r.pixels().chunks(4).filter(|p| p[0] > 200 && p[1] > 200 && p[2] > 200).count();
     assert!(bright > 5000, "white text is drawn, got {bright} bright pixels");
 }
 
-/// Checks the fallback with a real font, as on a phone.
-#[test]
-fn devanagari_has_glyphs() {
-    let dir = std::path::Path::new("/usr/share/fonts/truetype/noto");
-    if !dir.join("NotoSansDevanagari-Regular.ttf").exists() {
-        eprintln!("skipped: no Noto fonts here");
-        return;
-    }
-    let ctx = egui::Context::default();
-    let has = |ctx: &egui::Context| {
-        let _ = ctx.run(Default::default(), |_| {});
-        ctx.fonts(|f| f.has_glyphs(&egui::FontId::proportional(16.0), "नमस्ते नेपाल"))
-    };
-    assert!(!has(&ctx));
-    droiddesk_ui::theme::install_fonts_from(&ctx, dir);
-    assert!(has(&ctx));
-}

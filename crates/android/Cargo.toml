@@ -20,6 +20,9 @@ droiddesk-ui.workspace = true
 droiddesk-x11.workspace = true
 egui.workspace = true
 jni = "0.21"
+# Same specification, newer interface; needed by the accessibility adapter.
+jni22 = { package = "jni", version = "0.22" }
+accesskit_android = "0.10"
 log.workspace = true
 zip.workspace = true
 

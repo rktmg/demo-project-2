@@ -15,6 +15,7 @@ pub const INPUT_CONNECTION: &str = "android/view/inputmethod/BaseInputConnection
 pub const TASK: &str = "com/orailnoor/droiddesk/DdTask";
 pub const VIEW: &str = "com/orailnoor/droiddesk/DdView";
 pub const INPUT: &str = "com/orailnoor/droiddesk/DdInputConnection";
+pub const NODES: &str = "com/orailnoor/droiddesk/DdNodeProvider";
 pub const MAIN: &str = "com/orailnoor/droiddesk/MainActivity";
 pub const DESKTOP: &str = "com/orailnoor/droiddesk/DesktopActivity";
 pub const KEEP_ALIVE: &str = "com/orailnoor/droiddesk/DroidDeskService";
@@ -133,6 +134,8 @@ pub const CLASSES: &[Class] = &[
             native("onCreateInputConnection", "(Landroid/view/inputmethod/EditorInfo;)Landroid/view/inputmethod/InputConnection;"),
             native("onApplyWindowInsets", "(Landroid/view/WindowInsets;)Landroid/view/WindowInsets;"),
             native("onPrimaryClipChanged", "()V"),
+            native("onHoverEvent", "(Landroid/view/MotionEvent;)Z"),
+            native("getAccessibilityNodeProvider", "()Landroid/view/accessibility/AccessibilityNodeProvider;"),
             // Looked up by libXlorie on LorieView, which inherits them.
             native("resetIme", "()V"),
             native("setClipboardText", "(Ljava/lang/String;)V"),
@@ -163,6 +166,20 @@ pub const CLASSES: &[Class] = &[
             native("setSelection", "(II)Z"),
             native("performEditorAction", "(I)Z"),
             native("sendKeyEvent", "(Landroid/view/KeyEvent;)Z"),
+        ],
+    },
+    Class {
+        name: NODES,
+        parent: "android/view/accessibility/AccessibilityNodeProvider",
+        interfaces: &[],
+        field: Some(("kind", "I")),
+        library: OWN,
+        singleton: false,
+        methods: &[
+            new("(I)V", Super::Nothing),
+            native("createAccessibilityNodeInfo", "(I)Landroid/view/accessibility/AccessibilityNodeInfo;"),
+            native("findFocus", "(I)Landroid/view/accessibility/AccessibilityNodeInfo;"),
+            native("performAction", "(IILandroid/os/Bundle;)Z"),
         ],
     },
     Class {

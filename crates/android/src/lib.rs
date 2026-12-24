@@ -8,6 +8,8 @@
 #![cfg_attr(not(target_os = "android"), allow(dead_code))]
 
 #[cfg(target_os = "android")]
+mod accessibility;
+#[cfg(target_os = "android")]
 mod desktop;
 #[cfg(target_os = "android")]
 mod entry;
