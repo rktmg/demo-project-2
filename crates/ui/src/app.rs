@@ -66,6 +66,8 @@ pub struct App {
     pub(crate) use_root: bool,
     pub(crate) distro: Distro,
     pub(crate) desktop: DesktopEnv,
+    /// Settings show the choice of desktops.
+    pub(crate) changing_desktop: bool,
     pub(crate) confirm: Option<Confirm>,
     palette: Option<Palette>,
     pub system_dark: bool,
@@ -97,6 +99,7 @@ impl App {
             use_root: true,
             distro: s.distro,
             desktop: s.desktop,
+            changing_desktop: false,
             confirm: None,
             palette: None,
             system_dark: true,

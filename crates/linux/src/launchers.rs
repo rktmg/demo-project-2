@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Android apps and settings as entries of the Linux menu and dock.
 use crate::desktop_entry::{exec_args, exec_quote, DesktopEntry};
-use droiddesk_core::{fsutil, IoContext, Result};
+use droiddesk_core::{fsutil, DesktopEnv, IoContext, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -35,6 +35,7 @@ pub struct SessionHome<'a> {
     pub inside: &'a str,
     /// Launch client as the session sees it.
     pub launcher: &'a str,
+    pub desktop: DesktopEnv,
 }
 
 fn safe_name(package: &str) -> String {
@@ -74,7 +75,8 @@ pub fn sync(home: &SessionHome, apps: &[AndroidApp], dock: &[String], mut icon: 
             .write(&apps_dir.join(format!("{name}.desktop")))?;
     }
     sync_tools(home)?;
-    sync_dock(home.host, apps, dock)
+    // The other desktops keep their own panel; the apps are in their menus.
+    if home.desktop == DesktopEnv::Xfce4 { sync_dock(home.host, apps, dock) } else { Ok(()) }
 }
 
 fn sync_tools(home: &SessionHome) -> Result<()> {
@@ -83,7 +85,7 @@ fn sync_tools(home: &SessionHome) -> Result<()> {
         let path = if folder.is_empty() { home.inside.to_owned() } else { format!("{}/{folder}", home.inside) };
         let host = home.host.join(folder);
         fs::create_dir_all(&host).context(format!("create {}", host.display()))?;
-        DesktopEntry::application(label, &format!("thunar {}", exec_quote(&path)))
+        DesktopEntry::application(label, &format!("{} {}", home.desktop.file_manager(), exec_quote(&path)))
             .with("Comment", &format!("Open {label} in Linux Files"))
             .with("Icon", "folder")
             .with("Terminal", "false")
@@ -174,6 +176,18 @@ fn dock_xml(xml: &str, entries: &[(usize, String, String)]) -> String {
     out
 }
 
+/// Command of the menu entry `id`, looked up in `dirs`, for sessions without `gtk-launch`.
+pub fn entry_command(dirs: &[PathBuf], id: &str, terminal: &str) -> Option<Vec<String>> {
+    let file = format!("{id}.desktop");
+    let path = dirs.iter().flat_map(|d| crate::desktop_entry::list(d)).find(|p| p.file_name().is_some_and(|n| n == file.as_str()))?;
+    let entry = DesktopEntry::read(&path)?;
+    let mut args = exec_args(entry.get("Exec")?);
+    if entry.get("Terminal") == Some("true") {
+        args.splice(0..0, [terminal.to_owned(), "-e".into()]);
+    }
+    (!args.is_empty()).then_some(args)
+}
+
 /// `xfconf-query` calls that update a running panel; editing the file alone is not enough.
 pub fn live_dock_commands(apps: &[AndroidApp], dock: &[String]) -> Vec<Vec<String>> {
     let entries = dock_entries(apps, dock);
@@ -232,7 +246,7 @@ mod tests {
     #[test]
     fn launchers_and_dock_are_written_and_stay_stable() {
         let d = tempfile::tempdir().unwrap();
-        let home = SessionHome { host: d.path(), inside: "/root", launcher: "/usr/local/bin/droiddesk-launch" };
+        let home = SessionHome { host: d.path(), inside: "/root", launcher: "/usr/local/bin/droiddesk-launch", desktop: DesktopEnv::Xfce4 };
         crate::xfce::install(d.path(), "/w.jpg").unwrap();
         let apps = [app("com.android.chrome", "Chrome"), app("org.x", "X\nExec=evil"), app("bad;name", "Bad")];
         let dock = vec!["com.android.chrome".to_owned(), "gone.app".into(), "org.x".into()];

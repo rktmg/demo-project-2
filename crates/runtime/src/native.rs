@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The rootless runtime: a Termux userspace relocated into the app's private directory.
 use crate::platform::Platform;
-use droiddesk_core::{fsutil, AppPaths, Error, IoContext, Progress, Result, SubProgress};
+use droiddesk_core::{fsutil, AppPaths, DesktopEnv, Error, IoContext, Progress, Result, SubProgress};
 use droiddesk_gpu as gpu;
 use droiddesk_linux::{bootstrap, debian, env, launchers, menu_bridge, relocate, xfce};
 use droiddesk_package_manager::{Apt, Database, Runner};
@@ -12,8 +12,8 @@ use std::time::Duration;
 
 const REPOSITORIES: [&str; 2] = ["x11-repo", "tur-repo"];
 const DISPLAY_PACKAGES: &[&str] = &["xorg-xrandr", "pulseaudio", "xclip"];
-const DESKTOP_PACKAGES: &[&str] =
-    &["xfce4", "xfce4-terminal", "xfce4-whiskermenu-plugin", "xfce4-notifyd", "thunar", "mousepad", "devilspie2"];
+/// Read by Qt and by MATE; Xfce has its own setting.
+const XRESOURCES: &str = "Xft.dpi: 140\nXcursor.size: 32\n";
 const TOOL_PACKAGES: &[&str] = &["git", "wget", "curl", "openssh", "htop", "python", "clang"];
 const FREEDRENO: &str = "mesa-vulkan-icd-freedreno";
 const WALLPAPER: &str = ".local/share/backgrounds/droiddesk-ubuntu-touch.jpg";
@@ -25,6 +25,7 @@ pub struct NativeRuntime {
 }
 
 struct Session {
+    environment: DesktopEnv,
     desktop: Service,
     bus: Service,
 }
@@ -67,9 +68,13 @@ impl NativeRuntime {
     }
 
     /// Only the marker written at the very end of the setup counts; single binaries may exist
-    /// after an interrupted installation.
-    pub fn is_desktop_installed(&self) -> bool {
-        self.is_bootstrapped() && self.paths.native_desktop_marker().exists()
+    /// after an interrupted installation. Every release has written the desktop's name into it.
+    pub fn installed_desktop(&self) -> Option<DesktopEnv> {
+        if !self.is_bootstrapped() {
+            return None;
+        }
+        let marker = std::fs::read_to_string(self.paths.native_desktop_marker()).ok()?;
+        Some(DesktopEnv::from_id(&marker).unwrap_or_default())
     }
 
     pub fn renderer(&self) -> gpu::Renderer {
@@ -106,9 +111,10 @@ impl NativeRuntime {
 
     // ── Installation ──
 
-    pub fn install(&self, cancel: &CancelToken, progress: &dyn Progress) -> Result<()> {
+    /// Installs the system with `desktop`, or adds `desktop` to it and makes it the one that starts.
+    pub fn install(&self, desktop: DesktopEnv, cancel: &CancelToken, progress: &dyn Progress) -> Result<()> {
         self.ensure_bootstrap(&SubProgress { parent: progress, start: 0.0, span: 0.08 })?;
-        if self.is_desktop_installed() {
+        if self.installed_desktop() == Some(desktop) {
             progress.step(1.0, "Desktop is already installed");
             return Ok(());
         }
@@ -120,8 +126,8 @@ impl NativeRuntime {
             self.install_repositories(apt, cancel, progress)?;
             progress.step(0.30, "Installing X11 and audio packages...");
             apt.install(DISPLAY_PACKAGES, &SubProgress { parent: progress, start: 0.30, span: 0.10 })?;
-            progress.step(0.40, "Installing XFCE desktop packages...");
-            apt.install(DESKTOP_PACKAGES, &SubProgress { parent: progress, start: 0.40, span: 0.30 })?;
+            progress.step(0.40, &format!("Installing {}...", desktop.label()));
+            apt.install(desktop.termux_packages(), &SubProgress { parent: progress, start: 0.40, span: 0.30 })?;
             progress.step(0.70, "Configuring graphics for this device...");
             self.ensure_graphics(apt, progress)?;
             progress.step(0.84, "Installing Desktop Essentials tools...");
@@ -129,7 +135,7 @@ impl NativeRuntime {
         })?;
         progress.step(0.96, "Finalizing native Linux environment...");
         relocate::patch_xfce(&self.paths)?;
-        fsutil::write_atomic(&self.paths.native_desktop_marker(), b"xfce4")?;
+        fsutil::write_atomic(&self.paths.native_desktop_marker(), desktop.id().as_bytes())?;
         progress.step(1.0, "Native Linux setup complete");
         Ok(())
     }
@@ -290,7 +296,7 @@ impl NativeRuntime {
 
     /// Brings an installation written by an older release up to date. Needs the network only
     /// when something is actually missing; optional helpers never block the start.
-    fn repair(&self, cancel: &CancelToken, progress: &dyn Progress) -> Result<()> {
+    fn repair(&self, desktop: DesktopEnv, cancel: &CancelToken, progress: &dyn Progress) -> Result<()> {
         self.ensure_bootstrap(&droiddesk_core::NoProgress)?;
         bootstrap::relocate_all(&self.paths)?;
         relocate::patch_xfce(&self.paths)?;
@@ -302,7 +308,7 @@ impl NativeRuntime {
             }
             self.ensure_graphics(apt, progress)?;
             for optional in ["xclip", "devilspie2"] {
-                if xfce::needs_install(&self.paths.home()) {
+                if desktop == DesktopEnv::Xfce4 && xfce::needs_install(&self.paths.home()) {
                     if let Err(e) = apt.install(&[optional], progress) {
                         log::warn!("optional helper {optional}: {e}");
                     }
@@ -316,13 +322,13 @@ impl NativeRuntime {
         if self.is_running() {
             return Ok(());
         }
-        if !self.is_desktop_installed() {
+        let Some(desktop) = self.installed_desktop() else {
             return Err(Error::NotReady("Complete the desktop setup first".into()));
-        }
+        };
         self.kill_leftovers();
-        self.repair(cancel, progress)?;
+        self.repair(desktop, cancel, progress)?;
         let (home, tmp) = (self.paths.home(), self.paths.tmp());
-        if xfce::needs_install(&home) {
+        if desktop == DesktopEnv::Xfce4 && xfce::needs_install(&home) {
             let wallpaper = home.join(WALLPAPER);
             let mut data = vec![];
             std::io::Read::read_to_end(&mut self.platform.asset("sunset-wave-wallpaper.jpg")?, &mut data).context("read wallpaper")?;
@@ -330,7 +336,7 @@ impl NativeRuntime {
             xfce::install(&home, &wallpaper.display().to_string())?;
         }
         xfce::refresh(&home)?;
-        self.sync_launchers(dock)?;
+        self.sync_launchers(desktop, dock)?;
         self.sync_debian_menu();
         for entry in std::fs::read_dir(&tmp).into_iter().flatten().flatten() {
             if entry.file_name().to_string_lossy().starts_with(".xfsm-ICE-") {
@@ -341,18 +347,32 @@ impl NativeRuntime {
         progress.step(0.6, "Starting desktop services...");
         let bus = self.start_bus()?;
         self.start_audio();
-        let desktop = Service::start(
-            "desktop",
-            &self.command(&["xfce4-session"]).env("NO_AT_BRIDGE", "1").env("GTK_A11Y", "none").cwd(&home),
-        )?;
-        *self.lock() = Some(Session { desktop, bus });
+        if desktop != DesktopEnv::Xfce4 {
+            let resources = tmp.join("droiddesk.Xresources");
+            fsutil::write(&resources, XRESOURCES)?;
+            let merge = self.command(&["xrdb", "-merge", &resources.display().to_string()]).timeout(Duration::from_secs(5));
+            if let Err(e) = process::capture(&merge) {
+                log::warn!("text size: {e}");
+            }
+        }
+        let mut session = self
+            .command(&[desktop.native_session_program()])
+            .env("NO_AT_BRIDGE", "1")
+            .env("GTK_A11Y", "none")
+            .env("XDG_CURRENT_DESKTOP", desktop.xdg_name())
+            .env("XDG_SESSION_TYPE", "x11")
+            .cwd(&home);
+        if desktop == DesktopEnv::Xfce4 {
+            session = session.env("XDG_MENU_PREFIX", "xfce-");
+        }
+        *self.lock() = Some(Session { environment: desktop, desktop: Service::start("desktop", &session)?, bus });
         Ok(())
     }
 
-    pub fn sync_launchers(&self, dock: &[String]) -> Result<()> {
+    pub fn sync_launchers(&self, desktop: DesktopEnv, dock: &[String]) -> Result<()> {
         let home = self.paths.home();
         let launcher = self.paths.prefix().join("libexec/droiddesk/launch").display().to_string();
-        let session = launchers::SessionHome { host: &home, inside: &home.display().to_string(), launcher: &launcher };
+        let session = launchers::SessionHome { host: &home, inside: &home.display().to_string(), launcher: &launcher, desktop };
         launchers::sync(&session, &self.platform.android_apps(), dock, |p| self.platform.app_icon_png(p))
     }
 
@@ -415,7 +435,7 @@ impl NativeRuntime {
     }
 
     pub fn wait_ready(&self, cancel: &CancelToken, limit: Duration) -> bool {
-        let names = droiddesk_core::DesktopEnv::Xfce4.ready_processes();
+        let names = self.lock().as_ref().map_or_else(DesktopEnv::default, |s| s.environment).ready_processes();
         process::wait_until(limit, Duration::from_millis(150), cancel, || tree::all_running(names) || !self.is_running())
             && self.is_running()
     }

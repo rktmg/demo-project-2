@@ -10,6 +10,7 @@ use droiddesk_package_manager::{Apt, Database, Runner};
 use droiddesk_process::{self as process, CancelToken, CommandSpec, Output, Service};
 use droiddesk_security as security;
 use std::path::PathBuf;
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -53,6 +54,9 @@ impl Runner for RootRunner<'_> {
     }
     fn query(&self, argv: &[&str]) -> Result<Output> {
         self.exec(argv, Some(Duration::from_secs(60)), true)
+    }
+    fn relocated(&self) -> bool {
+        false
     }
     fn cancel_token(&self) -> &CancelToken {
         self.cancel
@@ -303,10 +307,8 @@ impl ChrootRuntime {
             return Err(Error::NotReady("Complete the desktop setup first".into()));
         }
         self.quietly(&["configure"])?;
-        if desktop == DesktopEnv::Xfce4 {
-            if let Err(e) = self.sync_home(dock) {
-                log::warn!("desktop profile: {e}");
-            }
+        if let Err(e) = self.sync_home(desktop, dock) {
+            log::warn!("desktop profile: {e}");
         }
         if let Err(e) = self.allow_root_apps() {
             log::warn!("root apps: {e}");
@@ -318,40 +320,46 @@ impl ChrootRuntime {
 
     /// Prepares profile and launchers in app storage, then copies them in as root. Whatever the
     /// user changed on the desktop since the first start is kept.
-    pub fn sync_home(&self, dock: &[String]) -> Result<()> {
+    pub fn sync_home(&self, desktop: DesktopEnv, dock: &[String]) -> Result<()> {
         let base = self.paths.cache.join("droiddesk-xfce-profile");
         let staging = base.join("root");
-        if xfce::needs_install(&staging) {
-            xfce::install(&staging, WALLPAPER)?;
-        }
-        // The app cannot count on being allowed to read /root itself.
-        let managed = [xfce::PANEL, xfce::GTK_CSS, xfce::WINDOW_RULE].map(|f| format!("root/{f}"));
-        let base = base.display().to_string();
-        let live = {
-            let mut args = vec!["pull", base.as_str()];
-            args.extend(managed.iter().map(String::as_str));
-            self.quietly(&args)?
-        };
-        // The panel exists since the first session, so it tells whose settings these are.
-        let fresh = !live.lines().any(|l| l == managed[0]);
         let mut push = ["Downloads", "Documents", "Pictures", ".local"].map(|f| format!("root/{f}")).to_vec();
-        if fresh {
-            let mut data = vec![];
-            std::io::Read::read_to_end(&mut self.platform.asset("sunset-wave-wallpaper.jpg")?, &mut data).context("read wallpaper")?;
-            self.put(WALLPAPER, &data)?;
-            // The staging area may be left over from an installation that was removed.
-            xfce::refresh(&staging)?;
-            push.push("root/.config".into());
-        } else {
-            push.extend([managed[0].clone(), "root/.config/xfce4/panel".into()]);
-            let updated = xfce::refresh(&staging)?.into_iter().map(|f| format!("root/{f}"));
-            push.extend(updated.filter(|f| live.lines().any(|l| l == f)));
+        if desktop == DesktopEnv::Xfce4 {
+            push.extend(self.stage_xfce(&base, &staging)?);
         }
-        let session = launchers::SessionHome { host: &staging, inside: "/root", launcher: LAUNCH_CLIENT };
+        let base = base.display().to_string();
+        let session = launchers::SessionHome { host: &staging, inside: "/root", launcher: LAUNCH_CLIENT, desktop };
         launchers::sync(&session, &self.platform.android_apps(), dock, |p| self.platform.app_icon_png(p))?;
         let mut args = vec!["push", base.as_str()];
         args.extend(push.iter().map(String::as_str));
         self.quietly(&args).map(drop)
+    }
+
+    /// Brings the staged profile together with what is on the desktop now and returns the files
+    /// to copy.
+    fn stage_xfce(&self, base: &Path, staging: &Path) -> Result<Vec<String>> {
+        if xfce::needs_install(staging) {
+            xfce::install(staging, WALLPAPER)?;
+        }
+        // The app cannot count on being allowed to read /root itself.
+        let managed = [xfce::PANEL, xfce::GTK_CSS, xfce::WINDOW_RULE].map(|f| format!("root/{f}"));
+        let base = base.display().to_string();
+        let mut args = vec!["pull", base.as_str()];
+        args.extend(managed.iter().map(String::as_str));
+        let live = self.quietly(&args)?;
+        let live: Vec<&str> = live.lines().collect();
+        // The staging area may also be left over from an installation that was removed.
+        let updated = xfce::refresh(staging)?.into_iter().map(|f| format!("root/{f}"));
+        // The panel exists since the first session, so it tells whose settings these are.
+        if live.contains(&managed[0].as_str()) {
+            let mut push = vec![managed[0].clone(), "root/.config/xfce4/panel".into()];
+            push.extend(updated.filter(|f| live.contains(&f.as_str())));
+            return Ok(push);
+        }
+        let mut data = vec![];
+        std::io::Read::read_to_end(&mut self.platform.asset("sunset-wave-wallpaper.jpg")?, &mut data).context("read wallpaper")?;
+        self.put(WALLPAPER, &data)?;
+        Ok(vec!["root/.config".into()])
     }
 
     pub fn wait_ready(&self, desktop: DesktopEnv, cancel: &CancelToken, limit: Duration) -> bool {

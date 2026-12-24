@@ -172,21 +172,14 @@ fn desktop_packages(d: DesktopEnv) -> (&'static str, &'static [&'static str]) {
 }
 
 fn gpu_packages(vendor: &str) -> Vec<&'static str> {
-    let mut out = vec!["mesa-zink"];
+    // Contains Zink. TUR's old `mesa-zink` would replace it, and take away what needs a newer
+    // one, such as KWin.
+    let mut out = vec!["mesa"];
     if vendor.contains("adreno") {
         out.push("mesa-vulkan-icd-freedreno");
     }
     out.push("vulkan-loader-android");
     out
-}
-
-pub fn terminal(d: DesktopEnv) -> &'static str {
-    match d {
-        DesktopEnv::Xfce4 => "xfce4-terminal",
-        DesktopEnv::Lxqt => "qterminal",
-        DesktopEnv::Mate => "mate-terminal",
-        DesktopEnv::Kde => "konsole",
-    }
 }
 
 pub fn wallpaper(t: &Termux) -> PathBuf {
@@ -218,7 +211,7 @@ fn shortcuts(t: &Termux, c: &Choices) -> Result<()> {
         DesktopEnv::Mate => "caja",
         DesktopEnv::Kde => "dolphin",
     };
-    let term = terminal(c.desktop);
+    let term = c.desktop.terminal();
     let mut list = vec![
         ("Firefox", "firefox".to_owned(), "firefox"),
         ("Files", files.to_owned(), "folder"),

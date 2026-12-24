@@ -13,10 +13,9 @@ use droiddesk_runtime::platform::ReadSeek;
 use droiddesk_runtime::{http::Http, DeviceInfo, Engine, Model, Platform};
 use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-
-const ALL: [DesktopEnv; 1] = [DesktopEnv::Xfce4];
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -29,10 +28,7 @@ fn main() {
         return;
     };
     assert_ne!(droiddesk_security::own_uid(), 0, "the app never runs as root; neither should this test");
-    for desktop in ALL {
-        println!("== {desktop:?}");
-        life_cycle(Path::new(&base), desktop);
-    }
+    life_cycle(Path::new(&base));
     println!("ok");
 }
 
@@ -134,7 +130,24 @@ fn wait(engine: &Engine, what: &str, secs: u64, mut done: impl FnMut(&Model) -> 
     }
 }
 
-fn life_cycle(base: &Path, desktop: DesktopEnv) {
+/// Installs `desktop`, which must not touch what is there already, and starts it.
+fn session(engine: &Engine, paths: &AppPaths, desktop: DesktopEnv) {
+    println!("== {desktop:?}");
+    engine.start_setup(false, Distro::Ubuntu, desktop);
+    wait(engine, "setup finished", 1800, |m| m.setup_done);
+    engine.dismiss_setup();
+    assert_eq!(engine.model().desktop, Some(desktop));
+    fsutil::remove_any(&paths.tmp().join("stub-session")).unwrap();
+    engine.start_session();
+    wait(engine, "desktop running", 90, |m| m.session != SessionState::Starting);
+    assert_eq!(engine.model().session, SessionState::Running, "{:?}", engine.model().notice);
+    let report = std::fs::read_to_string(paths.tmp().join("stub-session")).unwrap();
+    assert_eq!(report, format!("bus=ok\ndisplay=ok\ndesktop={}\n", desktop.xdg_name()));
+    let folder = std::fs::read_to_string(paths.home().join(".local/share/applications/droiddesk-tools/droiddesk-folder-home.desktop")).unwrap();
+    assert!(folder.contains(&format!("Exec={} ", desktop.file_manager())), "{folder}");
+}
+
+fn life_cycle(base: &Path) {
     for d in ["files", "cache"] {
         fsutil::remove_any(&base.join(d)).unwrap();
         std::fs::create_dir_all(base.join(d)).unwrap();
@@ -145,13 +158,10 @@ fn life_cycle(base: &Path, desktop: DesktopEnv) {
     let engine = Engine::new(phone, Http::new());
     engine.update_settings(|s| s.root = droiddesk_config::RootPreference::Never);
 
-    engine.start_setup(false, Distro::Ubuntu, desktop);
-    wait(&engine, "setup finished", 1800, |m| m.setup_done);
-    engine.dismiss_setup();
-    assert_eq!(engine.model().desktop, Some(desktop));
-    if std::env::var_os("DROIDDESK_LOG").is_some() {
-        println!("{}", engine.model().setup.as_ref().map(|t| t.log.as_str().to_owned()).unwrap_or_default());
-    }
+    // In place of libXlorie, which needs a screen.
+    std::fs::create_dir_all(paths.x11_socket_dir()).unwrap();
+    let _display = std::os::unix::net::UnixListener::bind(paths.x11_socket_dir().join("X0")).unwrap();
+    session(&engine, &paths, DesktopEnv::Xfce4);
 
     // Installation scripts ran with the relocated shell and wrote below our prefix.
     let prefix = paths.prefix();
@@ -159,21 +169,34 @@ fn life_cycle(base: &Path, desktop: DesktopEnv) {
     // Configuration that names Termux's folder was rewritten.
     assert_eq!(std::fs::read_to_string(prefix.join("etc/stub.conf")).unwrap(), format!("dir={}/share\n", prefix.display()));
 
-    // In place of libXlorie, which needs a screen.
-    let _display = std::os::unix::net::UnixListener::bind(paths.x11_socket_dir().join("X0")).unwrap();
-    engine.start_session();
-    wait(&engine, "desktop running", 90, |m| m.session != SessionState::Starting);
-    assert_eq!(engine.model().session, SessionState::Running, "{:?}", engine.model().notice);
-    let report = std::fs::read_to_string(paths.tmp().join("stub-session")).unwrap();
-    println!("{report}");
-    assert!(report.contains("display=ok") && report.contains("bus=ok"), "{report}");
-
     engine.install_package("stub-extra");
     wait(&engine, "package installed", 300, |m| m.package_task.is_none());
     assert!(prefix.join("bin/stub-extra").exists(), "{:?}", engine.model().notice);
     engine.search_packages("stub");
     wait(&engine, "search", 120, |m| !m.store.searching);
     assert!(engine.model().store.results.iter().any(|p| p.name == "stub-extra" && p.installed));
+
+    // What the desktop needs stays; everything else can be updated and removed.
+    engine.remove_package("libstub");
+    wait(&engine, "removal refused", 60, |m| m.package_task.is_none());
+    let notice = engine.model().notice.as_ref().map(|n| n.text.clone()).unwrap_or_default();
+    assert!(notice.contains("required by DroidDesk") && prefix.join("libexec/stub").exists(), "{notice}");
+    repo::publish_update();
+    engine.check_upgrades(true);
+    wait(&engine, "updates found", 60, |m| m.store.upgrades_checked);
+    let pending: Vec<_> = engine.model().store.upgrades.iter().map(|u| format!("{} {}", u.name, u.available)).collect();
+    assert_eq!(pending, ["stub-extra 10000"], "thunar is held");
+    engine.upgrade_all();
+    wait(&engine, "updated", 120, |m| m.package_task.is_none() && m.store.upgrades_checked);
+    assert_eq!(std::fs::read_to_string(prefix.join("share/doc/stub-extra/version")).unwrap(), "10000\n");
+
+    // Its installation script runs before dpkg shows it to anyone.
+    engine.install_package("nodejs");
+    wait(&engine, "Node.js installed", 120, |m| m.package_task.is_none());
+    let script = std::fs::read_to_string(prefix.join("var/stub-preinst")).unwrap_or_default();
+    assert_eq!(script, "ok\n", "{:?}", engine.model().notice);
+    assert!(prefix.join("bin/node").exists() && !prefix.join("DEBIAN").exists());
+
     engine.remove_package("stub-extra");
     wait(&engine, "package removed", 300, |m| m.package_task.is_none());
     assert!(!prefix.join("bin/stub-extra").exists());
@@ -185,6 +208,14 @@ fn life_cycle(base: &Path, desktop: DesktopEnv) {
 
     engine.stop_session();
     wait(&engine, "stopped", 60, |m| m.session == SessionState::Stopped);
+
+    std::fs::write(paths.home().join("notes"), "mine").unwrap();
+    for desktop in [DesktopEnv::Lxqt, DesktopEnv::Mate, DesktopEnv::Kde, DesktopEnv::Xfce4] {
+        session(&engine, &paths, desktop);
+        engine.stop_session();
+        wait(&engine, "stopped", 60, |m| m.session == SessionState::Stopped);
+    }
+    assert_eq!(std::fs::read_to_string(paths.home().join("notes")).unwrap(), "mine");
 }
 
 // ── The package repository ──
@@ -202,12 +233,21 @@ mod repo {
         /// Links to the stand-in.
         bin: &'static [&'static str],
         files: Vec<(&'static str, String)>,
+        preinst: Option<String>,
         postinst: Option<String>,
+        version: u32,
+    }
+
+    static UPDATED: AtomicBool = AtomicBool::new(false);
+
+    /// From now on there are newer versions of two packages.
+    pub fn publish_update() {
+        UPDATED.store(true, Ordering::Relaxed);
     }
 
     fn packages(port: u16) -> Vec<Package> {
         let sh = format!("#!{TERMUX_PREFIX}/bin/sh");
-        let simple = |name, depends, bin| Package { name, depends, bin, files: vec![], postinst: None };
+        let simple = |name, depends, bin| Package { name, depends, bin, files: vec![], preinst: None, postinst: None, version: 9999 };
         let repository = |name: &'static str, file: &'static str| Package {
             files: vec![(file, source(port))],
             // The real packages do this too. Android ends the process that tries.
@@ -225,12 +265,25 @@ mod repo {
             simple("dbus", "libstub", &["dbus-daemon"]),
             simple("pulseaudio", "dbus", &["pulseaudio", "pactl"]),
             simple("xfce4", "dbus, thunar", &["xfce4-session", "xfwm4", "xfce4-panel", "xfdesktop"]),
+            simple("lxqt", "dbus, pcmanfm-qt", &["lxqt-session", "openbox", "lxqt-panel"]),
+            simple("mate", "dbus", &["mate-session", "marco", "mate-panel"]),
+            simple("plasma-desktop", "dbus, kwin-x11", &["startplasma-x11", "plasmashell"]),
+            simple("xorg-xrdb", "libstub", &["xrdb"]),
             simple("stub-extra", "libstub", &["stub-extra"]),
+            Package { version: 10000, ..simple("stub-extra", "libstub", &["stub-extra"]) },
+            Package { version: 10000, ..simple("thunar", "libstub", &[]) },
+            simple("c-ares", "libstub", &[]),
+            simple("npm", "nodejs", &[]),
+            Package {
+                preinst: Some(format!("{sh}\necho ok > {TERMUX_PREFIX}/var/stub-preinst\n")),
+                ..simple("nodejs", "c-ares", &["node"])
+            },
             simple("desktop-file-utils", "libstub", &["update-desktop-database"]),
         ];
         for name in [
             "xorg-xrandr", "xclip", "xfce4-terminal", "xfce4-whiskermenu-plugin", "xfce4-notifyd", "thunar", "mousepad", "devilspie2",
-            "mesa", "git", "wget", "openssh", "htop", "python", "clang",
+            "qterminal", "pcmanfm-qt", "featherpad", "papirus-icon-theme", "mate-terminal", "mate-tweak", "pluma", "kwin-x11", "systemsettings",
+            "konsole", "dolphin", "kate", "mesa", "git", "wget", "openssh", "htop", "python", "clang",
         ] {
             all.push(simple(name, "libstub", &[]));
         }
@@ -281,13 +334,13 @@ mod repo {
         for b in p.bin {
             add(format!("bin/{b}"), vec![], 0o777, Some(format!("{TERMUX_PREFIX}/libexec/stub")));
         }
-        add(format!("share/doc/{}/copyright", p.name), b"test\n".to_vec(), 0o644, None);
+        add(format!("share/doc/{}/version", p.name), format!("{}\n", p.version).into_bytes(), 0o644, None);
         for (path, text) in &p.files {
             add((*path).into(), text.clone().into_bytes(), 0o644, None);
         }
         let mut control = vec![("./control".to_owned(), fields(p).into_bytes(), 0o644, None)];
-        if let Some(script) = &p.postinst {
-            control.push(("./postinst".into(), script.clone().into_bytes(), 0o755, None));
+        for (name, script) in [("preinst", &p.preinst), ("postinst", &p.postinst)] {
+            control.extend(script.as_ref().map(|s| (format!("./{name}"), s.clone().into_bytes(), 0o755, None)));
         }
         let mut out = b"!<arch>\n".to_vec();
         for (name, data) in [("debian-binary", b"2.0\n".to_vec()), ("control.tar.gz", tar_gz(&control)), ("data.tar.gz", tar_gz(&files))] {
@@ -302,7 +355,7 @@ mod repo {
 
     fn fields(p: &Package) -> String {
         let depends = if p.depends.is_empty() { String::new() } else { format!("Depends: {}\n", p.depends) };
-        format!("Package: {}\nVersion: 9999\nArchitecture: aarch64\nMaintainer: test\n{depends}Description: stand-in\n", p.name)
+        format!("Package: {}\nVersion: {}\nArchitecture: aarch64\nMaintainer: test\n{depends}Description: stand-in\n", p.name, p.version)
     }
 
     /// Serves the repository for the rest of the program's life.
@@ -311,20 +364,27 @@ mod repo {
         let port = listener.local_addr().unwrap().port();
         let stub = std::fs::read(std::env::current_exe().unwrap()).unwrap();
         let mut files: Vec<(String, Vec<u8>)> = vec![];
-        let mut index = String::new();
+        let mut index = [String::new(), String::new()];
         for p in packages(port) {
             let data = deb(&p, &stub);
-            let file = format!("pool/{}_9999_aarch64.deb", p.name);
-            index += &format!("{}Filename: {file}\nSize: {}\nSHA256: {}\n\n", fields(&p), data.len(), droiddesk_security::sha256_hex(&data));
+            let file = format!("pool/{}_{}_aarch64.deb", p.name, p.version);
+            let entry = format!("{}Filename: {file}\nSize: {}\nSHA256: {}\n\n", fields(&p), data.len(), droiddesk_security::sha256_hex(&data));
+            if p.version == 9999 {
+                index[0] += &entry;
+            }
+            index[1] += &entry;
             files.push((file, data));
         }
-        let release = format!(
-            "Suite: stable\nCodename: stable\nArchitectures: aarch64 all\nComponents: main\nDate: Thu, 25 Dec 2025 00:00:00 UTC\nSHA256:\n {} {} main/binary-aarch64/Packages\n",
-            droiddesk_security::sha256_hex(index.as_bytes()),
-            index.len()
-        );
-        files.push(("dists/stable/main/binary-aarch64/Packages".into(), index.into_bytes()));
-        files.push(("dists/stable/Release".into(), release.into_bytes()));
+        for (folder, index) in ["old", "new"].into_iter().zip(index) {
+            let release = format!(
+                "Suite: stable\nCodename: stable\nArchitectures: aarch64 all\nComponents: main\nDate: Thu, 25 Dec 2025 00:00:0{} UTC\nSHA256:\n {} {} main/binary-aarch64/Packages\n",
+                u8::from(folder == "new"),
+                droiddesk_security::sha256_hex(index.as_bytes()),
+                index.len()
+            );
+            files.push((format!("{folder}/stable/main/binary-aarch64/Packages"), index.into_bytes()));
+            files.push((format!("{folder}/stable/Release"), release.into_bytes()));
+        }
         let files = Arc::new(files);
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
@@ -343,6 +403,8 @@ mod repo {
                 let request = String::from_utf8_lossy(&pending[..end]).into_owned();
                 pending.drain(..end + 4);
                 let path = request.split_whitespace().nth(1).unwrap_or_default().trim_start_matches('/').to_owned();
+                let folder = if UPDATED.load(Ordering::Relaxed) { "new" } else { "old" };
+                let path = path.strip_prefix("dists").map_or(path.clone(), |rest| format!("{folder}{rest}"));
                 let found = files.iter().find(|(p, _)| *p == path);
                 if std::env::var_os("DROIDDESK_LOG").is_some() {
                     println!("  http {path} {}", found.is_some());
@@ -378,7 +440,10 @@ mod stub {
             }
             "pactl" => println!("0\tAAudio_sink\tmodule-aaudio-sink.c"),
             "xfce4-session" => session(&["xfwm4", "xfce4-panel", "xfdesktop"]),
-            "xfwm4" | "xfce4-panel" | "xfdesktop" => sleep(),
+            "lxqt-session" => session(&["openbox", "lxqt-panel"]),
+            "mate-session" => session(&["marco", "mate-panel"]),
+            "startplasma-x11" => session(&["plasmashell"]),
+            "xfwm4" | "xfce4-panel" | "xfdesktop" | "openbox" | "lxqt-panel" | "marco" | "mate-panel" | "plasmashell" => sleep(),
             _ => {}
         }
     }
@@ -390,7 +455,8 @@ mod stub {
         // libxcb of Termux looks in this fixed place.
         let display = UnixStream::connect(format!("{TERMUX_PREFIX}/tmp/.X11-unix/X0"));
         let shown = |r: std::io::Result<UnixStream>| r.map_or_else(|e| e.to_string(), |_| "ok".into());
-        let report = format!("bus={}\ndisplay={}\n", shown(bus), shown(display));
+        let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap();
+        let report = format!("bus={}\ndisplay={}\ndesktop={desktop}\n", shown(bus), shown(display));
         std::fs::write(Path::new(&std::env::var("TMPDIR").unwrap()).join("stub-session"), report).unwrap();
         let _children: Vec<_> = parts.iter().map(|p| std::process::Command::new(p).spawn().unwrap()).collect();
         sleep();

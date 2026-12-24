@@ -227,7 +227,7 @@ impl Engine {
             Some(c) => (RuntimeMode::Chroot, c.installed_desktop(), c.distro(), c.is_running()),
             None => {
                 let n = &self.inner.native;
-                (RuntimeMode::Native, n.is_desktop_installed().then_some(DesktopEnv::Xfce4), None, n.is_running())
+                (RuntimeMode::Native, n.installed_desktop(), None, n.is_running())
             }
         };
         // The chroot renders in software; see droiddesk_gpu::chroot_env.
@@ -278,7 +278,7 @@ impl Engine {
                 let _guard = lock(&e.inner.packages);
                 match e.chroot() {
                     Some(c) => c.install(&e.inner.http, distro, desktop, &cancel, &progress),
-                    None => e.inner.native.install(&cancel, &progress),
+                    None => e.inner.native.install(desktop, &cancel, &progress),
                 }
             };
             e.refresh_now();
@@ -718,13 +718,19 @@ impl Engine {
     // ── Search and launch ──
 
     pub fn search_everything(&self, query: &str) -> Vec<Item> {
-        let (home, system) = match self.inner.chroot.get() {
-            Some(Some(_)) => (self.inner.paths.rootfs().join("root"), self.inner.paths.rootfs().join("usr/share/applications")),
-            _ => (self.inner.paths.home(), self.inner.paths.prefix().join("share/applications")),
-        };
-        let dirs: [PathBuf; 2] = [system, home.join(".local/share/applications")];
+        let dirs = self.menu_dirs().0;
         let apps = self.model().android_apps.clone();
         search::search(query, &apps, &dirs, 80)
+    }
+
+    /// Folders with menu entries, and the folder with the programs, of the active runtime.
+    fn menu_dirs(&self) -> ([PathBuf; 2], PathBuf) {
+        let paths = &self.inner.paths;
+        let (home, usr) = match self.inner.chroot.get() {
+            Some(Some(_)) => (paths.rootfs().join("root"), paths.rootfs().join("usr")),
+            _ => (paths.home(), paths.prefix()),
+        };
+        ([usr.join("share/applications"), home.join(".local/share/applications")], usr.join("bin"))
     }
 
     pub fn launch_item(&self, target: Target) {
@@ -745,12 +751,17 @@ impl Engine {
                         return;
                     }
                     let home = if e.chroot().is_some() { "/root".to_owned() } else { e.inner.paths.home().display().to_string() };
-                    let argv: [String; 2] = match target {
-                        Target::Linux(id) => ["gtk-launch".into(), id],
-                        Target::Folder(name) => ["thunar".into(), format!("{home}/{name}")],
+                    let desktop = e.model().desktop.unwrap_or_default();
+                    let argv = match target {
+                        Target::Folder(name) => vec![desktop.file_manager().to_owned(), format!("{home}/{name}")],
+                        Target::Linux(id) if e.menu_dirs().1.join("gtk-launch").exists() => vec!["gtk-launch".into(), id],
+                        Target::Linux(id) => match launchers::entry_command(&e.menu_dirs().0, &id, desktop.terminal()) {
+                            Some(argv) => argv,
+                            None => return e.notify(Tone::Error, format!("{id} cannot be started")),
+                        },
                         _ => return,
                     };
-                    e.spawn_in_session(&[&argv[0], &argv[1]]);
+                    e.spawn_in_session(&argv.iter().map(String::as_str).collect::<Vec<_>>());
                 });
             }
         }
@@ -782,12 +793,16 @@ impl Engine {
             return;
         }
         self.spawn("update-dock", move |e| {
+            let desktop = e.model().desktop.unwrap_or_default();
             let synced = match e.chroot() {
-                Some(c) => c.sync_home(&chosen),
-                None => e.inner.native.sync_launchers(&chosen),
+                Some(c) => c.sync_home(desktop, &chosen),
+                None => e.inner.native.sync_launchers(desktop, &chosen),
             };
             if let Err(error) = synced {
                 return e.notify(Tone::Error, format!("Could not update dock: {error}"));
+            }
+            if desktop != DesktopEnv::Xfce4 {
+                return;
             }
             for argv in launchers::live_dock_commands(&apps, &chosen) {
                 let argv: Vec<&str> = argv.iter().map(String::as_str).collect();

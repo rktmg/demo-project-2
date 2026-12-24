@@ -4,6 +4,8 @@ use crate::app::{Actions, App, Page};
 use crate::theme::{Palette, ERROR, PRIMARY, SUCCESS, WARNING};
 use crate::widgets::{self, Lead, Trail};
 use droiddesk_config::ThemeMode;
+use droiddesk_core::RuntimeMode;
+use droiddesk_runtime::model::SessionState;
 use droiddesk_runtime::Model;
 use egui::{RichText, Ui};
 use egui_phosphor::regular as icon;
@@ -30,6 +32,16 @@ pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
 
         widgets::section(ui, p, "Desktop");
         widgets::list(ui, p, |ui| {
+            if let Some(current) = m.desktop {
+                let hint = "Install another one; your files stay";
+                if widgets::row(ui, p, Lead::Icon(icon::DESKTOP, PRIMARY), "Desktop environment", hint, Trail::Value(current.label())).clicked() {
+                    app.desktop = current;
+                    app.changing_desktop = !app.changing_desktop;
+                }
+                if app.changing_desktop {
+                    change_desktop(app, ui, p, m, actions);
+                }
+            }
             if widgets::row(ui, p, Lead::Icon(icon::PLAY, SUCCESS), "Open automatically", "Start the desktop when DroidDesk opens", Trail::Switch(s.auto_start_desktop)).clicked() {
                 actions.push(Box::new(|a| a.engine.update_settings(|s| s.auto_start_desktop = !s.auto_start_desktop)));
             }
@@ -73,4 +85,24 @@ pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
             }
         });
     });
+}
+
+fn change_desktop(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
+    ui.add_space(4.0);
+    super::setup::choose_desktop(app, ui, p);
+    ui.add_space(4.0);
+    let (desktop, stopped) = (app.desktop, m.session == SessionState::Stopped);
+    let text = if !stopped {
+        "Stop the desktop first".to_owned()
+    } else if Some(desktop) == m.desktop {
+        format!("{} is in use", desktop.label())
+    } else {
+        format!("Install and use {}", desktop.label())
+    };
+    if widgets::button(ui, p, &text, widgets::Kind::Primary, stopped && Some(desktop) != m.desktop).clicked() {
+        let (rooted, distro) = (m.mode == RuntimeMode::Chroot, m.distro.unwrap_or_default());
+        app.changing_desktop = false;
+        actions.push(Box::new(move |a| a.engine.start_setup(rooted, distro, desktop)));
+    }
+    ui.add_space(8.0);
 }

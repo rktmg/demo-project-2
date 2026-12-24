@@ -24,19 +24,29 @@ pub trait Runner: Sync {
     fn query(&self, argv: &[&str]) -> Result<Output>;
     /// Called whenever packages may have been unpacked.
     fn after_unpack(&self) {}
+    /// True for a userspace that DroidDesk moved to another folder, where a new version of the
+    /// packages in [`HELD`] can break what was adapted.
+    fn relocated(&self) -> bool {
+        true
+    }
     fn cancel_token(&self) -> &CancelToken;
     fn database(&self) -> Database;
 }
 
-/// Packages the desktop cannot live without; upgrading or removing them can break the
-/// relocated runtime.
-const PROTECTED: &[&str] = &[
+/// Never removed, and never upgraded in the relocated runtime.
+const HELD: &[&str] = &[
     "apt", "bash", "coreutils", "dpkg", "termux-tools", "termux-am", "glibc-repo", "x11-repo", "tur-repo", "pulseaudio",
     "dbus", "python", "xfce4", "xfce4-session", "xfce4-panel", "xfdesktop", "xfwm4", "xfconf", "thunar", "xorg-xrandr",
 ];
+/// Never removed either. They do get upgrades: Qt and Plasma programs only work with the
+/// libraries that they were built with.
+const NEEDED: &[&str] = &[
+    "lxqt", "lxqt-session", "lxqt-panel", "openbox", "pcmanfm-qt", "mate", "mate-session-manager", "mate-panel", "marco", "caja",
+    "plasma-desktop", "plasma-workspace", "kwin-x11",
+];
 
 pub fn is_protected(package: &str) -> bool {
-    PROTECTED.contains(&package)
+    HELD.contains(&package) || NEEDED.contains(&package)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -147,6 +157,10 @@ impl<'a> Apt<'a> {
         if !is_safe_package_name(package) || is_protected(package) {
             return Err(Error::Invalid("This package is required by DroidDesk".into()));
         }
+        let plan = self.runner.query(&["apt-get", "--simulate", "remove", package])?.check("apt-get --simulate")?;
+        if let Some(needed) = planned_removals(&plan).find(|p| is_protected(p)) {
+            return Err(Error::Invalid(format!("Removing {package} would also remove {needed}, which is required by DroidDesk")));
+        }
         let output = self.runner.run(&["apt-get", "remove", "-y", package], None)?;
         self.cancelled()?;
         self.runner.after_unpack();
@@ -192,10 +206,10 @@ impl<'a> Apt<'a> {
 
     pub fn upgradable(&self) -> Result<Vec<Upgrade>> {
         let text = self.runner.query(&["apt", "list", "--upgradable"])?.check("apt list")?;
-        Ok(parse_upgradable(&text).into_iter().filter(|u| !is_protected(&u.name)).collect())
+        Ok(parse_upgradable(&text).into_iter().filter(|u| !self.runner.relocated() || !HELD.contains(&u.name.as_str())).collect())
     }
 
-    /// Upgrades everything except protected packages. Returns how many remain outdated.
+    /// Upgrades everything except held packages. Returns how many remain outdated.
     pub fn upgrade_all(&self, progress: &dyn Progress) -> Result<usize> {
         progress.step(0.06, "Repairing interrupted package operations...");
         if let Err(e) = self.configure_pending() {
@@ -218,6 +232,11 @@ impl<'a> Apt<'a> {
         progress.step(0.95, "Finishing up...");
         Ok(self.upgradable()?.len())
     }
+}
+
+/// `Remv name [version]` lines of a simulation.
+fn planned_removals(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().filter_map(|l| l.strip_prefix("Remv ")?.split([' ', ':']).next())
 }
 
 fn parse_search(text: &str) -> Vec<(String, String)> {
@@ -368,5 +387,38 @@ mod tests {
         let f = Fake::new("", &[(0, listing), (0, ""), (0, "")]);
         let up = Apt::new(&f).upgradable().unwrap();
         assert_eq!(up, [Upgrade { name: "vlc".into(), installed: "3.0".into(), available: "3.1".into() }]);
+    }
+
+    #[test]
+    fn a_real_distribution_gets_every_update() {
+        struct Distribution(Fake);
+        impl Runner for Distribution {
+            fn run(&self, argv: &[&str], limit: Option<Duration>) -> Result<Output> {
+                self.0.run(argv, limit)
+            }
+            fn query(&self, argv: &[&str]) -> Result<Output> {
+                self.0.query(argv)
+            }
+            fn relocated(&self) -> bool {
+                false
+            }
+            fn cancel_token(&self) -> &CancelToken {
+                self.0.cancel_token()
+            }
+            fn database(&self) -> Database {
+                self.0.database()
+            }
+        }
+        let listing = "bash/noble-security 6 arm64 [upgradable from: 5]\n";
+        let f = Distribution(Fake::new("", &[(0, listing)]));
+        assert_eq!(Apt::new(&f).upgradable().unwrap()[0].name, "bash");
+    }
+
+    #[test]
+    fn removal_never_takes_the_desktop_along() {
+        let f = Fake::new("", &[(0, "Reading...\nRemv thunar:arm64 [4]\nRemv gtk3 [3.24]\n")]);
+        let e = Apt::new(&f).remove("gtk3").unwrap_err().to_string();
+        assert!(e.contains("would also remove thunar"), "{e}");
+        assert_eq!(f.calls(), ["apt-get --simulate remove gtk3"]);
     }
 }

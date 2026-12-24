@@ -4,8 +4,8 @@
 
 pub const MAX_PATH: usize = 4096;
 
-const FILES: &[u8] = b"data/data/com.termux/files";
-const BASE: &[u8] = b"data/data/com.termux";
+const FILES: &[u8] = b"/data/data/com.termux/files";
+const BASE: &[u8] = b"/data/data/com.termux";
 
 pub struct Roots<'a> {
     /// Our `$PREFIX`, e.g. `/data/user/0/com.orailnoor.droiddesk/files/usr`.
@@ -63,9 +63,9 @@ fn parent(path: &[u8]) -> &[u8] {
 
 /// Writes the translated path into `out`; false when `path` can be used unchanged.
 pub fn rewrite(path: &[u8], roots: &Roots, out: &mut Buffer) -> bool {
-    // dpkg unpacks with relative names: `./data/data/com.termux/files/usr/...`.
-    let relative = path.strip_prefix(b"./").or_else(|| path.strip_prefix(b"/")).unwrap_or(path);
-    if let Some(rest) = below(relative, FILES) {
+    // Relative names stay relative. Archives of packages contain `./data/data/com.termux/...`,
+    // and whoever unpacks one into a folder wants it there, not over the running system.
+    if let Some(rest) = below(path, FILES) {
         // `usr` and `home` are siblings in our files directory as well. The directories above
         // them must exist for dpkg, and the prefix is the one place it may write to.
         for name in [&b"/usr"[..], b"/home"] {
@@ -79,7 +79,7 @@ pub fn rewrite(path: &[u8], roots: &Roots, out: &mut Buffer) -> bool {
         }
         return out.set(&[roots.prefix]);
     }
-    if below(relative, BASE).is_some() {
+    if below(path, BASE).is_some() {
         return out.set(&[roots.prefix]);
     }
     if let (Some(rest), Some(tmp)) = (path.strip_prefix(b"/tmp/"), roots.tmp) {
@@ -116,8 +116,6 @@ mod tests {
         for (from, to) in [
             ("/data/data/com.termux/files/usr/lib/x.so", "/data/user/0/app/files/usr/lib/x.so"),
             ("/data/data/com.termux/files/usr", "/data/user/0/app/files/usr"),
-            ("./data/data/com.termux/files/usr/etc", "/data/user/0/app/files/usr/etc"),
-            ("data/data/com.termux/files/usr/etc", "/data/user/0/app/files/usr/etc"),
             ("/data/data/com.termux/files/home/.bashrc", "/data/user/0/app/files/home/.bashrc"),
             ("/data/data/com.termux/files", "/data/user/0/app/files/usr"),
             ("/data/data/com.termux", "/data/user/0/app/files/usr"),
@@ -133,7 +131,7 @@ mod tests {
 
     #[test]
     fn everything_else_is_untouched() {
-        for path in ["/data/data/com.termux.x11/files", "/data/data/com.termux/files/usrlocal/../x", "/system/bin/sh", "/proc/self/maps", "/usr", "/tmp", "relative", "", "/data/user/0/app/files/usr/bin"] {
+        for path in ["/data/data/com.termux.x11/files", "/data/data/com.termux/files/usrlocal/../x", "/system/bin/sh", "/proc/self/maps", "./data/data/com.termux/files/usr/etc", "data/data/com.termux/files/usr/etc", "/usr", "/tmp", "relative", "", "/data/user/0/app/files/usr/bin"] {
             let got = map(path);
             if path.contains("usrlocal") {
                 assert_eq!(got.as_deref(), Some("/data/user/0/app/files/usr"));

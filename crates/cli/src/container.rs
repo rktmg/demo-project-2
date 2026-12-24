@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The PRoot container next to the Termux desktop.
 use crate::context::{Choices, Termux};
-use crate::setup::terminal;
 use droiddesk_core::{fsutil, Error, IoContext, Result};
 use droiddesk_linux::menu_bridge::{self, SyncReport};
 use droiddesk_process::{self as process, CancelToken, CommandSpec};
@@ -151,7 +150,7 @@ pub fn run_app(t: &Termux, id: &str) -> Result<()> {
     if output.success() {
         return Ok(());
     }
-    let term = terminal(t.choices().desktop);
+    let term = t.choices().desktop.terminal();
     if t.has(term) && std::env::var_os("DISPLAY").is_some() {
         let show = format!("{} show-log {}", t.own_binary().display(), log.display());
         let _ = process::run(&t.command(term).args(["-e", &show]), &CancelToken::new(), &mut |_| {});

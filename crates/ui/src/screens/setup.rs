@@ -88,18 +88,13 @@ fn options(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Act
             if let Some(d) = widgets::segmented(ui, p, app.distro, &[(Distro::Ubuntu, "Ubuntu 24.04"), (Distro::Kali, "Kali Linux")]) {
                 app.distro = d;
             }
-            widgets::section(ui, p, "Desktop");
-            let choices = DesktopEnv::ALL.map(|d| (d, if d == DesktopEnv::Kde { "KDE" } else { d.label() }));
-            if let Some(d) = widgets::segmented(ui, p, app.desktop, &choices) {
-                app.desktop = d;
-            }
-            if app.desktop != DesktopEnv::Xfce4 {
-                note(ui, WARNING, icon::INFO, "Only XFCE comes with DroidDesk's touch-friendly layout, dock and Android app launchers.");
-            }
-        } else {
+        }
+        widgets::section(ui, p, "Desktop");
+        choose_desktop(app, ui, p);
+        if !rooted {
             widgets::section(ui, p, "You will get");
             widgets::list(ui, p, |ui| {
-                widgets::row(ui, p, Lead::Icon(icon::DESKTOP, PRIMARY), "XFCE desktop", "Terminal, files, text editor", Trail::None);
+                widgets::row(ui, p, Lead::Icon(icon::DESKTOP, PRIMARY), &format!("{} desktop", app.desktop.label()), "Terminal, files, text editor", Trail::None);
                 widgets::row(ui, p, Lead::Icon(icon::WRENCH, SUCCESS), "Essential tools", "Git, Python, Clang, SSH, curl, htop", Trail::None);
                 widgets::row(ui, p, Lead::Icon(icon::GRAPHICS_CARD, WARNING), "Graphics", m.gpu, Trail::None);
             });
@@ -116,6 +111,20 @@ fn options(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Act
             actions.push(Box::new(move |a| a.engine.start_setup(use_root, distro, desktop)));
         }
     });
+}
+
+/// The four desktops, with what to know about the chosen one.
+pub fn choose_desktop(app: &mut App, ui: &mut Ui, p: &Palette) {
+    let choices = DesktopEnv::ALL.map(|d| (d, if d == DesktopEnv::Kde { "KDE" } else { d.label() }));
+    if let Some(d) = widgets::segmented(ui, p, app.desktop, &choices) {
+        app.desktop = d;
+    }
+    let text = match app.desktop {
+        DesktopEnv::Xfce4 => return,
+        DesktopEnv::Kde => "KDE needs a fast phone and much more space. DroidDesk's touch-friendly layout and dock come with XFCE only.",
+        _ => "DroidDesk's touch-friendly layout and dock come with XFCE only.",
+    };
+    note(ui, WARNING, icon::INFO, text);
 }
 
 fn note(ui: &mut Ui, color: egui::Color32, glyph: &str, text: &str) {

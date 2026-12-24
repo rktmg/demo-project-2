@@ -147,6 +147,36 @@ impl DesktopEnv {
             Self::Kde => "startplasma-x11",
         }
     }
+    /// Session program of the non-root runtime. Xfce's start script would look for an X server
+    /// to start.
+    pub fn native_session_program(self) -> &'static str {
+        if self == Self::Xfce4 { "xfce4-session" } else { self.session_program() }
+    }
+    /// What the session is called in `OnlyShowIn` and `NotShowIn` of menu entries.
+    pub fn xdg_name(self) -> &'static str {
+        match self {
+            Self::Xfce4 => "XFCE",
+            Self::Lxqt => "LXQt",
+            Self::Mate => "MATE",
+            Self::Kde => "KDE",
+        }
+    }
+    pub fn file_manager(self) -> &'static str {
+        match self {
+            Self::Xfce4 => "thunar",
+            Self::Lxqt => "pcmanfm-qt",
+            Self::Mate => "caja",
+            Self::Kde => "dolphin",
+        }
+    }
+    pub fn terminal(self) -> &'static str {
+        match self {
+            Self::Xfce4 => "xfce4-terminal",
+            Self::Lxqt => "qterminal",
+            Self::Mate => "mate-terminal",
+            Self::Kde => "konsole",
+        }
+    }
     /// Processes that must exist before the first useful frame is on screen.
     pub fn ready_processes(self) -> &'static [&'static str] {
         match self {
@@ -163,6 +193,15 @@ impl DesktopEnv {
             Self::Lxqt => "lxqt",
             Self::Mate => "mate-desktop-environment",
             Self::Kde => "plasma-desktop",
+        }
+    }
+    /// Packages of the Termux repositories (main and x11) for the non-root runtime.
+    pub fn termux_packages(self) -> &'static [&'static str] {
+        match self {
+            Self::Xfce4 => &["xfce4", "xfce4-terminal", "xfce4-whiskermenu-plugin", "xfce4-notifyd", "thunar", "mousepad", "devilspie2"],
+            Self::Lxqt => &["lxqt", "qterminal", "pcmanfm-qt", "featherpad", "papirus-icon-theme", "xorg-xrdb"],
+            Self::Mate => &["mate", "mate-terminal", "mate-tweak", "pluma", "xorg-xrdb"],
+            Self::Kde => &["plasma-desktop", "kwin-x11", "systemsettings", "konsole", "dolphin", "kate", "xorg-xrdb"],
         }
     }
     pub fn debian_packages(self) -> &'static [&'static str] {
