@@ -44,9 +44,15 @@ fn text(args: &[OsString]) -> Vec<String> {
 
 /// `<files>/usr/libexec/droiddesk/helper` tells where the app's files are.
 fn installed_paths() -> Result<AppPaths> {
-    let exe = std::env::current_exe().context("locate helper")?;
-    let files = exe.ancestors().nth(5).ok_or_else(|| Error::NotReady("helper is not installed in a prefix".into()))?;
-    Ok(AppPaths::new(files, files.join("../cache"), files))
+    // The kernel resolves the links in `bin` already; some emulators do not.
+    let exe = std::env::current_exe().and_then(std::fs::canonicalize).context("locate helper")?;
+    paths_of(&exe).ok_or_else(|| Error::NotReady("the helper is not installed in a prefix".into()))
+}
+
+fn paths_of(exe: &Path) -> Option<AppPaths> {
+    let files = exe.ancestors().nth(4)?;
+    let paths = AppPaths::new(files, files.join("../cache"), files);
+    (droiddesk_linux::bootstrap::installed_helper(&paths) == exe).then_some(paths)
 }
 
 /// Replaces this process; only returns on failure.
@@ -92,5 +98,18 @@ fn debian_apps(paths: &AppPaths, args: &[String]) -> Result<i32> {
             eprintln!("Usage: debian-apps [--manual|--all]");
             Ok(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_prefix_it_is_installed_in() {
+        let paths = AppPaths::new("/data/data/x/files", "/data/data/x/cache", "/lib");
+        let found = paths_of(&droiddesk_linux::bootstrap::installed_helper(&paths)).unwrap();
+        assert_eq!(found.prefix(), paths.prefix());
+        assert!(paths_of(Path::new("/data/app/x/lib/arm64/libdroiddesk_helper.so")).is_none());
     }
 }

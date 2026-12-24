@@ -527,11 +527,14 @@ dependencies = [
  "droiddesk-process",
  "droiddesk-security",
  "droiddesk-x11",
+ "flate2",
  "log",
  "rustix",
  "serde_json",
+ "tar",
  "tempfile",
  "ureq",
+ "zip",
 ]
 
 [[package]]
