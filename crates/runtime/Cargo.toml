@@ -9,6 +9,7 @@ license.workspace = true
 extra-ca = []
 
 [dependencies]
+aws-lc-rs.workspace = true
 droiddesk-config.workspace = true
 droiddesk-core.workspace = true
 droiddesk-gpu.workspace = true

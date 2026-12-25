@@ -59,6 +59,8 @@ serde_json = "1"
 sha2 = "0.10"
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
+# The same library that `ureq` uses for its connections.
+aws-lc-rs = { version = "1", default-features = false }
 ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
 zip = { version = "9.8", default-features = false, features = ["deflate"] }
 

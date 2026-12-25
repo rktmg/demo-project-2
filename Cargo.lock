@@ -508,6 +508,7 @@ dependencies = [
 name = "droiddesk-runtime"
 version = "2.1.0"
 dependencies = [
+ "aws-lc-rs",
  "droiddesk-config",
  "droiddesk-core",
  "droiddesk-gpu",

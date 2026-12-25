@@ -12,6 +12,7 @@ pub mod model;
 pub mod native;
 pub mod platform;
 pub mod search;
+mod signature;
 pub mod storage;
 pub mod update;
 

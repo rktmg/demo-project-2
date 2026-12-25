@@ -3,6 +3,7 @@
 //! the helper executable, started through `su`.
 use crate::http::Http;
 use crate::platform::Platform;
+use crate::signature::{self, PublicKey};
 use crate::storage::device_space;
 use droiddesk_core::{fsutil, AppPaths, DesktopEnv, Distro, Error, IoContext, Progress, Result, SubProgress};
 use droiddesk_helper::protocol::Parser;
@@ -272,7 +273,13 @@ impl ChrootRuntime {
 
     fn download(&self, http: &Http, distro: Distro, cancel: &CancelToken, progress: &dyn Progress) -> Result<PathBuf> {
         let target = self.paths.downloads().join(distro.archive_name());
-        fetch_image(http, distro.folder(), distro.image_name(), &target, distro.label(), cancel, progress)?;
+        let key = match distro {
+            Distro::Ubuntu => Some(signature::ubuntu_images()?),
+            // Kali's image folder is not known to hold a signature; its list comes over HTTPS only.
+            Distro::Kali => None,
+        };
+        let source = ImageSource { folder: distro.folder(), name: distro.image_name(), label: distro.label(), key };
+        fetch_image(http, &source, &target, cancel, progress)?;
         Ok(target)
     }
 
@@ -518,10 +525,22 @@ impl ChrootRuntime {
     }
 }
 
-/// Downloads the newest image that `folder`'s checksum list names, continuing an earlier attempt.
-fn fetch_image(http: &Http, folder: &str, name: (&str, &str), target: &Path, label: &str, cancel: &CancelToken, progress: &dyn Progress) -> Result<()> {
+struct ImageSource<'a> {
+    folder: &'a str,
+    name: (&'a str, &'a str),
+    label: &'a str,
+    /// Has to have signed the checksum list.
+    key: Option<PublicKey>,
+}
+
+/// Downloads the newest image that the folder's checksum list names, continuing an earlier attempt.
+fn fetch_image(http: &Http, source: &ImageSource, target: &Path, cancel: &CancelToken, progress: &dyn Progress) -> Result<()> {
+    let ImageSource { folder, name, label, key } = source;
     progress.step(0.0, "Connecting to download server...");
     let list = http.text(&format!("{folder}/SHA256SUMS"), 1 << 20)?;
+    if let Some(key) = key {
+        key.check(list.as_bytes(), http.text(&format!("{folder}/SHA256SUMS.gpg"), 1 << 16)?.as_bytes())?;
+    }
     let (file, sum) = security::newest_in_checksums(&list, name.0, name.1)
         .ok_or_else(|| Error::Network(format!("no published checksum for {label}; not installing an unverified system")))?;
     for attempt in 0..2 {
@@ -564,8 +583,13 @@ mod tests {
     const NAME: (&str, &str) = ("base-24.04", "-arm64.tar.gz");
 
     fn fetch(list: String, image: &'static [u8], target: &Path) -> Result<()> {
+        fetch_signed(list, None, None, image, target)
+    }
+
+    fn fetch_signed(list: String, signature: Option<&'static [u8]>, key: Option<PublicKey>, image: &'static [u8], target: &Path) -> Result<()> {
         let url = server(move |path, range| match (path, range) {
             ("/f/SHA256SUMS", _) => reply("200 OK", list.as_bytes()),
+            ("/f/SHA256SUMS.gpg", _) if signature.is_some() => reply("200 OK", signature.unwrap()),
             ("/f/base-24.04.5-arm64.tar.gz", None) => reply("200 OK", image),
             ("/f/base-24.04.5-arm64.tar.gz", Some(r)) => {
                 let from: usize = r.trim_start_matches("bytes=").trim_end_matches('-').parse().unwrap();
@@ -573,7 +597,26 @@ mod tests {
             }
             _ => reply("404 Not Found", b""),
         });
-        fetch_image(&Http::insecure_for_tests(), &format!("{url}/f"), NAME, target, "Test", &CancelToken::new(), &NoProgress)
+        let source = ImageSource { folder: &format!("{url}/f"), name: NAME, label: "Test", key };
+        fetch_image(&Http::insecure_for_tests(), &source, target, &CancelToken::new(), &NoProgress)
+    }
+
+    /// Somebody who controls the server can replace the image and its checksum, but cannot sign.
+    #[test]
+    fn an_image_needs_the_publishers_signature() {
+        use crate::signature::tests::{key, LIST, SIGNED};
+        let d = tempfile::tempdir().unwrap();
+        let target = d.path().join("image");
+        let list = String::from_utf8(LIST.into()).unwrap();
+        let image = b"a complete image";
+        fetch_signed(list.clone(), Some(SIGNED), Some(key()), image, &target).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), image);
+        std::fs::remove_file(&target).unwrap();
+        let replaced = format!("{} *base-24.04.5-arm64.tar.gz\n", security::sha256_hex(b"something bad   "));
+        let e = fetch_signed(replaced.clone(), Some(SIGNED), Some(key()), b"something bad   ", &target).unwrap_err();
+        assert!(e.to_string().contains("signature does not match"), "{e}");
+        assert!(fetch_signed(replaced, None, Some(key()), b"something bad   ", &target).is_err(), "left out is refused too");
+        assert!(!target.exists());
     }
 
     #[test]
