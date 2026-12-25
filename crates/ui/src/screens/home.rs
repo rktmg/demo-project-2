@@ -43,7 +43,7 @@ pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
         widgets::section(ui, p, "Ubuntu");
         widgets::list(ui, p, |ui| {
             let updates = match m.store.upgrades.len() {
-                0 => "Browser, office, graphics, development".to_owned(),
+                0 => "Browser, office, graphics, code".to_owned(),
                 1 => "1 update is available".into(),
                 n => format!("{n} updates are available"),
             };
@@ -65,7 +65,7 @@ pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
                 p,
                 Lead::Icon(icon::TOOLBOX, WARNING),
                 "Search, dock and backups",
-                "Find programs and files, save your work",
+                "Find things, save your work",
                 Trail::Chevron,
             )
             .clicked()
@@ -97,7 +97,7 @@ pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
                     p,
                     Lead::Icon(icon::BATTERY_WARNING, WARNING),
                     "Allow background use",
-                    "Android may stop the desktop when you switch apps",
+                    "Or Android may stop the desktop",
                     Trail::Chevron,
                 );
                 if row.clicked() {

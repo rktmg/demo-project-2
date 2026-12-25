@@ -149,7 +149,7 @@ pub const STEPS: [(f32, &str); 7] = [
     (0.01, "Download Ubuntu"),
     (0.15, "Unpack Ubuntu"),
     (0.23, "Prepare Ubuntu"),
-    (0.40, "Install the desktop"),
+    (0.45, "Install the desktop"),
     (0.86, "Icons and fonts"),
     (0.96, "Check the installation"),
 ];
@@ -394,10 +394,10 @@ impl UbuntuRuntime {
             // that matters.
             let refreshed = apt.update();
             progress.step(0.30, "Installing basic programs...");
-            apt.install(CORE_PACKAGES, &part(0.30, 0.10))
+            apt.install(CORE_PACKAGES, &part(0.30, 0.15))
                 .map_err(|e| refreshed.err().filter(|_| !e.is_cancelled()).unwrap_or(e))?;
-            progress.step(0.40, &format!("Installing {}...", desktop.label()));
-            apt.install(desktop.packages(), &part(0.40, 0.46))?;
+            progress.step(0.45, &format!("Installing {}...", desktop.label()));
+            apt.install(desktop.packages(), &part(0.45, 0.41))?;
             progress.step(0.86, "Installing icons and fonts...");
             for package in desktop.optional_packages().iter().chain(LOOK_PACKAGES) {
                 if apt.is_available(package) {

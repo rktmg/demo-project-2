@@ -131,7 +131,7 @@ fn every_screen_follows_the_rules() {
     let mut rig = new();
     check(&rig, "welcome");
     // One of the four desktops is chosen, and that is spoken.
-    let (_, first) = find(&rig, "XFCE, Light and fast, made for touch. Recommended");
+    let (_, first) = find(&rig, "XFCE, Recommended. Light, made for touch");
     assert_eq!(
         (first.role(), first.toggled()),
         (Role::RadioButton, Some(Toggled::True))
@@ -168,7 +168,7 @@ fn every_screen_follows_the_rules() {
     rig.settle();
     check(&rig, "home");
     for page in [
-        "Search, dock and backups, Find programs and files, save your work",
+        "Search, dock and backups, Find things, save your work",
         "Storage, Space used by Ubuntu and clean-up",
     ] {
         activate(&mut rig, page);

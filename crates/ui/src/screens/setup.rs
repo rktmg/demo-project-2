@@ -101,7 +101,7 @@ pub fn question(ctx: &egui::Context, p: &Palette, actions: &mut Actions) {
 
 fn about(desktop: DesktopEnv) -> &'static str {
     match desktop {
-        DesktopEnv::Xfce4 => "Light and fast, made for touch. Recommended",
+        DesktopEnv::Xfce4 => "Recommended. Light, made for touch",
         DesktopEnv::Lxqt => "The smallest, for older phones",
         DesktopEnv::Mate => "Classic, with a menu and two panels",
         DesktopEnv::Kde => "Rich in features, for fast phones",
