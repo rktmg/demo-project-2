@@ -407,6 +407,10 @@ fn main() {
                 e.delete_old_system(old.kind);
                 job_ended(&e);
             }
+            "turned" => {
+                e.desktop_turned();
+                std::thread::sleep(Duration::from_secs(4));
+            }
             "microphone" => e.toggle_microphone(),
             "storage" => {
                 e.measure_storage();

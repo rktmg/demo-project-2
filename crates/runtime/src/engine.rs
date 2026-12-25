@@ -40,6 +40,8 @@ struct Inner {
     linux: UbuntuRuntime,
     /// Number of the watcher that counts; those of earlier sessions end.
     watchers: AtomicU32,
+    /// Number of the last turn of the screen; earlier ones need no work any more.
+    turns: AtomicU32,
     bridge: Mutex<Option<Bridge>>,
     /// Held by whoever uses apt or dpkg.
     packages: Mutex<()>,
@@ -93,6 +95,7 @@ impl Engine {
         let inner = Inner {
             linux: UbuntuRuntime::new(platform.clone()),
             watchers: AtomicU32::new(0),
+            turns: AtomicU32::new(0),
             platform,
             paths,
             settings,
@@ -1013,6 +1016,33 @@ impl Engine {
                 );
             }
             e.notify(Tone::Success, "Dock updated");
+        });
+    }
+
+    /// The desktop has another shape now, for example because the phone was turned.
+    pub fn desktop_turned(&self) {
+        let turn = self.inner.turns.fetch_add(1, Ordering::SeqCst) + 1;
+        self.spawn("place-panels", move |e| {
+            // The X server and XFCE need a moment, and people turn a phone back and forth.
+            std::thread::sleep(Duration::from_millis(1200));
+            let m = e.model();
+            let wanted = turn == e.inner.turns.load(Ordering::SeqCst)
+                && m.session == SessionState::Running
+                && m.desktop.unwrap_or_default() == DesktopEnv::Xfce4;
+            if !wanted {
+                return;
+            }
+            let spec = e
+                .inner
+                .linux
+                .command(&["sh", "-c", launchers::PLACE_PANELS]);
+            if let Err(error) = process::run(
+                &spec.timeout(Duration::from_secs(20)),
+                &CancelToken::new(),
+                &mut |_| {},
+            ) {
+                log::warn!("the panels could not be placed: {error}");
+            }
         });
     }
 

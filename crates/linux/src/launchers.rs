@@ -281,6 +281,16 @@ pub fn live_dock_commands(apps: &[AndroidApp], dock: &[String]) -> Vec<Vec<Strin
     out
 }
 
+/// Puts XFCE's panels where they belong after the screen turned.
+///
+/// XFCE 4.18 hides a panel below a maximized window by moving it off the screen, and does not move it
+/// again when the screen turns: the hidden dock then stands in the middle of the upright screen.
+/// Setting the same way of hiding again makes the panel work out its place anew. A panel whose
+/// owner turned hiding off is left alone.
+pub const PLACE_PANELS: &str = "xfconf-query -c xfce4-panel -l | grep '/autohide-behavior$' | \
+    while read -r p; do v=$(xfconf-query -c xfce4-panel -p \"$p\") && [ \"$v\" != 0 ] && \
+    xfconf-query -c xfce4-panel -p \"$p\" -s 0 && xfconf-query -c xfce4-panel -p \"$p\" -s \"$v\"; done; true";
+
 /// Programs built on Chromium refuse to run as root, which is the only user in the rooted
 /// container, unless their sandbox is off.
 const CHROMIUM_BASED: &[&str] = &[

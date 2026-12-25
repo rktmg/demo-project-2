@@ -480,15 +480,19 @@ fn x11_connected(env: &mut JNIEnv) -> bool {
 /// Tells renderer and server how large the desktop is and where it is drawn.
 fn send_geometry(env: &mut JNIEnv, view: &JObject) -> Result<()> {
     let scale = entry::engine().map_or(100, |e| e.settings().display_scale);
-    let Some((surface, desktop)) = with_input(|i| {
+    let Some((surface, desktop, turned)) = with_input(|i| {
         let (w, h) = i.surface;
         if w == 0 || h == 0 {
             return None;
         }
-        i.desktop = desktop_size(w, h, scale);
+        let before = std::mem::replace(&mut i.desktop, desktop_size(w, h, scale));
         i.viewport = Viewport::full(i.surface, i.desktop);
         i.gestures.set_viewport(i.viewport, i.desktop);
-        Some((i.surface, i.desktop))
+        Some((
+            i.surface,
+            i.desktop,
+            before != (0, 0) && before != i.desktop,
+        ))
     }) else {
         return Ok(());
     };
@@ -531,6 +535,11 @@ fn send_geometry(env: &mut JNIEnv, view: &JObject) -> Result<()> {
         ],
     )?;
     log::info!("surface {surface:?}, desktop {desktop:?}");
+    if turned {
+        if let Some(e) = entry::engine() {
+            e.desktop_turned();
+        }
+    }
     Ok(())
 }
 
