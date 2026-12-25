@@ -14,7 +14,7 @@ use droiddesk_config::{RootPreference, Settings, SettingsStore, MAX_DOCK_APPS};
 use droiddesk_core::{fsutil, AppPaths, DesktopEnv, Distro, Error, NoProgress, Progress, Result, RuntimeMode};
 use droiddesk_linux::aside::{self, State};
 use droiddesk_linux::{debian, launchers, snapshot};
-use droiddesk_package_manager::{catalog, Apt, Database};
+use droiddesk_package_manager::{catalog, history, history::Change, Apt, Database};
 use droiddesk_process::gentle::PackageLock;
 use droiddesk_process::{self as process, CancelToken, StdinHandle};
 use droiddesk_security as security;
@@ -567,6 +567,7 @@ impl Engine {
             PackageAction::Install => format!("Preparing {name}..."),
             PackageAction::Remove => "Preparing removal...".into(),
             PackageAction::UpgradeAll => "Checking for updates...".into(),
+            PackageAction::GoBack => "Looking for the earlier version...".into(),
             PackageAction::Repair => "Looking for incomplete packages...".into(),
         };
         m.package_task = Some(PackageTask { action, package: package.into(), name: name.into(), task: Task::new(status) });
@@ -663,6 +664,19 @@ impl Engine {
         });
     }
 
+    /// Undoes the update of one package, if a repository still has the version before it.
+    pub fn go_back(&self, change: &Change) {
+        let (package, version, name) = (change.name.clone(), change.from.clone(), catalog::display_name(&change.name));
+        let Some(cancel) = self.begin_package_task(PackageAction::GoBack, &package, &name) else { return };
+        self.spawn("go-back", move |e| {
+            let progress = e.package_progress();
+            let result = e.with_apt(&cancel, &progress, |apt| apt.go_back(&package, &version, &progress));
+            e.edit(|m| m.store.upgrades_checked = false);
+            e.finish_package_task(result.map(|()| format!("{name} is at version {version} again")));
+            e.check_upgrades(false);
+        });
+    }
+
     /// Completes packages that an interrupted operation left behind.
     pub fn repair_packages(&self) {
         let Some(cancel) = self.begin_package_task(PackageAction::Repair, "", "packages") else { return };
@@ -753,13 +767,19 @@ impl Engine {
         }
         self.inner.platform.repaint();
         self.spawn("check-upgrades", move |e| {
+            let root = if e.chroot().is_some() { e.inner.paths.rootfs() } else { e.inner.paths.prefix() };
+            let mut history = history::updates(&root, &e.database());
             let (refreshed, result) = e.with_apt(&CancelToken::new(), &NoProgress, |apt| {
                 let refreshed = if refresh { apt.update() } else { Ok(()) };
+                if let Err(error) = apt.mark_available(&mut history) {
+                    log::warn!("{error}");
+                }
                 (refreshed, apt.upgradable())
             });
             e.edit(|m| {
                 m.store.checking_upgrades = false;
                 m.store.upgrades_checked = true;
+                m.store.history = history;
                 if refresh {
                     m.store.upgrades_error = refreshed.err().map(|e| e.to_string());
                 }

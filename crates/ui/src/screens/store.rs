@@ -35,7 +35,7 @@ pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
     }
     match app.store_tab {
         StoreTab::Discover => discover(app, ui, p, m, actions),
-        StoreTab::Updates => upgrades(ui, p, m, actions),
+        StoreTab::Updates => upgrades(app, ui, p, m, actions),
         StoreTab::Installed => installed(app, ui, p, m, actions),
     }
 }
@@ -149,7 +149,7 @@ fn empty(ui: &mut Ui, p: &Palette, glyph: &str, title: &str, hint: &str) {
     });
 }
 
-fn upgrades(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
+fn upgrades(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
     let idle = m.package_task.is_none() && !m.store.checking_upgrades;
     scroll(ui, "upgrades", |ui| {
         if m.store.checking_upgrades && m.store.upgrades.is_empty() {
@@ -180,6 +180,28 @@ fn upgrades(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
                     widgets::row(ui, p, Lead::Icon(icon::PACKAGE, PRIMARY), &catalog::display_name(&u.name), &versions, Trail::None);
                 }
             });
+        }
+        if !m.store.history.is_empty() {
+            widgets::section(ui, p, "Recent updates");
+            for c in &m.store.history {
+                let name = catalog::display_name(&c.name);
+                let about = format!("{} to {} on {}{}", c.from, c.to, c.date, if c.available { "" } else { ". The earlier version is not offered any more" });
+                package_row(app, ui, p, &c.name, &name, &about, PRIMARY, |ui| {
+                    if c.available && widgets::pill(ui, "Go back", &format!("Go back to the earlier version of {name}"), PRIMARY, idle).clicked() {
+                        let (change, name) = (c.clone(), name.clone());
+                        actions.push(Box::new(move |a| {
+                            a.confirm = Some(Confirm {
+                                title: format!("Go back to {name} {}?", change.from),
+                                body: format!("Version {} is downloaded again and replaces {}. \"Update all\" would install the newer one again. Your files are not changed, but a program may not read what its newer version wrote.", change.from, change.to),
+                                action: "Go back".into(),
+                                danger: false,
+                                run: Box::new(move |e| e.go_back(&change)),
+                            });
+                        }));
+                    }
+                });
+            }
+            ui.add_space(8.0);
         }
         if widgets::button(ui, p, "Check again", Kind::Quiet, idle).clicked() {
             actions.push(Box::new(|a| a.engine.check_upgrades(true)));

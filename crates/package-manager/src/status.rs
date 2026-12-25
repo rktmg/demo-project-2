@@ -12,6 +12,8 @@ pub struct Package {
     pub installed: bool,
     /// Ships at least one menu entry.
     pub gui: bool,
+    /// Part of the base system, by the distribution's own mark.
+    pub core: bool,
 }
 
 impl Package {
@@ -70,6 +72,7 @@ impl Database {
                 section,
                 installed,
                 gui: false,
+                core: field("Essential") == "yes" || matches!(field("Priority"), "required" | "important"),
             };
             // Multi-arch duplicates: an installed one wins.
             match db.packages.get(name) {

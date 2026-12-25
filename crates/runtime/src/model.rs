@@ -7,7 +7,7 @@ use droiddesk_core::{text::LogBuffer, DesktopEnv, Distro, RuntimeMode};
 use droiddesk_linux::aside::{Aside, State};
 use droiddesk_linux::launchers::AndroidApp;
 use droiddesk_linux::snapshot::SnapshotInfo;
-use droiddesk_package_manager::{Package, Upgrade};
+use droiddesk_package_manager::{history::Change, Package, Upgrade};
 use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -46,6 +46,7 @@ pub enum PackageAction {
     Install,
     Remove,
     UpgradeAll,
+    GoBack,
     Repair,
 }
 
@@ -83,6 +84,8 @@ pub struct Store {
     pub upgrades_checked: bool,
     /// Why the last look for updates tells nothing certain.
     pub upgrades_error: Option<String>,
+    /// Updates that are in effect, newest first.
+    pub history: Vec<Change>,
     pub error: Option<String>,
     /// Packages that an interrupted operation left incomplete. An empty list means that only the
     /// journal of dpkg is left.

@@ -6,6 +6,7 @@ mod common;
 use common::{Rig, INSETS, SCALE, SIZE};
 use droiddesk_core::DesktopEnv;
 use droiddesk_linux::snapshot::SnapshotInfo;
+use droiddesk_package_manager::history::Change;
 use droiddesk_package_manager::{Package, Upgrade};
 use droiddesk_runtime::model::{PackageAction, PackageTask, SessionState, Task};
 use droiddesk_runtime::storage::StorageInfo;
@@ -188,6 +189,17 @@ fn home_store_and_removal() {
     rig.engine.model().store.upgrades_error = None;
     rig.settle();
     assert!(rig.sees("Everything is up to date"));
+    // The way back is offered only where the earlier package can really be had.
+    let update = |name: &str, available| Change { name: name.into(), from: "3.3".into(), to: "3.4".into(), date: "2026-12-25".into(), available };
+    rig.engine.model().store.history = vec![update("nano", false)];
+    rig.settle();
+    assert!(rig.sees("not offered any more") && !rig.sees("Go back"));
+    rig.engine.model().store.history = vec![update("htop", true)];
+    rig.tap("Go back");
+    assert!(rig.sees("Version 3.3 is downloaded again"), "{}", rig.all_text());
+    shoot(&mut rig, "05b-go-back");
+    rig.tap("Cancel");
+    assert!(rig.engine.model().package_task.is_none());
     rig.tap("Installed");
     // The tab reloads the list in the background; let that finish first.
     std::thread::sleep(std::time::Duration::from_millis(300));

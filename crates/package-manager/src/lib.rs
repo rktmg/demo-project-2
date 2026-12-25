@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod catalog;
+pub mod history;
 pub mod space;
 pub mod status;
 
@@ -273,6 +274,7 @@ impl<'a> Apt<'a> {
                     version: String::new(),
                     installed: false,
                     gui: false,
+                    core: false,
                 },
             })
             .collect())
@@ -358,7 +360,7 @@ mod tests {
     use std::sync::Mutex;
 
     /// Scripted apt: each call pops a behaviour that may change the dpkg database.
-    struct Fake {
+    pub struct Fake {
         dir: tempfile::TempDir,
         cancel: CancelToken,
         calls: Mutex<Vec<String>>,
@@ -367,7 +369,7 @@ mod tests {
     }
 
     impl Fake {
-        fn new(status: &str, script: &[(i32, &'static str)]) -> Self {
+        pub fn new(status: &str, script: &[(i32, &'static str)]) -> Self {
             let dir = tempfile::tempdir().unwrap();
             std::fs::write(dir.path().join("status"), status).unwrap();
             let script = script.iter().rev().copied().collect();
@@ -393,7 +395,7 @@ mod tests {
         fn status_file(&self) -> PathBuf {
             self.dir.path().join("status")
         }
-        fn calls(&self) -> Vec<String> {
+        pub fn calls(&self) -> Vec<String> {
             self.calls.lock().unwrap().clone()
         }
     }

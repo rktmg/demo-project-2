@@ -95,6 +95,7 @@ pub fn package_task(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) 
             PackageAction::Install => format!("Installing {}", t.name),
             PackageAction::Remove => format!("Removing {}", t.name),
             PackageAction::UpgradeAll => "Updating packages".into(),
+            PackageAction::GoBack => format!("Going back with {}", t.name),
             PackageAction::Repair => "Repairing packages".into(),
         };
         ui.label(RichText::new(title).size(17.0));
