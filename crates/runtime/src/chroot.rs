@@ -5,6 +5,7 @@ use crate::http::Http;
 use crate::platform::Platform;
 use droiddesk_core::{fsutil, AppPaths, DesktopEnv, Distro, Error, IoContext, Progress, Result, SubProgress};
 use droiddesk_helper::protocol::Parser;
+use droiddesk_linux::aside::{self, State};
 use droiddesk_linux::{chroot::LAUNCH_CLIENT, defaults, desktop_entry::{self, DesktopEntry}, launchers, rootfs, snapshot, xfce};
 use droiddesk_package_manager::{Apt, Database, Runner};
 use droiddesk_process::{self as process, CancelToken, CommandSpec, Output, Service};
@@ -101,6 +102,35 @@ impl ChrootRuntime {
         rootfs::is_ready(&self.paths.rootfs())
     }
 
+    /// What is at the place of the root filesystem. Asks root when the app itself sees something
+    /// that it cannot use.
+    pub fn state(&self) -> Result<State> {
+        if self.is_rootfs_ready() {
+            return Ok(State::Ready);
+        }
+        if matches!(aside::state(&self.paths.rootfs(), rootfs::is_ready), Ok(State::Absent)) {
+            return Ok(State::Absent);
+        }
+        let answer = self.quietly(&["inspect"])?;
+        let state = answer.lines().last().and_then(State::from_id).ok_or_else(|| Error::other("the helper gave no answer"))?;
+        if state == State::Ready && !self.is_rootfs_ready() {
+            return Err(Error::NotReady("The Linux system is there, but Android does not let DroidDesk look into it. Nothing was changed.".into()));
+        }
+        Ok(state)
+    }
+
+    pub fn set_aside(&self) -> Result<()> {
+        self.quietly(&["set-aside"]).map(drop)
+    }
+
+    pub fn put_back(&self, name: &str) -> Result<()> {
+        self.quietly(&["put-back", name]).map(drop)
+    }
+
+    pub fn delete_aside(&self, name: &str) -> Result<()> {
+        self.quietly(&["delete-aside", name]).map(drop)
+    }
+
     pub fn installed_desktop(&self) -> Option<DesktopEnv> {
         if !self.is_rootfs_ready() {
             return None;
@@ -113,7 +143,10 @@ impl ChrootRuntime {
     }
 
     pub fn distro(&self) -> Option<Distro> {
-        std::fs::read_to_string(self.paths.distro_file()).ok().and_then(|t| Distro::from_id(&t))
+        // The system itself knows best: an earlier one may have been put back.
+        let release = std::fs::read_to_string(self.paths.rootfs().join("usr/lib/os-release")).unwrap_or_default();
+        let id = release.lines().find_map(|l| l.strip_prefix("ID=")).map(|v| v.trim_matches('"').to_owned());
+        id.or_else(|| std::fs::read_to_string(self.paths.distro_file()).ok()).and_then(|t| Distro::from_id(&t))
     }
 
     pub fn database(&self) -> Database {
@@ -135,7 +168,11 @@ impl ChrootRuntime {
     // ── Installation ──
 
     pub fn install(&self, http: &Http, distro: Distro, desktop: DesktopEnv, cancel: &CancelToken, progress: &dyn Progress) -> Result<()> {
-        if !self.is_rootfs_ready() {
+        let state = self.state()?;
+        if state == State::Unusable {
+            return Err(Error::NotReady("There is a Linux system that cannot be used. Nothing was changed.".into()));
+        }
+        if state == State::Absent {
             let archive = self.download(http, distro, cancel, &SubProgress { parent: progress, start: 0.0, span: 0.2 })?;
             let unpack = SubProgress { parent: progress, start: 0.2, span: 0.15 };
             unpack.step(0.0, &format!("Extracting {}...", distro.label()));

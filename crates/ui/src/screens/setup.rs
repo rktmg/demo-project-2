@@ -5,7 +5,7 @@ use crate::app::{Actions, App};
 use crate::theme::{Palette, ERROR, PRIMARY, SUCCESS, WARNING};
 use crate::widgets::{self, Kind, Lead, Trail};
 use droiddesk_core::{text::format_bytes, DesktopEnv, Distro};
-use droiddesk_runtime::{icons::Icon, storage, Model};
+use droiddesk_runtime::{icons::Icon, storage, Model, State};
 use egui::{Align, Layout, RichText, Ui};
 use egui_phosphor::regular as icon;
 
@@ -53,6 +53,24 @@ fn welcome(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Act
                 a.setup_options = true;
                 a.engine.probe_root();
             }));
+        }
+        super::storage::earlier_systems(ui, p, m, actions);
+    });
+}
+
+/// Never answered by itself: a Linux system with the user's files is at stake.
+pub fn question(ctx: &egui::Context, p: &Palette, actions: &mut Actions) {
+    crate::app::sheet(ctx, "setup-question", |ui| {
+        widgets::heading(ui, RichText::new("Keep the old Linux system?").size(20.0), 1);
+        let text = "There is a Linux system on this phone that cannot be started. It may contain your files, so nothing was changed. \
+                    DroidDesk can keep it under another name and install a new one. You can put it back or delete it later under Settings, Storage.";
+        widgets::wrapped(ui, RichText::new(text).size(15.0).color(p.muted));
+        ui.add_space(6.0);
+        if widgets::button(ui, p, "Keep it and install a new one", Kind::Primary, true).clicked() {
+            actions.push(Box::new(|a| a.engine.answer_setup(true)));
+        }
+        if widgets::button(ui, p, "Cancel", Kind::Quiet, true).clicked() {
+            actions.push(Box::new(|a| a.engine.answer_setup(false)));
         }
     });
 }
@@ -103,6 +121,9 @@ fn options(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Act
         let free = storage::device_space(&app.engine.platform().paths().files).map(|s| s.0).unwrap_or(0);
         if free > 0 && free < WANTED {
             note(ui, WARNING, icon::WARNING, &format!("Only {} free. The setup may need up to {}.", format_bytes(free), format_bytes(WANTED)));
+        }
+        if m.existing == State::Ready {
+            note(ui, SUCCESS, icon::INFO, "There is a Linux system on this phone already. The setup continues in it and keeps your files.");
         }
         note(ui, p.muted, icon::WIFI_HIGH, "Downloads several hundred megabytes. Wi-Fi is recommended. Keep the app open or in the background; a notification shows that it is working.");
         ui.add_space(12.0);

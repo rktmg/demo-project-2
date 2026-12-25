@@ -45,6 +45,11 @@ pub fn replace_contents(path: &Path, data: &[u8]) -> Result<()> {
     result.context(format!("replace {}", path.display()))
 }
 
+/// Makes a rename or a new name in `dir` survive a sudden loss of power.
+pub fn sync_dir(dir: &Path) -> Result<()> {
+    fs::File::open(dir).and_then(|d| d.sync_all()).context(format!("sync {}", dir.display()))
+}
+
 pub fn set_mode(path: &Path, mode: u32) -> Result<()> {
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).context(format!("chmod {}", path.display()))
 }

@@ -2,6 +2,7 @@
 //! The Linux userspaces DroidDesk runs: a relocated Termux prefix and a chroot root filesystem.
 #![forbid(unsafe_code)]
 
+pub mod aside;
 pub mod bootstrap;
 pub mod chroot;
 pub mod debian;

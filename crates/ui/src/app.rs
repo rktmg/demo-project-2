@@ -136,10 +136,14 @@ impl App {
         if self.confirm.take().is_some() || std::mem::take(&mut self.adding_to_dock) || self.page.take().is_some() {
             return true;
         }
-        let (prompt, failed) = {
+        let (question, prompt, failed) = {
             let m = self.engine.model();
-            (m.update.prompt, m.setup_error.is_some() || m.setup_done)
+            (m.setup_question.is_some(), m.update.prompt, m.setup_error.is_some() || m.setup_done)
         };
+        if question {
+            self.engine.answer_setup(false);
+            return true;
+        }
         if prompt {
             self.engine.dismiss_update(false);
             return true;
@@ -308,6 +312,8 @@ impl App {
                     actions.push(Box::new(move |a| (c.run)(&a.engine)));
                 }
             }
+        } else if m.setup_question.is_some() {
+            screens::setup::question(ctx, p, actions);
         } else if m.update.prompt {
             screens::update::show(ctx, p, m, actions);
         }

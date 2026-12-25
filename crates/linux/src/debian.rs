@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The optional PRoot Debian container of the native runtime.
+use crate::aside::{self, State};
 use crate::{desktop_entry::DesktopEntry, elf};
-use droiddesk_core::{fsutil, AppPaths, Result};
+use droiddesk_core::{fsutil, AppPaths, IoContext, Result};
 use droiddesk_process::CommandSpec;
 use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Commands offered in the user's terminal; each is a link to the helper.
 pub const COMMANDS: &[&str] = &["start-debian", "debian-apps"];
@@ -27,11 +29,35 @@ pub fn is_installed(paths: &AppPaths) -> bool {
     rootfs(paths).is_some() && paths.bin().join("proot-distro").exists()
 }
 
-/// Removes an interrupted extraction so proot-distro can start over.
-pub fn clear_partial(paths: &AppPaths) -> Result<()> {
+/// Exists while proot-distro unpacks. Only what lies there under this mark is ours to remove.
+fn unpacking(paths: &AppPaths) -> PathBuf {
+    paths.prefix().join(BASE).join(".droiddesk-unpacking")
+}
+
+/// Runs `install` with a free place to unpack to, and clears up after it if it fails. A
+/// container that is there but looks damaged is moved aside, because it may hold files.
+pub fn unpack(paths: &AppPaths, install: impl FnOnce() -> Result<()>) -> Result<()> {
     let base = paths.prefix().join(BASE);
-    fsutil::remove_any(&base.join("containers/debian"))?;
-    fsutil::remove_any(&base.join("installed-rootfs/debian"))
+    let places = ["containers/debian", "installed-rootfs/debian"].map(|p| base.join(p));
+    let clear = || places.iter().try_for_each(|p| fsutil::remove_any(p));
+    if unpacking(paths).exists() {
+        clear()?;
+    }
+    for place in &places {
+        if aside::state(place, |_| false)? == State::Unusable {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+            let kept = place.with_file_name(format!("debian-previous-{}", crate::snapshot::stamp(now)));
+            std::fs::rename(place, &kept).context("set the old Debian aside")?;
+            log::warn!("kept a damaged Debian as {}", kept.display());
+        }
+    }
+    fsutil::write_atomic(&unpacking(paths), b"")?;
+    let result = install();
+    if result.is_err() {
+        clear()?;
+    }
+    fsutil::remove_any(&unpacking(paths))?;
+    result
 }
 
 pub fn clear_download_cache(paths: &AppPaths) -> Result<()> {
@@ -99,8 +125,34 @@ mod tests {
             fsutil::write(&apps.join("h.desktop"), "[Desktop Entry]\nName=Hidden\nExec=h\nNoDisplay=true\n").unwrap();
             let names: Vec<_> = gui_apps(&p).into_iter().map(|a| a.0).collect();
             assert_eq!(names, ["Alpha", "zeta"]);
-            clear_partial(&p).unwrap();
-            assert!(!is_installed(&p));
         }
+    }
+
+    #[test]
+    fn only_its_own_leftovers_are_removed() {
+        let d = tempfile::tempdir().unwrap();
+        let p = AppPaths::new(d.path(), "/c", "/n");
+        let root = p.prefix().join(BASE).join("installed-rootfs/debian");
+        let fail = |file: &str| {
+            fsutil::write(&root.join(file), "x").unwrap();
+            Err(droiddesk_core::Error::other("no network"))
+        };
+        assert!(unpack(&p, || fail("half")).is_err());
+        assert!(!root.exists() && !unpacking(&p).exists());
+        // Ended by Android in the middle: the mark tells that it was never finished.
+        fsutil::write(&root.join("half"), "x").unwrap();
+        fsutil::write(&unpacking(&p), "").unwrap();
+        unpack(&p, || {
+            assert!(!root.exists());
+            fsutil::write(&root.join("etc/os-release"), "ID=debian")
+        })
+        .unwrap();
+        assert!(rootfs(&p).is_some() && !unpacking(&p).exists());
+        // A finished container that was damaged later.
+        std::fs::remove_file(root.join("etc/os-release")).unwrap();
+        fsutil::write(&root.join("root/thesis"), "mine").unwrap();
+        assert!(unpack(&p, || fail("half")).is_err());
+        let kept = std::fs::read_dir(root.parent().unwrap()).unwrap().flatten().next().unwrap().path();
+        assert_eq!(std::fs::read(kept.join("root/thesis")).unwrap(), b"mine");
     }
 }

@@ -4,6 +4,7 @@ use crate::platform::DeviceInfo;
 use crate::storage::StorageInfo;
 use crate::update::Release;
 use droiddesk_core::{text::LogBuffer, DesktopEnv, Distro, RuntimeMode};
+use droiddesk_linux::aside::{Aside, State};
 use droiddesk_linux::launchers::AndroidApp;
 use droiddesk_linux::snapshot::SnapshotInfo;
 use droiddesk_package_manager::{Package, Upgrade};
@@ -16,6 +17,14 @@ pub enum SessionState {
     Starting,
     Running,
     Stopping,
+}
+
+/// Setup found a Linux system that cannot be used, and waits for the user's decision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SetupQuestion {
+    pub use_root: bool,
+    pub distro: Distro,
+    pub desktop: DesktopEnv,
 }
 
 #[derive(Clone, Debug)]
@@ -108,6 +117,11 @@ pub struct Model {
     pub setup: Option<Task>,
     pub setup_error: Option<String>,
     pub setup_done: bool,
+    pub setup_question: Option<SetupQuestion>,
+    /// What is at the place of the Linux system, whether a desktop was finished in it or not.
+    pub existing: State,
+    /// Earlier systems that were kept.
+    pub asides: Vec<Aside>,
     pub package_task: Option<PackageTask>,
     pub store: Store,
     pub terminal: Terminal,
@@ -139,6 +153,9 @@ impl Model {
             setup: None,
             setup_error: None,
             setup_done: false,
+            setup_question: None,
+            existing: State::Absent,
+            asides: vec![],
             package_task: None,
             store: Store::default(),
             terminal: Terminal { log: LogBuffer::new(60_000), running: false },

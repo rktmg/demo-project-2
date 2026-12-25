@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 use super::scroll;
-use crate::app::Actions;
-use crate::theme::{Palette, PRIMARY, SUCCESS, WARNING};
+use crate::app::{Actions, Confirm};
+use crate::theme::{Palette, ERROR, PRIMARY, SUCCESS, WARNING};
 use crate::widgets::{self, Kind, Lead, Trail};
 use droiddesk_core::text::format_bytes;
 use droiddesk_runtime::Model;
@@ -53,7 +53,57 @@ pub fn show(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
             actions.push(Box::new(|a| a.engine.clean_packages()));
         }
         widgets::wrapped(ui, RichText::new("Removes downloaded installers only. Installed apps and your files stay.").size(13.5).color(p.muted));
+        earlier_systems(ui, p, m, actions);
     });
+}
+
+/// Systems that were kept when a new one was installed.
+pub fn earlier_systems(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
+    if m.asides.is_empty() {
+        return;
+    }
+    widgets::section(ui, p, "Earlier Linux systems");
+    if let Some(status) = &m.snapshot_busy {
+        ui.horizontal(|ui| {
+            widgets::spinner(ui, 22.0, PRIMARY, p.raised);
+            ui.label(RichText::new(status).color(p.muted));
+        });
+    }
+    for old in &m.asides {
+        ui.add_space(2.0);
+        widgets::card(ui, p, |ui| {
+            let date = droiddesk_runtime::storage::display_stamp(&old.stamp);
+            ui.label(RichText::new(format!("Set aside on {date}")).size(16.0));
+            // Only the system of the active mode can be exchanged.
+            let idle = m.snapshot_busy.is_none() && m.setup.is_none() && m.package_task.is_none();
+            ui.horizontal(|ui| {
+                let (name, mode) = (old.name.clone(), old.mode);
+                if widgets::pill(ui, "Put back", &format!("Put back the system of {date}"), PRIMARY, idle && old.mode == m.mode).clicked() {
+                    actions.push(Box::new(move |a| {
+                        a.confirm = Some(Confirm {
+                            title: "Use this system again?".into(),
+                            body: "The Linux session will stop. The system in use now is kept too, and appears in this list.".into(),
+                            action: "Put back".into(),
+                            danger: false,
+                            run: Box::new(move |e| e.put_system_back(&name, mode)),
+                        });
+                    }));
+                }
+                let name = old.name.clone();
+                if widgets::pill(ui, "Delete", &format!("Delete the system of {date}"), ERROR, idle && old.mode == m.mode).clicked() {
+                    actions.push(Box::new(move |a| {
+                        a.confirm = Some(Confirm {
+                            title: "Delete this system for good?".into(),
+                            body: "All files in it are deleted, also those in its home folder. This cannot be undone.".into(),
+                            action: "Delete".into(),
+                            danger: true,
+                            run: Box::new(move |e| e.delete_system(&name, mode)),
+                        });
+                    }));
+                }
+            });
+        });
+    }
 }
 
 fn other_bytes(s: &droiddesk_runtime::storage::StorageInfo) -> u64 {

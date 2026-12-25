@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Unpacking and configuring a distribution's root filesystem. Runs as root in the helper, so
 //! ownership and set-uid bits survive.
+use crate::aside::{self, State};
 use crate::chroot::{CLOSE_RANGE_SHIM, LAUNCH_CLIENT};
 use droiddesk_core::{fsutil, AppPaths, Error, IoContext, Progress, Result};
 use droiddesk_security as security;
@@ -11,6 +12,13 @@ use std::path::{Component, Path, PathBuf};
 
 pub fn is_ready(root: &Path) -> bool {
     ["etc", "usr", "bin"].iter().all(|d| root.join(d).exists())
+}
+
+/// Lets the app, which is another user, look into the root folder itself. Everything below keeps
+/// its permissions.
+pub fn open_to_app(root: &Path) -> Result<()> {
+    let mode = fs::metadata(root).context("stat root filesystem")?.permissions().mode() & 0o7777;
+    if mode & 0o055 == 0o055 { Ok(()) } else { fsutil::set_mode(root, mode | 0o055) }
 }
 
 /// Counts consumed bytes, which is the only progress a compressed tar offers.
@@ -26,9 +34,11 @@ impl<R: Read> Read for Counting<R> {
     }
 }
 
-/// Extracts a `.tar.gz` or `.tar.xz` into `root`, replacing what was there.
+/// Extracts a `.tar.gz` or `.tar.xz` into `root`. Refuses if anything is there already: it may
+/// be the user's Linux system, however damaged it looks.
 pub fn extract(archive: &Path, root: &Path, progress: &dyn Progress) -> Result<()> {
     crate::chroot::assert_no_mounts_below(root)?;
+    assert_free(root)?;
     let staging = root.with_file_name("rootfs-staging");
     crate::chroot::assert_no_mounts_below(&staging)?;
     fsutil::remove_any(&staging)?;
@@ -60,9 +70,17 @@ pub fn extract(archive: &Path, root: &Path, progress: &dyn Progress) -> Result<(
     };
     // The app itself, running as another user, must be able to look inside.
     fsutil::set_mode(&content, 0o755)?;
-    fsutil::remove_any(root)?;
+    // Once more, the extraction took a while. `rename` itself only replaces an empty folder.
+    assert_free(root)?;
     fs::rename(&content, root).context("activate root filesystem")?;
     fsutil::remove_any(&staging)
+}
+
+fn assert_free(root: &Path) -> Result<()> {
+    match aside::state(root, is_ready)? {
+        State::Absent => Ok(()),
+        _ => Err(Error::NotReady("there is a Linux system already; nothing was changed".into())),
+    }
 }
 
 fn unpack(reader: impl Read, root: &Path, report: &dyn Fn(&Path)) -> Result<()> {
@@ -142,6 +160,7 @@ pub fn refresh_dns(root: &Path) -> Result<()> {
 
 /// Android-specific configuration. Idempotent; runs after extraction and before each session.
 pub fn configure(root: &Path, paths: &AppPaths) -> Result<()> {
+    open_to_app(root)?;
     for dir in ["dev", "proc", "sys", "run", "tmp", "root", "etc/apt/apt.conf.d", "etc/profile.d", "usr/local/lib", "usr/local/bin"] {
         let dir = root.join(dir);
         fs::create_dir_all(&dir).context(format!("create {}", dir.display()))?;
@@ -262,10 +281,10 @@ mod tests {
         let p = crate::bootstrap::tests::fake_app(d.path());
         let archive = d.path().join("a.tar.gz");
         fs::write(&archive, gz(&tarball(&sample()))).unwrap();
-        fsutil::write(&p.rootfs().join("stale"), "x").unwrap();
-        extract(&archive, &p.rootfs(), &NoProgress).unwrap();
         let root = p.rootfs();
-        assert!(is_ready(&root) && !root.join("stale").exists());
+        fs::create_dir_all(&root).unwrap();
+        extract(&archive, &root, &NoProgress).unwrap();
+        assert!(is_ready(&root));
         assert_eq!(fs::metadata(root.join("usr/bin/su")).unwrap().permissions().mode() & 0o7777, 0o4755);
         assert_eq!(fs::read(root.join("usr/bin/su2")).unwrap(), b"elf");
         configure(&root, &p).unwrap();
@@ -277,6 +296,25 @@ mod tests {
         let profile = fs::read_to_string(root.join("etc/profile.d/droiddesk-ha.sh")).unwrap();
         let out = std::process::Command::new("sh").arg("-c").arg(format!("{profile}\necho $GALLIUM_DRIVER")).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout), "llvmpipe\n");
+    }
+
+    /// Setup once replaced a system that the app could not look into, with all files in it.
+    #[test]
+    fn an_existing_system_is_never_replaced() {
+        let d = tempfile::tempdir().unwrap();
+        let archive = d.path().join("a.tar.gz");
+        fs::write(&archive, gz(&tarball(&sample()))).unwrap();
+        let root = d.path().join("rootfs");
+        // Damaged, complete, and complete but closed to others.
+        for (files, mode) in [(&["root/thesis"][..], 0o755), (&["root/thesis", "etc/a", "usr/a", "bin/a"], 0o755), (&["root/thesis", "etc/a", "usr/a", "bin/a"], 0o700)] {
+            for f in files {
+                fsutil::write(&root.join(f), "important").unwrap();
+            }
+            fsutil::set_mode(&root, mode).unwrap();
+            let error = extract(&archive, &root, &NoProgress).unwrap_err().to_string();
+            assert!(error.contains("nothing was changed"), "{error}");
+            assert_eq!(fs::read_to_string(root.join("root/thesis")).unwrap(), "important");
+        }
     }
 
     #[test]

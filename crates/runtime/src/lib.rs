@@ -15,6 +15,7 @@ pub mod search;
 pub mod storage;
 pub mod update;
 
+pub use droiddesk_linux::aside::{Aside, State};
 pub use engine::Engine;
 pub use model::Model;
 pub use platform::{DeviceInfo, Platform};

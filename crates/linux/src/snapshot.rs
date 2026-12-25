@@ -57,6 +57,8 @@ pub fn delete(dir: &Path, name: &str) -> Result<()> {
     fsutil::remove_any(&checked(dir, name)?)
 }
 
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
 /// Civil date from days since 1970 (Howard Hinnant's algorithm).
 fn civil(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
@@ -80,8 +82,14 @@ pub fn stamp(secs: u64) -> String {
 /// "24 Dec 2026, 13:56 UTC"
 pub fn display_date(secs: u64) -> String {
     let (y, m, d) = civil((secs / 86_400) as i64);
-    let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m as usize - 1];
+    let month = MONTHS[m as usize - 1];
     format!("{d} {month} {y}, {:02}:{:02} UTC", secs % 86_400 / 3600, secs / 60 % 60)
+}
+
+/// "24 Dec 2026, 13:56 UTC" from `20261224-135600`.
+pub fn display_stamp(stamp: &str) -> String {
+    let n = |at: std::ops::Range<usize>| stamp.get(at).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+    format!("{} {} {}, {:02}:{:02} UTC", n(6..8), MONTHS[n(4..6).clamp(1, 12) - 1], n(0..4), n(9..11), n(11..13))
 }
 
 pub fn create(dir: &Path, home: &Path, mode: RuntimeMode, packages: &[String]) -> Result<SnapshotInfo> {

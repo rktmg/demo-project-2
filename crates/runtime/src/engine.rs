@@ -5,13 +5,14 @@ use crate::bridge::{Bridge, Request};
 use crate::chroot::ChrootRuntime;
 use crate::http::Http;
 use crate::icons::{Icon, IconFinder};
-use crate::model::{Model, Notice, PackageAction, PackageTask, SessionState, Task, Tone};
+use crate::model::{Model, Notice, PackageAction, PackageTask, SessionState, SetupQuestion, Task, Tone};
 use crate::native::NativeRuntime;
 use crate::platform::Platform;
 use crate::search::{self, Item, Target};
 use crate::{storage, update};
 use droiddesk_config::{RootPreference, Settings, SettingsStore, MAX_DOCK_APPS};
 use droiddesk_core::{fsutil, AppPaths, DesktopEnv, Distro, Error, NoProgress, Progress, Result, RuntimeMode};
+use droiddesk_linux::aside::{self, State};
 use droiddesk_linux::{debian, launchers, snapshot};
 use droiddesk_package_manager::{catalog, Apt, Database};
 use droiddesk_process::{self as process, CancelToken, StdinHandle};
@@ -223,6 +224,9 @@ impl Engine {
         let chroot = self.chroot();
         let (battery, home) = (self.inner.platform.battery_unrestricted(), self.inner.platform.is_home_app());
         let snapshots = snapshot::list(&self.inner.paths.snapshots());
+        // First: it can make the root filesystem visible to us.
+        let existing = self.existing(chroot);
+        let asides = aside::list(&self.inner.paths.files);
         let (mode, desktop, distro, running) = match chroot {
             Some(c) => (RuntimeMode::Chroot, c.installed_desktop(), c.distro(), c.is_running()),
             None => {
@@ -239,10 +243,20 @@ impl Engine {
             m.battery_unrestricted = battery;
             m.is_home = home;
             m.snapshots = snapshots;
+            m.asides = asides;
+            m.existing = existing.unwrap_or(State::Unusable);
             if !matches!(m.session, SessionState::Starting | SessionState::Stopping) {
                 m.session = if running { SessionState::Running } else { SessionState::Stopped };
             }
         });
+    }
+
+    fn existing(&self, chroot: Option<&ChrootRuntime>) -> Result<State> {
+        let state = match chroot {
+            Some(c) => c.state(),
+            None => self.inner.native.state(),
+        };
+        state.inspect_err(|e| log::error!("{e}"))
     }
 
     // ── Setup ──
@@ -255,7 +269,23 @@ impl Engine {
         });
     }
 
+    /// Installs Linux, or continues in the system that is there. If that cannot be used, nothing
+    /// is changed and `setup_question` asks the user.
     pub fn start_setup(&self, use_root: bool, distro: Distro, desktop: DesktopEnv) {
+        self.run_setup(SetupQuestion { use_root, distro, desktop }, false);
+    }
+
+    /// The user's answer to `setup_question`. On yes, the system that is there is kept under
+    /// another name and a new one is installed.
+    pub fn answer_setup(&self, keep_and_begin_anew: bool) {
+        let question = self.edit(|m| m.setup_question.take());
+        if let Some(q) = question.filter(|_| keep_and_begin_anew) {
+            self.run_setup(q, true);
+        }
+    }
+
+    fn run_setup(&self, question: SetupQuestion, set_aside: bool) {
+        let SetupQuestion { use_root, distro, desktop } = question;
         let cancel = CancelToken::new();
         {
             let mut m = self.model();
@@ -265,6 +295,7 @@ impl Engine {
             m.setup = Some(Task::new("Preparing..."));
             m.setup_error = None;
             m.setup_done = false;
+            m.setup_question = None;
         }
         *lock(&self.inner.setup_cancel) = cancel.clone();
         self.update_settings(|s| {
@@ -276,10 +307,26 @@ impl Engine {
             let progress = TaskProgress { engine: e, select: |m| m.setup.as_mut() };
             let result = {
                 let _guard = lock(&e.inner.packages);
-                match e.chroot() {
+                let chroot = e.chroot();
+                let ready = match e.existing(chroot) {
+                    Ok(State::Unusable) if set_aside => match chroot {
+                        Some(c) => c.set_aside(),
+                        None => aside::set_aside(&e.inner.paths.files, RuntimeMode::Native).map(drop),
+                    },
+                    Ok(State::Unusable) => {
+                        e.edit(|m| {
+                            m.setup = None;
+                            m.setup_question = Some(question);
+                        });
+                        e.inner.platform.keep_alive(false);
+                        return;
+                    }
+                    other => other.map(drop),
+                };
+                ready.and_then(|()| match chroot {
                     Some(c) => c.install(&e.inner.http, distro, desktop, &cancel, &progress),
                     None => e.inner.native.install(desktop, &cancel, &progress),
-                }
+                })
             };
             e.refresh_now();
             if e.model().session == SessionState::Stopped {
@@ -819,7 +866,17 @@ impl Engine {
 
     // ── Snapshots ──
 
-    fn snapshot_job(&self, label: &str, work: impl FnOnce(&Engine) -> Result<String> + Send + 'static) {
+    /// Ends the session and returns when nothing runs any more.
+    fn end_session_and_wait(&self) -> Result<()> {
+        self.stop_session();
+        let ended = process::wait_until(Duration::from_secs(20), Duration::from_millis(100), &CancelToken::new(), || {
+            self.model().session == SessionState::Stopped
+        });
+        if ended { Ok(()) } else { Err(Error::NotReady("Linux is still stopping. Try again in a moment.".into())) }
+    }
+
+    /// One job at a time that changes the files of the system. `failed` begins the error message.
+    fn background_job(&self, label: &str, failed: &'static str, work: impl FnOnce(&Engine) -> Result<String> + Send + 'static) {
         {
             let mut m = self.model();
             if m.snapshot_busy.is_some() {
@@ -837,13 +894,13 @@ impl Engine {
             });
             match result {
                 Ok(text) => e.notify(Tone::Success, text),
-                Err(error) => e.notify(Tone::Error, format!("Snapshot failed: {error}")),
+                Err(error) => e.notify(Tone::Error, format!("{failed}: {error}")),
             }
         });
     }
 
     pub fn create_snapshot(&self) {
-        self.snapshot_job("Creating snapshot...", |e| {
+        self.background_job("Creating snapshot...", "Snapshot failed", |e| {
             match e.chroot() {
                 Some(c) => c.create_snapshot()?,
                 None => {
@@ -858,11 +915,8 @@ impl Engine {
     /// Stops the session, replaces the home directory and reinstalls missing packages.
     pub fn restore_snapshot(&self, name: &str) {
         let name = name.to_owned();
-        self.snapshot_job("Restoring snapshot...", move |e| {
-            e.stop_session();
-            process::wait_until(Duration::from_secs(20), Duration::from_millis(100), &CancelToken::new(), || {
-                e.model().session == SessionState::Stopped
-            });
+        self.background_job("Restoring snapshot...", "Snapshot failed", move |e| {
+            e.end_session_and_wait()?;
             let packages = match e.chroot() {
                 Some(c) => c.restore_snapshot(&name)?,
                 None => snapshot::restore(&e.inner.paths.snapshots(), &name, &e.inner.paths.home(), RuntimeMode::Native)?,
@@ -887,6 +941,38 @@ impl Engine {
         if let Err(e) = result {
             self.notify(Tone::Error, e.to_string());
         }
+    }
+
+    // ── Earlier systems ──
+
+    /// Exchanges the system in use for one that was set aside.
+    pub fn put_system_back(&self, name: &str, mode: RuntimeMode) {
+        let name = name.to_owned();
+        self.background_job("Putting the system back...", "The system was not put back", move |e| {
+            e.end_session_and_wait()?;
+            {
+                let _guard = lock(&e.inner.packages);
+                match mode {
+                    RuntimeMode::Chroot => e.chroot().ok_or_else(|| Error::NotReady("This system needs root access".into()))?.put_back(&name)?,
+                    RuntimeMode::Native => aside::put_back(&e.inner.paths.files, &name, mode)?,
+                }
+            }
+            e.refresh_now();
+            Ok("The earlier system is back".into())
+        });
+    }
+
+    /// Deletes a system that was set aside. The interface asks before.
+    pub fn delete_system(&self, name: &str, mode: RuntimeMode) {
+        let name = name.to_owned();
+        self.background_job("Deleting the earlier system...", "The system was not deleted", move |e| {
+            match mode {
+                RuntimeMode::Chroot => e.chroot().ok_or_else(|| Error::NotReady("This system needs root access".into()))?.delete_aside(&name)?,
+                RuntimeMode::Native => aside::delete(&e.inner.paths.files, &name, mode)?,
+            }
+            e.refresh_now();
+            Ok("Earlier system deleted".into())
+        });
     }
 
     // ── Storage ──

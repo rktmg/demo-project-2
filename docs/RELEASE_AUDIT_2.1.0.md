@@ -212,3 +212,28 @@ One defect at a time, each with a regression test that fails before the fix:
 8. Device tests and the release signature, which need you
 
 Decisions needed: M7 (rollback) and m2 (request the storage permission or remove it).
+## Fixes after the audit
+
+The tables above describe version 2.1.0 as it was audited and stay unchanged. This section records
+each fix: cause, change, regression test and evidence. "Rooted PC" means the engine and helper on
+x86-64 with a real Ubuntu, apt and dpkg. None of it is proof for a phone.
+
+### B1. Setup deleted an existing Linux: fixed
+
+- **Reproduced:** root folder with mode 0700, Setup pressed: the system and `thesis.txt` were gone.
+- **Cause:** the app asked with its own user id whether `etc`, `usr` and `bin` exist. "I may not
+  look" and "there is nothing" gave the same answer, and `rootfs::extract` deleted what was in its
+  way. The bootstrap did the same when `bash` was missing, and so did the Debian container.
+- **Change:** the helper answers as root (`inspect`). Nothing unpacks over an existing system any
+  more; the functions refuse. If a system cannot be used, the app asks. On yes, the system is
+  renamed, never deleted, and can be put back or deleted later in Storage, each after a question.
+  The unused helper command `remove` is gone.
+- **Changed test:** `extracts_and_configures` had expected that old content is replaced. That was
+  the defect itself. It now starts from an empty folder; `an_existing_system_is_never_replaced`
+  checks the opposite.
+- **Regression tests:** `aside.rs` (3), `rootfs::an_existing_system_is_never_replaced`,
+  `bootstrap::a_damaged_prefix_is_kept`, `debian::only_its_own_leftovers_are_removed`,
+  `screens::setup_asks_before_it_begins_beside_an_old_system`, and on the rooted PC
+  `chroot_safety::setup_never_replaces_an_existing_system`.
+- **Evidence:** `fix/B1.log`. Damaged, closed, set aside, new system beside it, put back, other
+  one deleted: the user's file was there at every step.

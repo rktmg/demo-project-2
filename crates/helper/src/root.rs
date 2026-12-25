@@ -2,6 +2,7 @@
 //! `droiddesk-helper root <files> <native-lib> <command> [args]`, started through `su`.
 use crate::protocol::StdoutProgress;
 use droiddesk_core::{fsutil, AppPaths, DesktopEnv, Error, IoContext, Result, RuntimeMode};
+use droiddesk_linux::aside::{self, State};
 use droiddesk_linux::{chroot, env, rootfs, snapshot};
 use droiddesk_process::{capture, tree, wait_until, CancelToken, CommandSpec, Service};
 use std::fs;
@@ -32,11 +33,27 @@ pub fn run(args: &[String]) -> Result<i32> {
             Ok(0)
         }
         ("configure", []) => rootfs::configure(&root, &paths).map(|_| 0),
-        ("remove", []) => {
-            stop(&paths);
-            chroot::assert_no_mounts_below(&root)?;
-            fsutil::remove_any(&root).map(|_| 0)
+        // The app may not be allowed to look inside, and must not take that for "nothing there".
+        ("inspect", []) => {
+            let state = aside::state(&root, rootfs::is_ready)?;
+            if state == State::Ready {
+                rootfs::open_to_app(&root)?;
+            }
+            println!("{}", state.id());
+            Ok(0)
         }
+        ("set-aside", []) => {
+            stop(&paths);
+            if let Some(name) = aside::set_aside(&paths.files, RuntimeMode::Chroot)? {
+                println!("{name}");
+            }
+            Ok(0)
+        }
+        ("put-back", [name]) => {
+            stop(&paths);
+            aside::put_back(&paths.files, name, RuntimeMode::Chroot).map(|_| 0)
+        }
+        ("delete-aside", [name]) => aside::delete(&paths.files, name, RuntimeMode::Chroot).map(|_| 0),
         ("exec", [program, args @ ..]) => {
             rootfs::refresh_dns(&root)?;
             chroot::enter(&root, &paths.x11_socket_dir(), live_session(&paths))?;

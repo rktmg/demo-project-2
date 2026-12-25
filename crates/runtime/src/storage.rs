@@ -3,7 +3,7 @@
 use droiddesk_core::{fsutil::disk_usage, Error, Result};
 use std::path::Path;
 
-pub use droiddesk_linux::snapshot::display_date;
+pub use droiddesk_linux::snapshot::{display_date, display_stamp};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StorageInfo {

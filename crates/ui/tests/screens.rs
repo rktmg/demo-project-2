@@ -67,6 +67,73 @@ fn first_run_to_failed_setup_and_back() {
     assert!(!rig.app.back(), "nothing left to close");
 }
 
+/// Setup must never replace a system that it cannot use, and never decide this by itself.
+#[test]
+fn setup_asks_before_it_begins_beside_an_old_system() {
+    let mut rig = Rig::new();
+    let files = rig.engine.platform().paths().files;
+    let mine = files.join("usr/var/lib/thesis");
+    droiddesk_core::fsutil::write(&mine, "important").unwrap();
+    rig.settle();
+    rig.tap("Set up desktop");
+    let ask = |rig: &mut Rig| {
+        rig.wait("options", |r| {
+            r.settle();
+            r.sees("You will get")
+        });
+        rig.tap("Install");
+        rig.wait("question", |r| {
+            r.settle();
+            r.sees("Keep the old Linux system?")
+        });
+        assert_eq!(std::fs::read_to_string(&mine).unwrap(), "important");
+    };
+    ask(&mut rig);
+    shoot(&mut rig, "02b-old-system");
+    rig.tap("Cancel");
+    assert!(!rig.sees("Keep the old Linux system?") && mine.exists());
+    // The back gesture is no permission either.
+    ask(&mut rig);
+    assert!(rig.app.back());
+    rig.settle();
+    assert!(!rig.sees("Keep the old Linux system?") && mine.exists() && rig.engine.model().setup.is_none());
+
+    ask(&mut rig);
+    rig.tap("Keep it and install a new one");
+    // This pretend phone has no bootstrap to install. The old system is safe nevertheless.
+    rig.wait("failure", |r| {
+        r.settle();
+        r.sees("Setup failed")
+    });
+    rig.tap("Back");
+    assert!(rig.app.back());
+    rig.wait("list", |r| {
+        r.settle();
+        r.sees("Earlier Linux systems")
+    });
+    let kept = files.join(&rig.engine.model().asides[0].name).join("var/lib/thesis");
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "important");
+    rig.tap("Put back");
+    rig.tap("Put back");
+    rig.wait("put back", |r| {
+        r.settle();
+        r.engine.model().asides.is_empty()
+    });
+    assert_eq!(std::fs::read_to_string(&mine).unwrap(), "important");
+
+    // Deleting takes a question of its own.
+    droiddesk_linux::aside::set_aside(&files, droiddesk_core::RuntimeMode::Native).unwrap();
+    rig.engine.refresh();
+    rig.wait("list", |r| {
+        r.settle();
+        r.sees("Earlier Linux systems")
+    });
+    rig.tap("Delete");
+    assert!(rig.sees("Delete this system for good?"));
+    rig.tap("Cancel");
+    assert_eq!(droiddesk_linux::aside::list(&files).len(), 1);
+}
+
 #[test]
 fn setup_progress_and_success() {
     let mut rig = Rig::new();

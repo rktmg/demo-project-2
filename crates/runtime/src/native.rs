@@ -3,6 +3,7 @@
 use crate::platform::Platform;
 use droiddesk_core::{fsutil, AppPaths, DesktopEnv, Error, IoContext, Progress, Result, SubProgress};
 use droiddesk_gpu as gpu;
+use droiddesk_linux::aside::State;
 use droiddesk_linux::{bootstrap, debian, defaults, env, launchers, menu_bridge, relocate, xfce};
 use droiddesk_package_manager::{Apt, Database, Runner};
 use droiddesk_process::{self as process, tree, CancelToken, CommandSpec, Env, Output, Service};
@@ -105,6 +106,10 @@ impl NativeRuntime {
     /// Runs `f` with a package manager bound to this operation.
     pub fn with_apt<T>(&self, cancel: &CancelToken, progress: &dyn Progress, f: impl FnOnce(&Apt) -> T) -> T {
         f(&Apt::new(&PrefixRunner { runtime: self, cancel, progress }))
+    }
+
+    pub fn state(&self) -> Result<State> {
+        bootstrap::state(&self.paths)
     }
 
     pub fn ensure_bootstrap(&self, progress: &dyn Progress) -> Result<()> {
@@ -266,13 +271,8 @@ impl NativeRuntime {
         let runner = PrefixRunner { runtime: self, cancel, progress };
         runner.query(&["proot", "--version"])?.check("proot")?;
         if debian::rootfs(&self.paths).is_none() {
-            debian::clear_partial(&self.paths)?;
             progress.step(0.35, "Downloading minimal Debian base system...");
-            let result = runner.run(&["proot-distro", "install", "debian"], None).and_then(|o| o.check("proot-distro"));
-            if result.is_err() {
-                debian::clear_partial(&self.paths)?;
-            }
-            result?;
+            debian::unpack(&self.paths, || runner.run(&["proot-distro", "install", "debian"], None)?.check("proot-distro").map(drop))?;
         }
         debian::clear_download_cache(&self.paths)?;
         progress.step(1.0, "Minimal Debian compatibility is ready");

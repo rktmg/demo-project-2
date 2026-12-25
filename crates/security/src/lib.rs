@@ -39,6 +39,11 @@ pub fn is_safe_search(query: &str) -> bool {
 /// `DroidDesk-YYYYMMDD-HHMMSS.zip`
 pub fn is_snapshot_name(name: &str) -> bool {
     let Some(stamp) = name.strip_prefix("DroidDesk-").and_then(|s| s.strip_suffix(".zip")) else { return false };
+    is_stamp(stamp)
+}
+
+/// `YYYYMMDD-HHMMSS`
+pub fn is_stamp(stamp: &str) -> bool {
     stamp.len() == 15 && stamp.bytes().enumerate().all(|(i, c)| if i == 8 { c == b'-' } else { c.is_ascii_digit() })
 }
 

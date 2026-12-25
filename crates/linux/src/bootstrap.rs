@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Installing the bundled Termux bootstrap into the app's private prefix.
+use crate::aside::{self, State};
 use crate::{debian, dpkg_shim, elf, env, relocate};
 use droiddesk_core::{fsutil, AppPaths, Error, IoContext, Progress, Result, TERMUX_PREFIX};
 use droiddesk_security as security;
@@ -18,6 +19,11 @@ pub fn is_installed(paths: &AppPaths) -> bool {
     paths.bootstrap_marker().exists() && paths.bin().join("bash").exists()
 }
 
+/// What is at the place of the prefix.
+pub fn state(paths: &AppPaths) -> Result<State> {
+    aside::state(&paths.prefix(), |p| p.join("bin/bash").exists())
+}
+
 /// Copy of the helper inside the prefix. Commands in `bin` are symlinks to it.
 pub fn installed_helper(paths: &AppPaths) -> PathBuf {
     paths.prefix().join("libexec/droiddesk/helper")
@@ -25,11 +31,16 @@ pub fn installed_helper(paths: &AppPaths) -> PathBuf {
 
 /// Unpacks the bootstrap when it is missing, then refreshes everything DroidDesk manages inside
 /// the prefix. The refresh runs on every start because an app update replaces the helper.
+/// A prefix that lacks its shell is left alone: it holds the packages and data of the user.
 pub fn ensure<R: Read + Seek>(paths: &AppPaths, open: impl FnOnce() -> Result<R>, progress: &dyn Progress) -> Result<()> {
     for dir in [paths.tmp(), paths.home(), paths.x11_socket_dir()] {
         fs::create_dir_all(&dir).context(format!("create {}", dir.display()))?;
     }
-    if !paths.bin().join("bash").exists() {
+    let state = state(paths)?;
+    if state == State::Unusable {
+        return Err(Error::NotReady("The Linux system is damaged: its shell is missing. Nothing was changed. Run the setup again to begin anew beside it.".into()));
+    }
+    if state == State::Absent {
         progress.step(0.0, "Extracting native Termux bootstrap...");
         fsutil::remove_any(&paths.bootstrap_marker())?;
         // Unpack beside the prefix and rename, so an interrupted extraction is never mistaken
@@ -38,7 +49,7 @@ pub fn ensure<R: Read + Seek>(paths: &AppPaths, open: impl FnOnce() -> Result<R>
         fsutil::remove_any(&staging)?;
         extract(open()?, &staging, progress)?;
         restore_symlinks(&staging, &paths.prefix())?;
-        fsutil::remove_any(&paths.prefix())?;
+        // Fails if the folder is not empty.
         fs::rename(&staging, paths.prefix()).context("activate bootstrap")?;
     }
     refresh(paths)?;
@@ -290,5 +301,24 @@ pub(crate) mod tests {
         let data = zip.finish().unwrap();
         assert!(ensure(&p, || Ok(data), &NoProgress).is_err());
         assert!(!d.path().join("evil").exists());
+    }
+
+    #[test]
+    fn a_damaged_prefix_is_kept() {
+        let d = tempfile::tempdir().unwrap();
+        let p = fake_app(d.path());
+        ensure(&p, || Ok(asset()), &NoProgress).unwrap();
+        fsutil::write(&p.prefix().join("var/lib/mysql/data"), "mine").unwrap();
+        fs::remove_file(p.bin().join("bash")).unwrap();
+        for _ in 0..2 {
+            let r = ensure(&p, || -> Result<fs::File> { panic!("must not unpack over it") }, &NoProgress);
+            assert!(r.unwrap_err().to_string().contains("Nothing was changed"));
+            assert_eq!(fs::read(p.prefix().join("var/lib/mysql/data")).unwrap(), b"mine");
+        }
+        // The user agreed to begin again.
+        let old = aside::set_aside(&p.files, droiddesk_core::RuntimeMode::Native).unwrap().unwrap();
+        ensure(&p, || Ok(asset()), &NoProgress).unwrap();
+        assert!(is_installed(&p));
+        assert_eq!(fs::read(p.files.join(old).join("var/lib/mysql/data")).unwrap(), b"mine");
     }
 }
