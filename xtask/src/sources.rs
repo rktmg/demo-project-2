@@ -19,6 +19,9 @@ mesa_*.tar.xz  The Turnip driver, unchanged. Build: vendor/turnip/README.md of D
 rust-crates/   All Rust libraries that Cargo.lock names. To build with them, put config.toml into
                DroidDesk's folder .cargo and correct the path in it.
 
+Tools that are not included: RUST, Android's NDK or another Clang, and for the X server CMake,
+Bison and Python.
+
 PRoot and talloc are in DroidDesk's own archive, in the folder vendor.
 ";
 
@@ -71,6 +74,20 @@ fn fetch_file(target: &Path, sum: &str, addresses: &[&str], local: Option<&Path>
     ))
 }
 
+fn rustc(args: &[&str]) -> Res<String> {
+    let out = Command::new("rustc").args(args).output();
+    let out = out.map_err(|e| format!("rustc: {e}"))?;
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
+fn rust_library() -> Res<PathBuf> {
+    let path = PathBuf::from(rustc(&["--print", "sysroot"])?)
+        .join("lib/rustlib/src/rust/library/Cargo.toml");
+    path.exists()
+        .then_some(path)
+        .ok_or_else(|| "rustup component add rust-src".into())
+}
+
 /// Writes the archive to `out`. Files of the list that are already in `local` are not downloaded.
 pub fn collect(out: &Path, local: Option<&Path>) -> Res<()> {
     let version = env!("CARGO_PKG_VERSION");
@@ -101,17 +118,25 @@ pub fn collect(out: &Path, local: Option<&Path>) -> Res<()> {
         .arg(&patch)
         .arg("-d")
         .arg(folder.join("termux-x11")))?;
-    run(cargo()
+    let mut vendor = cargo();
+    vendor
         .current_dir(root())
-        .args(["vendor", "--locked", "--quiet"])
-        .arg(folder.join("rust-crates")))?;
+        .args(["vendor", "--locked", "--quiet"]);
+    if std::env::var_os("DROIDDESK_BUILD_STD").is_some() {
+        // Also what Rust's own library needs, for those who compile that too.
+        vendor.arg("--sync").arg(rust_library()?);
+    }
+    run(vendor.arg(folder.join("rust-crates")))?;
     write(
         &folder.join("rust-crates/config.toml"),
         b"[source.crates-io]\nreplace-with = \"vendored-sources\"\n\n[source.vendored-sources]\ndirectory = \"/path/to/rust-crates\"\n",
     )?;
     write(
         &folder.join("README.txt"),
-        README.replace("VERSION", version).as_bytes(),
+        README
+            .replace("VERSION", version)
+            .replace("RUST", &rustc(&["--version"])?)
+            .as_bytes(),
     )?;
     // The same content always gives the same archive.
     run(Command::new("tar")
