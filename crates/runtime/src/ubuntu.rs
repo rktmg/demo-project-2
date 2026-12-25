@@ -42,6 +42,11 @@ const CORE_PACKAGES: &[&str] = &[
 ];
 /// The names of these may change between releases; each one is a bonus.
 const LOOK_PACKAGES: &[&str] = &["elementary-xfce-icon-theme", "fonts-dejavu-core"];
+/// A session rests if it needs next to no processor time for this long. Some never do, hence the
+/// limit.
+const SETTLE_STEP: Duration = Duration::from_secs(1);
+const REST_TICKS: u64 = 2;
+const SETTLE_LIMIT: Duration = Duration::from_secs(15);
 /// Reading the package lists takes long on a slow phone.
 const QUERY_LIMIT: Duration = Duration::from_secs(180);
 const WALLPAPER: &str = "/usr/share/backgrounds/droiddesk/ubuntu-touch.jpg";
@@ -709,14 +714,23 @@ impl UbuntuRuntime {
         })
     }
 
+    /// Waits until the parts of the desktop that people touch first have started and the session has
+    /// come to rest. A panel that still builds itself loses what is tapped.
     pub fn wait_ready(&self, cancel: &CancelToken, limit: Duration) -> bool {
         let names = self
             .installed_desktop()
             .unwrap_or_default()
             .ready_processes();
-        process::wait_until(limit, Duration::from_millis(150), cancel, || {
+        let started = process::wait_until(limit, Duration::from_millis(150), cancel, || {
             tree::all_among(&self.session_programs(), names) || !self.is_running()
-        }) && self.is_running()
+        });
+        let mut before = None;
+        process::wait_until(SETTLE_LIMIT, SETTLE_STEP, cancel, || {
+            let now = tree::cpu_ticks(&self.session_programs());
+            let last = before.replace(now);
+            last.is_some_and(|l| now.saturating_sub(l) <= REST_TICKS) || !self.is_running()
+        });
+        started && self.is_running()
     }
 
     /// Ends the desktop and every program that was started for it. Package operations of the app
