@@ -15,6 +15,7 @@ use droiddesk_core::{fsutil, AppPaths, DesktopEnv, Distro, Error, NoProgress, Pr
 use droiddesk_linux::aside::{self, State};
 use droiddesk_linux::{debian, launchers, snapshot};
 use droiddesk_package_manager::{catalog, Apt, Database};
+use droiddesk_process::gentle::PackageLock;
 use droiddesk_process::{self as process, CancelToken, StdinHandle};
 use droiddesk_security as security;
 use std::collections::HashMap;
@@ -231,6 +232,7 @@ impl Engine {
         let (battery, home) = (self.inner.platform.battery_unrestricted(), self.inner.platform.is_home_app());
         let snapshots = snapshot::list(&self.inner.paths.snapshots());
         self.load_installed();
+        let before = self.model().session;
         // First: it can make the root filesystem visible to us.
         let existing = self.existing(chroot);
         let asides = aside::list(&self.inner.paths.files);
@@ -242,6 +244,12 @@ impl Engine {
                 (RuntimeMode::Native, n.installed_desktop(), None, n.is_running())
             }
         };
+        if running && before == SessionState::Stopped {
+            // It outlived an earlier process of the app. What belongs to a session starts anew.
+            log::info!("found the running desktop again");
+            self.start_bridge(chroot.is_some());
+            self.inner.platform.keep_alive(true);
+        }
         // The chroot renders in software; see droiddesk_gpu::chroot_env.
         let renderer = if mode == RuntimeMode::Chroot { droiddesk_gpu::Renderer::Llvmpipe } else { self.inner.native.renderer() };
         self.edit(|m| {
@@ -604,7 +612,15 @@ impl Engine {
         self.spawn("upgrade-packages", move |e| {
             let progress = e.package_progress();
             let result = e.with_apt(&cancel, &progress, |apt| apt.upgrade_all(&progress));
-            e.edit(|m| m.store.upgrades_checked = false);
+            e.edit(|m| {
+                m.store.upgrades_checked = false;
+                // The lists were fetched again just now, or not.
+                match &result {
+                    Ok(_) => m.store.upgrades_error = None,
+                    Err(error @ Error::Network(_)) => m.store.upgrades_error = Some(error.to_string()),
+                    Err(_) => {}
+                }
+            });
             e.finish_package_task(result.and_then(|left| match left {
                 0 => Ok("All packages updated".into()),
                 n => Err(Error::other(format!("{n} package(s) could not be updated"))),
@@ -686,7 +702,9 @@ impl Engine {
                     ..Default::default()
                 });
             }
-            let incomplete = db.has_unfinished().then(|| db.unfinished().to_vec());
+            // An operation that outlived an earlier process of the app may still be at work.
+            let busy = PackageLock::holder(&e.inner.paths.package_lock()).is_some();
+            let incomplete = (db.has_unfinished() && !busy).then(|| db.unfinished().to_vec());
             e.edit(|m| {
                 m.store.installed = installed;
                 m.store.incomplete = incomplete;
@@ -701,20 +719,19 @@ impl Engine {
         }
         self.inner.platform.repaint();
         self.spawn("check-upgrades", move |e| {
-            let result = e.with_apt(&CancelToken::new(), &NoProgress, |apt| {
-                if refresh {
-                    if let Err(error) = apt.update() {
-                        log::warn!("{error}");
-                    }
-                }
-                apt.upgradable()
+            let (refreshed, result) = e.with_apt(&CancelToken::new(), &NoProgress, |apt| {
+                let refreshed = if refresh { apt.update() } else { Ok(()) };
+                (refreshed, apt.upgradable())
             });
             e.edit(|m| {
                 m.store.checking_upgrades = false;
                 m.store.upgrades_checked = true;
+                if refresh {
+                    m.store.upgrades_error = refreshed.err().map(|e| e.to_string());
+                }
                 match result {
                     Ok(list) => m.store.upgrades = list,
-                    Err(error) => m.store.error = Some(error.to_string()),
+                    Err(error) => m.store.upgrades_error = Some(error.to_string()),
                 }
             });
         });

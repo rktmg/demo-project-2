@@ -81,6 +81,8 @@ pub struct Store {
     pub upgrades: Vec<Upgrade>,
     pub checking_upgrades: bool,
     pub upgrades_checked: bool,
+    /// Why the last look for updates tells nothing certain.
+    pub upgrades_error: Option<String>,
     pub error: Option<String>,
     /// Packages that an interrupted operation left incomplete. An empty list means that only the
     /// journal of dpkg is left.

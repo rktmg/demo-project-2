@@ -8,6 +8,9 @@ license.workspace = true
 name = "droiddesk"
 crate-type = ["cdylib", "rlib"]
 
+[dependencies]
+log.workspace = true
+
 # Empty on every other system, so `cargo test --workspace` works on a PC.
 [target.'cfg(target_os = "android")'.dependencies]
 droiddesk-config.workspace = true
@@ -23,7 +26,6 @@ jni = "0.21"
 # Same specification, newer interface; needed by the accessibility adapter.
 jni22 = { package = "jni", version = "0.22" }
 accesskit_android = "0.10"
-log.workspace = true
 zip.workspace = true
 
 [lints]

@@ -160,7 +160,12 @@ fn upgrades(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
             });
             return;
         }
-        if m.store.upgrades.is_empty() && m.store.incomplete.is_none() {
+        if let Some(e) = &m.store.upgrades_error {
+            ui.add_space(8.0);
+            widgets::wrapped(ui, RichText::new(e).color(ERROR));
+            ui.add_space(8.0);
+        }
+        if m.store.upgrades.is_empty() && m.store.incomplete.is_none() && m.store.upgrades_error.is_none() {
             empty(ui, p, icon::CHECK_CIRCLE, "Everything is up to date", "Core desktop packages are updated with DroidDesk itself.");
             ui.add_space(12.0);
         } else if !m.store.upgrades.is_empty() {

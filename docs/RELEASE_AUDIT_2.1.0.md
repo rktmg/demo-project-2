@@ -327,3 +327,53 @@ neither output nor processor time. Then the installation script is ended, never 
 - **Evidence:** `fix/B5.log`: the audit's hostile intents are refused, the genuine way from the
   download to Android's question works. This is a simulation with Java stand-ins; on a phone it is
   **not verified**.
+
+### M1. The desktop was lost when Android ended the app: fixed for the rooted runtime
+
+- **Reproduced:** the app was killed while the rooted desktop ran. The next start showed "Stopped",
+  and starting the desktop killed the session that was still there, with unsaved work.
+- **Cause:** the app only knew sessions that it had started in the same process.
+- **Change:** the root helper has a command `session-state`. The app asks at its start. A session
+  whose processes live and whose display answers is taken over: it shows as running, and Stop ends
+  it completely. If the display is gone, the remains are cleaned up.
+- **Limit:** without root, the programs belong to the app, and Android ends them with it. There is
+  nothing to find again; the app then shows "Stopped", which is true.
+- **Regression test:** `chroot_safety::the_desktop_is_found_again_after_the_app_ended`.
+- **Evidence:** `fix/M1.log`. How Android itself ends the app is **not verified** on a phone.
+
+### M2. Updating without a network reported success: fixed
+
+- **Reproduced:** "All packages updated" with no network at all.
+- **Cause:** `apt-get update` ends with 0 although it fetched nothing, and the app ignored even a
+  real failure.
+- **Change:** a list that cannot be fetched is an error that names the address. If other
+  repositories answered, their updates are still installed and the error is told afterwards. The
+  Updates tab shows the reason and does not claim that everything is up to date. An installation
+  that fails only because the lists are missing tells that reason too.
+- **Regression tests:** `an_update_without_network_is_an_error`, and the screen test
+  `home_store_and_removal`.
+- **Evidence:** `fix/M2.log`: Ubuntu in a network namespace without any connection, then with one.
+
+### M4. Installing a package could remove one that the desktop needs: fixed
+
+- **Reproduced:** installing `pipewire-alsa` removed `pulseaudio`, whose removal by hand is refused.
+- **Cause:** only removals were simulated beforehand.
+- **Change:** installations, updates and repairs first run with removals switched off. If apt needs
+  one, the plan is simulated; a protected package in it refuses the action and is named. Other
+  packages may still be replaced.
+- **Regression test:** `installing_never_takes_the_desktop_along`.
+- **Evidence:** `fix/M4.log`: refused by name, `pulseaudio` still installed.
+
+### M5. Full storage: fixed
+
+- **Reproduced:** no check beforehand, and afterwards "dpkg was interrupted".
+- **Change:** apt's own estimate (download and installed size) plus 100 MB is compared with the free
+  space while apt starts. If it does not fit, apt is stopped before anything is unpacked, and the
+  message names both sizes. If the storage fills up all the same, the message says so and leads to
+  Repair.
+- **Regression tests:** `space::estimates_are_read_from_pieces`, `space::full_storage_is_recognised`,
+  `a_full_storage_is_named`.
+- **Evidence:** `fix/M5.log`, on a real file system of 2.8 GB: VLC refused with 160 MB free and
+  nothing changed; GIMP with the storage filled during unpacking reported the full storage, and
+  Repair completed it once there was space.
+- **Limit:** the space for the system image itself is still checked at setup as before.

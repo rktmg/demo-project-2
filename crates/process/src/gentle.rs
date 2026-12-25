@@ -118,7 +118,7 @@ fn follow(spec: &CommandSpec, on_output: &mut dyn FnMut(&[u8]), tick: &mut dyn F
                 }
             }
         }
-        if last_tick.elapsed() >= Duration::from_millis(250) {
+        if last_tick.elapsed() >= Duration::from_millis(if heard { 50 } else { 250 }) {
             tick(pid, std::mem::take(&mut heard));
             last_tick = Instant::now();
         }

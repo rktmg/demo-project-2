@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The rootless runtime: a Termux userspace relocated into the app's private directory.
 use crate::platform::Platform;
+use crate::storage::device_space;
 use droiddesk_core::{fsutil, AppPaths, DesktopEnv, Error, IoContext, Progress, Result, SubProgress};
 use droiddesk_gpu as gpu;
 use droiddesk_linux::aside::State;
 use droiddesk_linux::{bootstrap, debian, defaults, env, launchers, menu_bridge, relocate, xfce};
-use droiddesk_package_manager::{Apt, Database, Runner};
+use droiddesk_package_manager::{space::SpaceGuard, Apt, Database, Runner};
 use droiddesk_process::{self as process, gentle, tree, PACKAGES_LIMIT, CancelToken, CommandSpec, Env, Output, Service};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -41,19 +42,24 @@ struct PrefixRunner<'a> {
 }
 
 impl PrefixRunner<'_> {
-    fn change(&self, argv: &[&str], cancelled: &dyn Fn() -> bool) -> Result<Output> {
+    fn change(&self, argv: &[&str], cancelled: &dyn Fn() -> bool, seen: &dyn Fn(&[u8])) -> Result<Output> {
         self.progress.log(&format!("$ {}\n", argv.join(" ")));
-        gentle::run_package_tool(&self.runtime.command(argv), cancelled, &mut |d| self.progress.log(&String::from_utf8_lossy(d)))
+        gentle::run_package_tool(&self.runtime.command(argv), cancelled, &mut |d| {
+            seen(d);
+            self.progress.log(&String::from_utf8_lossy(d));
+        })
     }
 }
 
 impl Runner for PrefixRunner<'_> {
     fn run(&self, argv: &[&str]) -> Result<Output> {
         self.cancel.check()?;
-        self.change(argv, &|| self.cancel.is_cancelled())
+        let guard = SpaceGuard::new(device_space(&self.runtime.paths.files).ok().map(|s| s.0));
+        let output = self.change(argv, &|| self.cancel.is_cancelled() || guard.is_short(), &|d| guard.feed(d))?;
+        if guard.is_short() && !output.success() { Err(guard.error()) } else { Ok(output) }
     }
     fn finish(&self, argv: &[&str]) -> Result<Output> {
-        self.change(argv, &|| false)
+        self.change(argv, &|| false, &|_| {})
     }
     fn query(&self, argv: &[&str]) -> Result<Output> {
         process::run(&self.runtime.command(argv).timeout(QUERY_LIMIT), self.cancel, &mut |_| {})

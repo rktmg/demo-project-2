@@ -28,6 +28,8 @@ pub enum Error {
     Network(String),
     /// The user cancelled the operation; not a failure worth retrying.
     Cancelled,
+    /// The storage of the phone is full, or would be.
+    StorageFull(String),
     /// Packages that an operation left neither installed nor removed.
     Incomplete(String),
     /// Rejected input (package name, archive entry, snapshot name...).
@@ -52,6 +54,9 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Error::Io { context, source } if source.kind() == std::io::ErrorKind::StorageFull => {
+                write!(f, "The storage of the phone is full. Free some space and try again ({context})")
+            }
             Error::Io { context, source } => write!(f, "{context}: {source}"),
             Error::Command { program, status, output } => {
                 match status {
@@ -66,7 +71,7 @@ impl fmt::Display for Error {
             Error::Incomplete(names) => {
                 write!(f, "Not complete yet: {names}. Connect to the network and repair the packages under Apps, Updates.")
             }
-            Error::Invalid(m) | Error::NotReady(m) | Error::Other(m) => f.write_str(m),
+            Error::StorageFull(m) | Error::Invalid(m) | Error::NotReady(m) | Error::Other(m) => f.write_str(m),
         }
     }
 }

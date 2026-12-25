@@ -3,11 +3,12 @@
 //! the helper executable, started through `su`.
 use crate::http::Http;
 use crate::platform::Platform;
+use crate::storage::device_space;
 use droiddesk_core::{fsutil, AppPaths, DesktopEnv, Distro, Error, IoContext, Progress, Result, SubProgress};
 use droiddesk_helper::protocol::Parser;
 use droiddesk_linux::aside::{self, State};
 use droiddesk_linux::{chroot::LAUNCH_CLIENT, defaults, desktop_entry::{self, DesktopEntry}, launchers, rootfs, snapshot, xfce};
-use droiddesk_package_manager::{Apt, Database, Runner};
+use droiddesk_package_manager::{space::SpaceGuard, Apt, Database, Runner};
 use droiddesk_process::{self as process, gentle, CancelToken, CommandSpec, Output, Service};
 use droiddesk_security as security;
 use std::path::PathBuf;
@@ -28,7 +29,14 @@ pub struct ChrootRuntime {
     paths: AppPaths,
     platform: Arc<dyn Platform>,
     su: PathBuf,
-    session: Mutex<Option<Service>>,
+    session: Mutex<Option<Session>>,
+}
+
+enum Session {
+    /// Started by this process.
+    Own(Service),
+    /// Started by an earlier process of the app that Android ended.
+    Adopted,
 }
 
 /// Numbers operations of the helper, so that a request to stop never meets the next one.
@@ -47,7 +55,7 @@ struct RootRunner<'a> {
 impl RootRunner<'_> {
     /// The helper supervises the tool as root. The app has no power over a root process, and the
     /// operation goes on if Android ends the app.
-    fn change(&self, argv: &[&str], cancelled: &dyn Fn() -> bool) -> Result<Output> {
+    fn change(&self, argv: &[&str], cancelled: &dyn Fn() -> bool, seen: &dyn Fn(&[u8])) -> Result<Output> {
         self.progress.log(&format!("# {}\n", argv.join(" ")));
         let id = operation();
         let wish = self.runtime.paths.cancel_file(&id);
@@ -58,7 +66,10 @@ impl RootRunner<'_> {
                 log::error!("the request to stop was not delivered: {e}");
             }
         };
-        let result = gentle::run_supervised(&self.runtime.helper(&args), cancelled, &ask, &mut |d| self.progress.log(&String::from_utf8_lossy(d)));
+        let result = gentle::run_supervised(&self.runtime.helper(&args), cancelled, &ask, &mut |d| {
+            seen(d);
+            self.progress.log(&String::from_utf8_lossy(d));
+        });
         fsutil::remove_any(&wish)?;
         result
     }
@@ -67,10 +78,12 @@ impl RootRunner<'_> {
 impl Runner for RootRunner<'_> {
     fn run(&self, argv: &[&str]) -> Result<Output> {
         self.cancel.check()?;
-        self.change(argv, &|| self.cancel.is_cancelled())
+        let guard = SpaceGuard::new(device_space(&self.runtime.paths.files).ok().map(|s| s.0));
+        let output = self.change(argv, &|| self.cancel.is_cancelled() || guard.is_short(), &|d| guard.feed(d))?;
+        if guard.is_short() && !output.success() { Err(guard.error()) } else { Ok(output) }
     }
     fn finish(&self, argv: &[&str]) -> Result<Output> {
-        self.change(argv, &|| false)
+        self.change(argv, &|| false, &|_| {})
     }
     fn query(&self, argv: &[&str]) -> Result<Output> {
         let mut args = vec!["exec"];
@@ -215,10 +228,12 @@ impl ChrootRuntime {
             }
             cancel.check()?;
             progress.step(0.37, "Updating package index...");
-            apt.update()?;
+            // The lists of one repository may be missing; the first installation shows whether
+            // that matters.
+            let refreshed = apt.update();
             self.minimal_installs()?;
             progress.step(0.42, "Installing core tools...");
-            apt.install(CORE_PACKAGES, &part(0.42, 0.08))?;
+            apt.install(CORE_PACKAGES, &part(0.42, 0.08)).map_err(|e| refreshed.err().filter(|_| !e.is_cancelled()).unwrap_or(e))?;
             progress.step(0.50, "Installing Mesa graphics drivers...");
             optional(apt.install(GRAPHICS_PACKAGES, &part(0.50, 0.08)))?;
             progress.step(0.58, &format!("Installing {}...", desktop.label()));
@@ -340,12 +355,26 @@ impl ChrootRuntime {
 
     // ── Session ──
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Service>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Session>> {
         self.session.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Also finds a session that outlived the app. Asks root only if there are signs of one, and
+    /// must not run on the thread of the interface then.
     pub fn is_running(&self) -> bool {
-        self.lock().as_ref().is_some_and(Service::is_running)
+        if let Some(Session::Own(service)) = self.lock().as_ref() {
+            return service.is_running();
+        }
+        let found = self.paths.session_pid_file().exists()
+            && match self.quietly(&["session-state"]) {
+                Ok(answer) => answer.lines().last() == Some("running"),
+                Err(e) => {
+                    log::warn!("looking for a session: {e}");
+                    false
+                }
+            };
+        *self.lock() = found.then_some(Session::Adopted);
+        found
     }
 
     pub fn start(&self, desktop: DesktopEnv, dock: &[String], progress: &dyn Progress) -> Result<()> {
@@ -363,7 +392,7 @@ impl ChrootRuntime {
             log::warn!("root apps: {e}");
         }
         progress.step(0.6, "Starting desktop services...");
-        *self.lock() = Some(Service::start("chroot-desktop", &self.helper(&["session", desktop.id()]))?);
+        *self.lock() = Some(Session::Own(Service::start("chroot-desktop", &self.helper(&["session", desktop.id()]))?));
         Ok(())
     }
 
@@ -444,7 +473,7 @@ impl ChrootRuntime {
     /// user's own still runs.
     pub fn stop(&self) -> Result<()> {
         self.quietly(&["stop"])?;
-        if let Some(session) = self.lock().take() {
+        if let Some(Session::Own(session)) = self.lock().take() {
             session.stop();
         }
         Ok(())

@@ -180,6 +180,14 @@ fn home_store_and_removal() {
     shoot(&mut rig, "05-store");
     rig.tap("Updates (1)");
     assert!(rig.sees("3.3 to 3.4") && rig.sees("Update all"));
+    // Without a network nothing is known, so nothing is called up to date.
+    rig.engine.model().store.upgrades.clear();
+    rig.engine.model().store.upgrades_error = Some("network error: not all package lists could be fetched".into());
+    rig.settle();
+    assert!(rig.sees("could be fetched") && !rig.sees("Everything is up to date"), "{}", rig.all_text());
+    rig.engine.model().store.upgrades_error = None;
+    rig.settle();
+    assert!(rig.sees("Everything is up to date"));
     rig.tap("Installed");
     // The tab reloads the list in the background; let that finish first.
     std::thread::sleep(std::time::Duration::from_millis(300));

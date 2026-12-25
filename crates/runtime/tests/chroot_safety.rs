@@ -188,3 +188,37 @@ fn an_interrupted_upgrade_is_repaired_or_reported() {
     wait(&engine, "repaired", 120, |m| m.package_task.is_none() && m.store.incomplete.is_none());
     withdraw(&base);
 }
+
+/// Android ends apps at any time. The desktop of root goes on, but once the app did not know it any
+/// more: the next start failed and took the session with all open documents along.
+#[test]
+#[ignore = "needs root, an installed root filesystem and a display; see docs/TESTING.md"]
+fn the_desktop_is_found_again_after_the_app_ended() {
+    let (base, first, _) = common::start();
+    first.start_session();
+    wait(&first, "desktop running", 60, |m| m.session == SessionState::Running);
+    let programs = || inside(&base, "ps -C xfce4-session,xfwm4 -o stat=,pid= | grep -v ^Z | awk '{print $2}' | tr '\\n' ' '");
+    let before = programs();
+    assert_eq!(before.split_whitespace().count(), 2, "{before}");
+
+    // A new process of the app knows nothing of the first one.
+    let (_, second, launched) = common::start();
+    wait(&second, "found", 30, |m| m.session == SessionState::Running);
+    second.start_session();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!((second.model().session, programs()), (SessionState::Running, before));
+    drop(launched);
+    second.stop_session();
+    wait(&second, "stopped", 60, |m| m.session == SessionState::Stopped);
+    assert_eq!(programs(), "");
+
+    // Traces of a session that is gone, for example after a restart of the phone.
+    std::fs::write(base.join("app/files/tmp/chroot-session.pid"), "999999").unwrap();
+    let (_, third, _) = common::start();
+    wait(&third, "looked", 30, |m| m.desktop.is_some());
+    assert_eq!(third.model().session, SessionState::Stopped);
+    third.start_session();
+    wait(&third, "desktop running", 60, |m| m.session == SessionState::Running);
+    third.stop_session();
+    wait(&third, "stopped", 60, |m| m.session == SessionState::Stopped);
+}

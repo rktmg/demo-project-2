@@ -9,7 +9,7 @@ use droiddesk_process::{capture, tree, PACKAGES_LIMIT, wait_until, CancelToken, 
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 const XRESOURCES: &str =
@@ -66,6 +66,10 @@ pub fn run(args: &[String]) -> Result<i32> {
             Err(replace(CommandSpec::new(program).args(args.iter().cloned()).envs(&env)))
         }
         ("shell", [id, line]) => shell(&paths, id, line),
+        ("session-state", []) => {
+            println!("{}", if session_state(&paths)? { "running" } else { "none" });
+            Ok(0)
+        }
         ("package", [id, program, args @ ..]) => package(&paths, id, program, args),
         ("session", [desktop]) => session(&paths, DesktopEnv::from_id(desktop).unwrap_or_default()),
         ("wait-ready", [desktop, seconds]) => {
@@ -172,14 +176,27 @@ fn pull(root: &Path, relative: &str, target: &Path) -> Result<bool> {
     Ok(true)
 }
 
-fn pid_file(paths: &AppPaths) -> PathBuf {
-    paths.tmp().join("chroot-session.pid")
-}
-
 /// Pid of the running session, verified to really live in our root filesystem.
 fn live_session(paths: &AppPaths) -> Option<i32> {
-    let pid = fs::read_to_string(pid_file(paths)).ok()?.trim().parse().ok()?;
+    let pid = fs::read_to_string(paths.session_pid_file()).ok()?.trim().parse().ok()?;
     tree::running_in_root(&paths.rootfs()).contains(&pid).then_some(pid)
+}
+
+/// Whether a session runs that can be shown. Android may have ended the app since it was started.
+fn session_state(paths: &AppPaths) -> Result<bool> {
+    if live_session(paths).is_none() {
+        // Empty while a session is still being started.
+        if fs::metadata(paths.session_pid_file()).is_ok_and(|m| m.len() > 0) {
+            stop(paths)?;
+        }
+        return Ok(false);
+    }
+    if droiddesk_x11::screen_size(&droiddesk_x11::display_socket(paths), Duration::from_secs(5)).is_ok() {
+        return Ok(true);
+    }
+    // Every window is gone with the display. What is left of the session is of no use.
+    stop(paths)?;
+    Ok(false)
 }
 
 /// Tells whether the user cancelled the operation `id`. Works also after the change of root,
@@ -274,7 +291,7 @@ fn stop(paths: &AppPaths) -> Result<()> {
         tree::terminate(&pids, Duration::ZERO);
         std::thread::sleep(Duration::from_millis(20));
     }
-    let _ = fs::remove_file(pid_file(paths));
+    let _ = fs::remove_file(paths.session_pid_file());
     chroot::detach_leftovers(&paths.rootfs());
     Ok(())
 }
@@ -288,7 +305,7 @@ fn session(paths: &AppPaths, desktop: DesktopEnv) -> Result<i32> {
     let root = paths.rootfs();
     rootfs::configure(&root, paths)?;
     // Opened now, written once the namespace is complete: joining a half-built one is useless.
-    let mut pid = fs::File::create(pid_file(paths)).context("create pid file")?;
+    let mut pid = fs::File::create(paths.session_pid_file()).context("create pid file")?;
     chroot::enter(&root, &paths.x11_socket_dir(), None)?;
     writeln!(pid, "{}", std::process::id()).context("write pid file")?;
     drop(pid);

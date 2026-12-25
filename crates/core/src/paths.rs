@@ -37,6 +37,10 @@ impl AppPaths {
     pub fn x11_socket_dir(&self) -> PathBuf {
         self.files.join("tmp/.X11-unix")
     }
+    /// Exists while a session of the root filesystem runs, and after one that was cut off.
+    pub fn session_pid_file(&self) -> PathBuf {
+        self.files.join("tmp/chroot-session.pid")
+    }
     /// Held by the helper while it changes packages of the root filesystem.
     pub fn package_lock(&self) -> PathBuf {
         self.files.join("tmp/packages.lock")
