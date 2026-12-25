@@ -140,6 +140,8 @@ pub struct Model {
     pub measuring_storage: bool,
     pub snapshots: Vec<SnapshotInfo>,
     /// Files that a restored snapshot replaced: name and time stamp.
+    /// The Linux system came from DroidDesk 1.3.1 and its files have the wrong owner.
+    pub wrong_owners: bool,
     pub kept_homes: Vec<(String, String)>,
     pub snapshot_busy: Option<String>,
     pub android_apps: Vec<AndroidApp>,
@@ -176,6 +178,7 @@ impl Model {
             storage: None,
             measuring_storage: false,
             snapshots: vec![],
+            wrong_owners: false,
             kept_homes: vec![],
             snapshot_busy: None,
             android_apps: vec![],

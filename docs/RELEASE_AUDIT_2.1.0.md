@@ -377,3 +377,80 @@ neither output nor processor time. Then the installation script is ended, never 
   nothing changed; GIMP with the storage filled during unpacking reported the full storage, and
   Repair completed it once there was space.
 - **Limit:** the space for the system image itself is still checked at setup as before.
+
+### M7. No way back after an update: a light history, fixed within limits
+
+- **Decision of the owner:** no full copies of 1.6 to 2.3 GB, and no promise of a way back unless
+  the original package is really available and verified.
+- **Change:** the Updates tab lists recent updates from apt's own log: what was replaced, by what,
+  when. "Go back" appears only if a repository still offers the earlier version. The package is then
+  downloaded and compared with the repository's signed checksum before anything is changed. Libraries
+  and the base system are not listed, because other packages are built on them.
+- **Limits, also told in the app:** Ubuntu keeps the version of the release and the newest one, not
+  those in between. Termux keeps only the newest one, so without root there is usually no way back.
+  A package that shares a version with its library (`curl`) is refused with that reason.
+- **Regression tests:** `history::only_updates_in_effect_are_listed`,
+  `history::the_way_back_needs_the_real_package`, and the screen test `home_store_and_removal`.
+- **Evidence:** `fix/M7.log`: 201 real updates of Ubuntu 24.04; `sudo` back and forward again; `curl`
+  refused; `wget` without a network refused with nothing changed.
+
+### M8. `zip` with known weaknesses: fixed
+
+`zip` 9.10.1 replaces 2.6.1. `cargo audit` finds nothing in 269 libraries, and CI runs it.
+
+### m1. One broken package made every action look failed: fixed with B4
+
+The requested package is judged by itself. The other one is named on the card "An installation was
+interrupted".
+
+### m2. Storage permission: removed
+
+Neither this version nor 1.3.1 ever asked for it, and no feature uses it. The rooted system never
+needed it. **What changes for users:** somebody who runs without root and allowed "Files" by hand in
+Android's settings can no longer open `/sdcard` from Linux. The files themselves are not touched.
+Regression test: `xtask::only_needed_permissions_are_declared`.
+
+### m3. Refused root led to the other system without a word: fixed
+
+- **Reproduced** with a `su` that refuses: the non-root system was about to be installed.
+- **Change:** the setup asks once more and then stops with a clear error. The setup screen says when
+  a phone has `su` but did not give root, and can ask again. Before, that needed a restart of the app.
+- **Regression test:** `root_refused::a_refusal_is_told_and_can_be_changed`.
+
+### m4. Lost answer of the installer: fixed with B5
+
+### m5. Hanging test: fixed
+
+The notice is read before the comparison, here and in two more places with the same trap.
+
+### m6. `AGENTS.md`, advice to uninstall: fixed
+
+Rules for contributors are written down. `BUILDING.md` now warns against uninstalling.
+
+### m7. Signature of the system image: checked for Ubuntu, open for Kali
+
+- **Change:** the list of checksums must be signed by Ubuntu's image key, which is built into the
+  app (fingerprint 8439 38DF 228D 22F7 B374 2BC0 D94A A3F0 EFE2 1092, from the package
+  `ubuntu-keyring`). Without a good signature nothing is installed.
+- **Regression tests:** six in `signature.rs` and `chroot.rs`, among them every single changed byte
+  of a signature, a replaced image, and a signature that is left out.
+- **Evidence:** `fix/m7.log`: a genuine signature of Ubuntu's archive is accepted, and refused after
+  one changed letter.
+- **Not verified:** the signature file of `cdimage.ubuntu.com` itself. That server cannot be reached
+  from the test computer. If its format were unexpected, new rooted setups would fail with an error;
+  existing systems are not affected. This must be tried before a release.
+- **Open:** whether Kali signs its NetHunter list could not be found out. It is protected by HTTPS
+  and the checksum as before.
+
+### m8. Wrong owners in systems of 1.3.1: a repair is offered
+
+- **Reproduced** with a system of that shape: 4,933 files belong to the app, `su` and `passwd` have
+  no special rights.
+- **Change:** Storage shows a card with "Repair", only for such a system, and asks before. The
+  distribution's image is downloaded again and serves as the model for owners and rights. No content
+  is changed, nothing is reinstalled, and the files in the home folder are left alone.
+- **Regression tests:** `rootfs::system_files_get_their_owners_back` and the screen test
+  `setup_asks_before_it_begins_beside_an_old_system`.
+- **Evidence:** `fix/m8.log`: 4,930 files corrected, the checksum over all contents is the same before
+  and after, `su` works for another user, an unsigned image is refused.
+- **Limit:** the system was made in the shape of 1.3.1. A real one from a phone was **not available**.

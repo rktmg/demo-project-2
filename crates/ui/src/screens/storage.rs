@@ -53,7 +53,32 @@ pub fn show(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
             actions.push(Box::new(|a| a.engine.clean_packages()));
         }
         widgets::wrapped(ui, RichText::new("Removes downloaded installers only. Installed apps and your files stay.").size(13.5).color(p.muted));
+        wrong_owners(ui, p, m, actions);
         earlier_systems(ui, p, m, actions);
+    });
+}
+
+/// Only for a system that DroidDesk 1.3.1 installed with root.
+fn wrong_owners(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
+    if !m.wrong_owners {
+        return;
+    }
+    widgets::section(ui, p, "System files of an older DroidDesk");
+    widgets::card(ui, p, |ui| {
+        let text = "This Linux system was installed by DroidDesk 1.3.1, which gave its files the wrong owner. The desktop works, but su, passwd and mount do not work for other users.";
+        widgets::wrapped(ui, RichText::new(text).size(14.0).color(p.muted));
+        let idle = m.snapshot_busy.is_none() && m.setup.is_none() && m.package_task.is_none();
+        if widgets::button(ui, p, m.snapshot_busy.as_deref().unwrap_or("Repair"), Kind::Quiet, idle).clicked() {
+            actions.push(Box::new(|a| {
+                a.confirm = Some(Confirm {
+                    title: "Repair system files?".into(),
+                    body: "The Linux session will stop. The system image is downloaded again to look up the right owners and permissions. The content of files is not changed, and your home folder is not touched.".into(),
+                    action: "Repair".into(),
+                    danger: false,
+                    run: Box::new(|e| e.repair_owners()),
+                });
+            }));
+        }
     });
 }
 

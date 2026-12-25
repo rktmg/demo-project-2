@@ -85,7 +85,7 @@ impl PublicKey {
                 return Ok(());
             }
         }
-        Err(Error::Network("the publisher's signature does not match. Nothing was installed".into()))
+        Err(Error::Network("the publisher's signature does not match; the download is not used".into()))
     }
 
     fn is_good(&self, content: &[u8], body: &[u8]) -> Result<bool> {

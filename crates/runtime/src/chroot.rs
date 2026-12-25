@@ -519,6 +519,23 @@ impl ChrootRuntime {
         self.quietly(&["delete-home", name]).map(drop)
     }
 
+    /// The base system was unpacked by DroidDesk 1.3.1, which gave it to the app instead of root.
+    pub fn has_wrong_owners(&self) -> bool {
+        rootfs::belongs_to(&self.paths.rootfs(), security::own_uid())
+    }
+
+    /// Corrects that, with the distribution's image as the model. Returns the number of files.
+    pub fn repair_owners(&self, http: &Http, progress: &dyn Progress) -> Result<usize> {
+        let distro = self.distro().ok_or_else(|| Error::NotReady("the kind of this Linux system is not known".into()))?;
+        let image = self.download(http, distro, &CancelToken::new(), progress)?;
+        let count = self.quietly(&["repair-owners", &image.to_string_lossy()])?;
+        let _ = fsutil::remove_any(&image);
+        if self.has_wrong_owners() {
+            return Err(Error::other("the owners were not changed"));
+        }
+        count.trim().parse().map_err(|_| Error::other(format!("unexpected answer: {count}")))
+    }
+
     /// Lets root drop our Home role; without it only the user can, in Android's settings.
     pub fn release_home_role(&self) -> Result<()> {
         self.quietly(&["release-home-role", &(security::own_uid() / 100_000).to_string()]).map(drop)

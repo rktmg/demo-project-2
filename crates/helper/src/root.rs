@@ -34,6 +34,13 @@ pub fn run(args: &[String]) -> Result<i32> {
             rootfs::configure(&root, &paths)?;
             Ok(0)
         }
+        ("repair-owners", [archive]) => {
+            refuse_while_packages_change(&paths)?;
+            stop(&paths)?;
+            let app = fs::metadata(&paths.files).context("stat app files")?.uid();
+            println!("{}", rootfs::repair_owners(Path::new(archive), &root, app, &droiddesk_core::NoProgress)?);
+            Ok(0)
+        }
         ("configure", []) => rootfs::configure(&root, &paths).map(|_| 0),
         // The app may not be allowed to look inside, and must not take that for "nothing there".
         ("inspect", []) => {

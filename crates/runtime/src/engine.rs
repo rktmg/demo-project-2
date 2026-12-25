@@ -272,6 +272,7 @@ impl Engine {
             m.is_home = home;
             m.snapshots = snapshots;
             m.asides = asides;
+            m.wrong_owners = chroot.is_some_and(ChrootRuntime::has_wrong_owners);
             m.kept_homes = kept_homes;
             m.existing = existing.unwrap_or(State::Unusable);
             if !matches!(m.session, SessionState::Starting | SessionState::Stopping) {
@@ -1088,6 +1089,19 @@ impl Engine {
     }
 
     // ── Earlier systems ──
+
+    /// Corrects the owners of system files that DroidDesk 1.3.1 unpacked. The interface asks before.
+    pub fn repair_owners(&self) {
+        self.background_job("Repairing system files...", "The system files were not repaired", |e| {
+            e.end_session_and_wait()?;
+            let count = {
+                let _guard = lock(&e.inner.packages);
+                e.chroot().ok_or_else(|| Error::NotReady("This system needs root access".into()))?.repair_owners(&e.inner.http, &NoProgress)?
+            };
+            e.refresh_now();
+            Ok(format!("{count} system files repaired"))
+        });
+    }
 
     /// Exchanges the system in use for one that was set aside.
     pub fn put_system_back(&self, name: &str, mode: RuntimeMode) {

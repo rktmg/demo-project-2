@@ -7,7 +7,7 @@ use droiddesk_core::{fsutil, AppPaths, Error, IoContext, Progress, Result};
 use droiddesk_security as security;
 use std::fs;
 use std::io::{BufReader, Read, Seek, SeekFrom};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 
 pub fn is_ready(root: &Path) -> bool {
@@ -34,6 +34,25 @@ impl<R: Read> Read for Counting<R> {
     }
 }
 
+/// Opens a `.tar.gz` or `.tar.xz`. The second argument of `work` tells how far it is, 0..=1.
+fn read_image(archive: &Path, work: impl FnOnce(&mut dyn Read, &dyn Fn() -> f32) -> Result<()>) -> Result<()> {
+    let mut file = fs::File::open(archive).context(format!("open {}", archive.display()))?;
+    let total = file.metadata().context("stat archive")?.len().max(1);
+    let mut magic = [0u8; 6];
+    file.read_exact(&mut magic).context("read archive header")?;
+    file.seek(SeekFrom::Start(0)).context("rewind archive")?;
+    let done = std::rc::Rc::new(std::cell::Cell::new(0));
+    let source = BufReader::with_capacity(256 * 1024, Counting { inner: file, done: done.clone() });
+    let position = || done.get() as f32 / total as f32;
+    if magic.starts_with(&[0x1f, 0x8b]) {
+        work(&mut flate2::bufread::MultiGzDecoder::new(source), &position)
+    } else if magic == [0xfd, b'7', b'z', b'X', b'Z', 0] {
+        work(&mut lzma_rust2::XzReader::new(source, true), &position)
+    } else {
+        Err(Error::Invalid("the root filesystem is neither gzip nor xz compressed".into()))
+    }
+}
+
 /// Extracts a `.tar.gz` or `.tar.xz` into `root`. Refuses if anything is there already: it may
 /// be the user's Linux system, however damaged it looks.
 pub fn extract(archive: &Path, root: &Path, progress: &dyn Progress) -> Result<()> {
@@ -43,21 +62,10 @@ pub fn extract(archive: &Path, root: &Path, progress: &dyn Progress) -> Result<(
     crate::chroot::assert_no_mounts_below(&staging)?;
     fsutil::remove_any(&staging)?;
     fs::create_dir_all(&staging).context("create staging directory")?;
-    let mut file = fs::File::open(archive).context(format!("open {}", archive.display()))?;
-    let total = file.metadata().context("stat archive")?.len().max(1);
-    let mut magic = [0u8; 6];
-    file.read_exact(&mut magic).context("read archive header")?;
-    file.seek(SeekFrom::Start(0)).context("rewind archive")?;
-    let done = std::rc::Rc::new(std::cell::Cell::new(0));
-    let source = BufReader::with_capacity(256 * 1024, Counting { inner: file, done: done.clone() });
-    let report = |name: &Path| progress.step(done.get() as f32 / total as f32, &format!("Extracting: {}", name.display()));
-    if magic.starts_with(&[0x1f, 0x8b]) {
-        unpack(flate2::bufread::MultiGzDecoder::new(source), &staging, &report)?;
-    } else if magic == [0xfd, b'7', b'z', b'X', b'Z', 0] {
-        unpack(lzma_rust2::XzReader::new(source, true), &staging, &report)?;
-    } else {
-        return Err(Error::Invalid("the root filesystem is neither gzip nor xz compressed".into()));
-    }
+    read_image(archive, |reader, position| {
+        let report = |name: &Path| progress.step(position(), &format!("Extracting: {}", name.display()));
+        unpack(reader, &staging, &report)
+    })?;
     // NetHunter images wrap everything in one directory such as `kali-arm64`.
     let content = if is_ready(&staging) {
         staging.clone()
@@ -140,6 +148,87 @@ fn unpack(reader: impl Read, root: &Path, report: &dyn Fn(&Path)) -> Result<()> 
         fs::set_permissions(&dir, fs::Permissions::from_mode(mode)).context(format!("chmod {}", dir.display()))?;
     }
     Ok(())
+}
+
+/// The base system belongs to the app instead of root, as DroidDesk 1.3.1 unpacked it. Its programs
+/// work, because the desktop runs as root, but `su`, `passwd` and `mount` do nothing for others.
+pub fn belongs_to(root: &Path, uid: u32) -> bool {
+    uid != 0 && fs::symlink_metadata(root.join("usr/bin/passwd")).is_ok_and(|m| m.uid() == uid)
+}
+
+/// Gives system files that belong to `uid` the owner and the rights that they have in the
+/// distribution's own image. Changes no content, nothing that has another owner, and nothing in the
+/// user's home folder. Returns how many files it corrected.
+pub fn repair_owners(archive: &Path, root: &Path, uid: u32, progress: &dyn Progress) -> Result<usize> {
+    if uid == 0 {
+        return Err(Error::Invalid("the app's user cannot be root".into()));
+    }
+    crate::chroot::assert_no_mounts_below(root)?;
+    let mut count = 0;
+    read_image(archive, |reader, position| {
+        let mut archive = tar::Archive::new(reader);
+        for (i, entry) in archive.entries().context("read archive")?.enumerate() {
+            let entry = entry.context("read archive entry")?;
+            let mut name = entry.path().context("entry name")?.into_owned();
+            let Some(top) = name.components().find(|c| !matches!(c, Component::CurDir)) else { continue };
+            // One folder around everything, as in `extract`.
+            if fs::symlink_metadata(root.join(top)).is_err() {
+                name = name.strip_prefix("./").unwrap_or(&name).strip_prefix(top).unwrap_or(&name).to_owned();
+                if name.as_os_str().is_empty() {
+                    continue;
+                }
+            }
+            let out = security::safe_join_path(root, &name)?;
+            let kind = entry.header().entry_type();
+            if out == root || out.starts_with(root.join("root/")) && out != root.join("root") || security::ensure_no_symlink_parents(root, &out).is_err() {
+                continue;
+            }
+            let Ok(meta) = fs::symlink_metadata(&out) else { continue };
+            let same = kind.is_dir() && meta.is_dir() || kind.is_symlink() && meta.is_symlink() || kind.is_file() && meta.is_file();
+            if meta.uid() != uid || !same {
+                continue;
+            }
+            let header = entry.header();
+            let owner = (header.uid().unwrap_or(0) as u32, header.gid().unwrap_or(0) as u32);
+            set_owner(&out, owner, (!meta.is_symlink()).then(|| header.mode().unwrap_or(0o755) & 0o7777))?;
+            count += 1;
+            if i % 250 == 0 {
+                progress.step(position(), &format!("Checking: {}", name.display()));
+            }
+        }
+        Ok(())
+    })?;
+    // What this image does not have: from an older one, or written by the app.
+    for top in fs::read_dir(root).context("list root filesystem")?.flatten().filter(|e| e.file_name() != "root") {
+        count += give_to_root(&top.path(), uid, top.file_name() == "usr")?;
+    }
+    if fs::symlink_metadata(root).is_ok_and(|m| m.uid() == uid) {
+        set_owner(root, (0, 0), Some(0o755))?;
+    }
+    Ok(count)
+}
+
+fn set_owner(path: &Path, owner: (u32, u32), mode: Option<u32>) -> Result<()> {
+    std::os::unix::fs::lchown(path, Some(owner.0), Some(owner.1)).context(format!("chown {}", path.display()))?;
+    mode.map_or(Ok(()), |m| fsutil::set_mode(path, m))
+}
+
+fn give_to_root(path: &Path, uid: u32, public: bool) -> Result<usize> {
+    let meta = fs::symlink_metadata(path).context(format!("stat {}", path.display()))?;
+    let mut count = 0;
+    if meta.uid() == uid {
+        let mode = meta.permissions().mode() & 0o7777;
+        // Programs and libraries are for everybody. Elsewhere may be secrets, so nothing is opened.
+        let open = if public { mode | (mode & 0o500) >> 3 | (mode & 0o500) >> 6 } else { mode };
+        set_owner(path, (0, 0), (!meta.is_symlink()).then_some(open))?;
+        count += 1;
+    }
+    if meta.is_dir() {
+        for entry in fs::read_dir(path).context(format!("list {}", path.display()))?.flatten() {
+            count += give_to_root(&entry.path(), uid, public)?;
+        }
+    }
+    Ok(count)
 }
 
 /// Writes a file, replacing a symlink instead of following it out of the root filesystem.
@@ -301,6 +390,51 @@ mod tests {
     }
 
     /// Setup once replaced a system that the app could not look into, with all files in it.
+    /// Needs root, like the operation itself; without it the test has nothing to try.
+    #[test]
+    fn system_files_get_their_owners_back() {
+        if security::own_uid() != 0 {
+            return eprintln!("skipped: needs root");
+        }
+        const APP: u32 = 10123;
+        let d = tempfile::tempdir().unwrap();
+        let (root, image) = (d.path().join("rootfs"), d.path().join("image"));
+        let mut entries = sample();
+        entries.push(E::File("usr/bin/passwd", b"elf of the image", 0o4755));
+        entries.push(E::File("etc/shadow", b"", 0o640));
+        fs::write(&image, gz(&tarball(&entries))).unwrap();
+        // As 1.3.1 left it, with other contents, and with what came later.
+        let files = [("usr/bin/su", "elf"), ("usr/bin/passwd", "older"), ("etc/shadow", "secret"), ("etc/group", "g"), ("usr/bin/old", "x"), ("etc/key", "k"), ("root/mine", "m"), ("usr/bin/sudo", "by apt")];
+        for (name, content) in files {
+            fsutil::write(&root.join(name), content).unwrap();
+        }
+        std::os::unix::fs::symlink("usr/bin", root.join("bin")).unwrap();
+        std::os::unix::fs::symlink("/etc/hostname", root.join("etc/link")).unwrap();
+        let all = ["", "etc", "usr", "usr/bin", "bin", "etc/link", "root"].into_iter().chain(files.map(|f| f.0)).filter(|n| *n != "usr/bin/sudo");
+        for name in all {
+            let path = root.join(name);
+            std::os::unix::fs::lchown(&path, Some(APP), Some(APP)).unwrap();
+            if !path.is_symlink() {
+                fsutil::set_mode(&path, 0o700).unwrap();
+            }
+        }
+        let host = fs::symlink_metadata("/etc/hostname").map(|m| (m.uid(), m.mode())).ok();
+        assert!(belongs_to(&root, APP));
+        assert_eq!(repair_owners(&image, &root, APP, &NoProgress).unwrap(), 11);
+        let look = |name: &str| fs::symlink_metadata(root.join(name)).map(|m| (m.uid(), m.mode() & 0o7777)).unwrap();
+        assert!(!belongs_to(&root, APP) && look("") == (0, 0o755));
+        assert!(look("usr/bin/su") == (0, 0o4755) && look("usr/bin/passwd") == (0, 0o4755) && look("etc/shadow") == (0, 0o640));
+        // Not in the image: programs are opened, possible secrets are not.
+        assert!(look("usr/bin/old") == (0, 0o755) && look("etc/key") == (0, 0o700));
+        assert_eq!(look("root/mine"), (APP, 0o700), "the home folder is the user's");
+        for (name, content) in files {
+            assert_eq!(fs::read_to_string(root.join(name)).unwrap(), content, "contents stay");
+        }
+        assert_eq!(fs::symlink_metadata("/etc/hostname").map(|m| (m.uid(), m.mode())).ok(), host, "links are not followed");
+        assert_eq!(repair_owners(&image, &root, APP, &NoProgress).unwrap(), 0);
+        assert!(repair_owners(&image, &root, 0, &NoProgress).is_err());
+    }
+
     #[test]
     fn an_existing_system_is_never_replaced() {
         let d = tempfile::tempdir().unwrap();

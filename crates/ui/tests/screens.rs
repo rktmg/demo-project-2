@@ -129,6 +129,15 @@ fn setup_asks_before_it_begins_beside_an_old_system() {
         r.settle();
         r.sees("Earlier Linux systems")
     });
+    // Nothing about old owners unless it is so, and then only after a question.
+    assert!(!rig.sees("DroidDesk 1.3.1"));
+    rig.engine.model().wrong_owners = true;
+    rig.settle();
+    rig.tap("Repair");
+    assert!(rig.sees("your home folder is not touched") && rig.engine.model().snapshot_busy.is_none());
+    rig.tap("Cancel");
+    rig.engine.model().wrong_owners = false;
+    rig.settle();
     rig.tap("Delete");
     assert!(rig.sees("Delete this system for good?"));
     rig.tap("Cancel");
