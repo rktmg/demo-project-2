@@ -1,0 +1,214 @@
+# DroidDesk 2.1.0: release audit
+
+25 December 2026. Source HEAD `132cdf3`, APK SHA-256 `67e9c81c…2a47313b`. No file of the project was changed.
+
+## Decision
+
+**3. NOT READY — CRITICAL BLOCKERS REMAIN**
+
+Five defects can lose data, damage the package system or let other apps misuse DroidDesk. In addition nothing has ever run on a phone, and the release key is not available here.
+
+| Status | Tests |
+|---|---|
+| PASS | 29 |
+| PARTIAL | 10 |
+| FAIL | 15 |
+| BLOCKED | 14 |
+| NOT TESTED | 4 |
+| Total | 72 |
+
+## How to read the results
+
+| Environment | Meaning |
+|---|---|
+| Real device | None. No test in this report ran on a phone |
+| Real ARM64 | None. No ARM64 machine was available |
+| Emulator | QEMU runs the ARM64 programs with Android 9's C library. No Android framework, no Android emulator |
+| Host simulation | The app's engine on x86-64 Linux with a real Ubuntu, real apt and dpkg; or the Android code in a Java machine with stand-in classes. **No proof for a phone** |
+| Unit tested only | Covered by `cargo test` alone |
+| Static check | Reading or comparing files |
+
+## Critical blockers
+
+| No. | Defect | Evidence | Proposed fix | Files |
+|---|---|---|---|---|
+| B1 | **Setup can delete an existing Linux.** If the app cannot look into the root folder, it believes nothing is installed. Setup then replaces the folder with all user files | ROOT-04 | Ask the root helper whether a system exists. Never delete a folder that is not empty: move it aside under a new name and tell the user | `linux/src/rootfs.rs`, `helper/src/root.rs`, `runtime/src/chroot.rs`, `runtime/src/engine.rs`, `ui/src/screens/setup.rs` |
+| B2 | **Restoring a snapshot loses files.** Files with names that are not UTF-8, and files that cannot be read, are left out with a line in the log; restore then deletes the originals. Permissions are lost too | UPG-05 | Store such names; stop with an error if a file cannot be saved; keep folder modes, owner and times; keep the previous home until the user removes it | `linux/src/snapshot.rs`, `runtime/src/engine.rs` |
+| B3 | **Stop kills a running package operation** in rooted mode | ROOT-07 | Do not end apt and dpkg with the session; let the operation finish first | `helper/src/root.rs`, `process/src/tree.rs`, `runtime/src/engine.rs` |
+| B4 | **An interrupted upgrade is never repaired, and the app reports success** | ROOT-06 | Find packages marked `reinstreq` and reinstall them. This repaired every case by hand. Report success only if the database is clean | `package-manager/src/lib.rs`, `package-manager/src/status.rs` |
+| B5 | **Any app on the phone can make DroidDesk start an intent of its choice**, including screens that are closed to others | AND-03 | Accept the answer only with a random token of the running installation, and only for Android's installer | `android/src/installer.rs`, `android/src/entry.rs` |
+| B6 | **Nothing has run on a phone** | AND-05 to AND-10 | Device checklist on a rooted and a non-rooted ARM64 phone | none; needs hardware |
+| B7 | **Signed with the development key** | REL-02 | The owner of the key signs. No key is created or replaced | none |
+
+## Other defects
+
+| No. | Weight | Defect | Evidence | Proposed fix | Files |
+|---|---|---|---|---|---|
+| M1 | High | After Android ends the app, the rooted desktop runs on unseen, and the next start kills it | ROOT-10 | Find the running session at start and take it over, or offer to stop it | `runtime/src/chroot.rs`, `runtime/src/engine.rs`, `helper/src/root.rs` |
+| M2 | High | Update without a network reports success | ROOT-09 | `APT::Update::Error-Mode=any`, and show the error | `package-manager/src/lib.rs` |
+| M3 | High | Cancel does not stop a rooted operation but says so. Time limits have the same flaw | ROOT-08 | Stop through the root helper between packages, and report what really happened | `helper/src/root.rs`, `runtime/src/chroot.rs`, `process/src/lib.rs` |
+| M4 | Medium | Installing a conflicting package removes a protected one | ROOT-11 | Simulate installations and upgrades as removals already are | `package-manager/src/lib.rs` |
+| M5 | Medium | Full storage: no check beforehand, and the message hides the reason | ROOT-14 | Compare free space with what apt needs; recognise "No space left" | `package-manager/src/lib.rs`, `runtime/src/storage.rs`, `runtime/src/engine.rs` |
+| M6 | Medium | Limits of 90 to 120 s for apt and dpkg. Reading the lists took 62 to 111 s in emulation | ROOT-01 | Limit silence, not the total time | `package-manager/src/lib.rs`, `process/src/lib.rs` |
+| M7 | Medium | No rollback of packages | ROOT-15 | Needs your decision: a full copy needs 1.6 to 2.3 GB. Cheaper: record versions and offer the old ones while the server has them | `package-manager`, `linux/src/snapshot.rs` |
+| M8 | Medium | `zip` 2.6.1 has six advisories, none of them in functions used here | AUT-04 | Update to 9.0.5 or later; add `cargo audit` to CI | `Cargo.toml`, `Cargo.lock`, `ci.yml` |
+| M9 | Medium | `cargo fmt` fails, CI does not check it | AUT-03 | `cargo fmt`, alone in one commit | all `.rs` files, `ci.yml` |
+| m1 | Low | One package that cannot be configured makes every action look failed | ROOT-13 | Judge the requested package, warn about the other | `package-manager/src/lib.rs` |
+| m2 | Low | Storage permission declared, never requested | AND-04 | Request it, or remove it | `xtask/src/main.rs`, `android/src/entry.rs` |
+| m3 | Low | If root is refused at the moment of setup, the non-root system is installed without a word (read in the code, not run) | `engine.rs:280` | Show an error | `runtime/src/engine.rs` |
+| m4 | Low | The answer of Android's installer is ignored if the main screen was closed meanwhile (read in the code, not run) | `entry.rs:264` | Handle it in `onCreate` too | `android/src/entry.rs` |
+| m5 | Low | The rooted test hangs instead of failing | AUT-06 | Read the notice before the comparison | `runtime/tests/chroot_e2e.rs` |
+| m6 | Low | `AGENTS.md` missing; `BUILDING.md` advises to uninstall, which deletes the Linux files | REP-02 | Write one; change the advice | `AGENTS.md`, `docs/BUILDING.md` |
+| m7 | Low | The publisher's signature of the system image is not checked | SEC-03 | Check it with a built-in key | `runtime/src/chroot.rs`, `security` |
+| m8 | Low | After an upgrade from 1.3.1 rooted, system files still belong to the app and `su`, `passwd` lack their special rights | UPG-02 | Offer a repair; do not change it silently | `linux/src/rootfs.rs` |
+
+## Missing evidence
+
+- Everything on real hardware: B6, all entries marked BLOCKED in phase 3.
+- Real Termux desktops, the real Kali image and Android's update installer. The servers cannot be reached from this machine, or a phone is needed.
+- An old non-root installation, for the upgrade from 1.3.1 and 2.0.0.
+- `libXlorie.so` built from its source with the NDK.
+- Tests in the project for: interruption, rollback, full storage, offline updates, session after process death. The probes of this audit show the way but are not part of the project.
+
+## Interrupted check
+
+NODE-04 and NODE-06: the first ARM64 run was slowed by emulation and exceeded its time. The second attempt was refused by the permission check of this environment, so it was not repeated in any other way.
+
+One ARM64 run was disturbed by a probe of this audit, which killed its `dpkg`. That run was discarded and repeated from an empty folder. It passed (ROOT-01).
+
+## Phase 6: desktops
+
+Environment: host simulation, x86-64, 2 processors, X server Xtigervnc with 1080x2160, real Ubuntu packages. Each desktop was started, a command was typed into its terminal with simulated keys, its file manager opened, the screen turned to 2160x1080, a setting changed, and the desktop stopped and started again. Evidence: `desk-*.log` and screenshots.
+
+| ID | Desktop | Time to start | Memory (PSS) | Window after turning | Setting after restart | Processes left | Status |
+|---|---|---|---|---|---|---|---|
+| DE-01 | XFCE | 0.6 s | 141 MB | Maximized, follows | Kept | None | PASS |
+| DE-02 | LXQt | 10.5 s first, 0.8 s later | 139 MB | 800x600 window stays | Kept | None | PASS |
+| DE-03 | MATE | 13.6 s first, 0.8 s later | 168 MB | 800x550 window stays | Kept | None | PASS |
+| DE-04 | KDE | 20.1 s first, 1.7 s later | 411 MB | 720x550 window stays | Kept | None | PASS |
+
+DE-05, all four on a phone with touch, GPU and the real X server: **BLOCKED**, no device. The times and sizes above say nothing about a phone.
+
+## All other tests
+
+### Phase 1 and 2: repository and automated tests
+
+| ID | Test | Environment | Procedure | Expected | Actual | Evidence | Status |
+|---|---|---|---|---|---|---|---|
+| REP-01 | Git state and delivered source | Static check | `git status`, `git fsck`, compare the zip with HEAD | Clean and identical | Clean, HEAD 132cdf3, zip identical. No remote, no tags | shell output | PASS |
+| REP-02 | Required documents exist | Static check | Look for the files named in the request | All present | `AGENTS.md` does not exist, the other documents do | shell output | FAIL |
+| REP-03 | TODO, FIXME, `todo!`, `unimplemented!` | Static check | Search all Rust files | None | None | shell output | PASS |
+| REP-04 | Unsafe code is explained | Static check | Clippy denies `undocumented_unsafe_blocks`; count by file | Every block explained | 60 uses in 10 files (hook 23, shim-launch 11); Clippy accepts all | clippy.log | PASS |
+| REP-05 | Panics outside tests | Static check | Search for `unwrap`, `expect`, `panic!` | None without a reason | One `expect` in `android/src/jvm.rs:79`, reached only after the context is set | shell output | PASS |
+| AUT-01 | `cargo test --workspace --locked` | Unit tested only | Four runs from the delivered source | All pass | 184 passed, 0 failed, 1 ignored, four times | test.log | PASS |
+| AUT-02 | Clippy, all targets and features, `-D warnings` | Static check | As requested, plus the Android target and both shims | No warnings | No warnings | clippy.log | PASS |
+| AUT-03 | `cargo fmt --all -- --check` | Static check | As requested | No differences | Fails: 1,236 differences. The code was never formatted and CI does not check it | fmt.log | FAIL |
+| AUT-04 | Known vulnerabilities | Static check | `cargo audit`, RustSec database of 24 December 2026 | None | 6 advisories, all in `zip` 2.6.1. The affected functions (`extract`, stream reader, AES) are not called here | cargo-audit.log | FAIL |
+| AUT-05 | CI workflow | Static check | Run it on GitHub | Passes | Its commands pass here except the NDK route; the workflow itself never ran | ci.yml | BLOCKED |
+| AUT-06 | Rooted integration test reports failures | Emulator (QEMU ARM64, Android 9 C library; no Android framework) | Let its update check fail | A failure message | It hangs: `chroot_e2e.rs:182` locks the same mutex twice. One disturbed run stood still for over 20 minutes | rooted_arm64_disturbed.log | FAIL |
+| AUT-07 | Threads, files and memory of the main screen | Host simulation (Java stand-ins) | Create and destroy the activity 300 times | No growth | Threads 24 and files 8 throughout; memory levels off at 214 MB | probe_cycle.log | PASS |
+
+### Phase 3: Android 9, API 28
+
+| ID | Test | Environment | Procedure | Expected | Actual | Evidence | Status |
+|---|---|---|---|---|---|---|---|
+| AND-01 | Android names used through JNI | Static check | `cargo xtask api` with android.jar 28, 30, 31, 33 to 37 | All exist or are guarded | 324 names, no problem on any level | shell output | PASS |
+| AND-02 | ARM64 programs run with Android 9's C library | Emulator (QEMU ARM64, Android 9 C library; no Android framework) | Helper, hook and test programs from the APK | They run | They run | native_arm64.log | PASS |
+| AND-03 | Another app cannot misuse the exported screen | Host simulation (Java stand-ins) | Send `INSTALL_STATUS` with a foreign intent to `MainActivity` | Ignored | **DroidDesk starts the foreign intent under its own identity** | probe_intent.log, `installer.rs:129` | FAIL |
+| AND-04 | Storage permission | Static check | Search for the runtime request | Requested, or not declared | Declared in the manifest, never requested, so `/sdcard` stays closed | main.rs:207 | FAIL |
+| AND-05 | Start, foreground, background, recreation, configuration changes | Not tested | On a phone | Works | No phone, no emulator, no KVM here | none | BLOCKED |
+| AND-06 | Process death and restoration on Android | Not tested | On a phone | Session is found again | Not device verified. The rooted part fails already on the PC, see ROOT-10 | none | BLOCKED |
+| AND-07 | JNI loading, native crash handling, real `libXlorie.so` | Not tested | On a phone | Works | Not device verified | none | BLOCKED |
+| AND-08 | Touch, keyboard, clipboard, rotation, scaling on Android | Not tested | On a phone | Works | Not device verified | none | BLOCKED |
+| AND-09 | TalkBack | Not tested | On a phone | Usable | Not device verified. Unit tests check names, roles and actions | screen_reader.rs | BLOCKED |
+| AND-10 | GPU and sound | Not tested | On a phone | Works | Not device verified. Rooted mode has software graphics and no sound by design | none | BLOCKED |
+
+### Phase 4: rooted Ubuntu
+
+| ID | Test | Environment | Procedure | Expected | Actual | Evidence | Status |
+|---|---|---|---|---|---|---|---|
+| ROOT-01 | Whole life cycle on ARM64: setup, XFCE, 63 updates, store, terminal, snapshot, second start | Emulator (QEMU ARM64, Android 9 C library; no Android framework) | `chroot_e2e` from an empty folder with the libraries of the APK | Passes | Passed in 1,985 s. A look into the running session is skipped, a limit of QEMU | rooted_arm64.log | PASS |
+| ROOT-02 | Image download over HTTPS | Host simulation (x86-64, real Ubuntu packages) | Local TLS server; unknown certificate; app killed in mid-download | Refuse, then resume | Refused; continued at byte 32,505,856; setup finished in 77 s | probe_https.log | PASS |
+| ROOT-03 | App killed while packages are being installed by the setup | Host simulation (x86-64, real Ubuntu packages) | `kill -9`, setup again | Finishes | Finished | probe_https.log | PASS |
+| ROOT-04 | Setup never deletes an existing Linux | Host simulation (x86-64, real Ubuntu packages) | Root folder the app cannot look into (mode 0700), then press Setup | User files stay | **The whole Linux with the user's files was deleted and installed anew, without a question** | probe_https.log, `rootfs.rs:63`, `chroot.rs:138` | FAIL |
+| ROOT-05 | Interrupted installation | Host simulation (x86-64, real Ubuntu packages) | `kill -9` of apt and dpkg at 12 moments, then install again in the app | Repaired | 12 of 12 repaired | probe_crash.log | PASS |
+| ROOT-06 | Interrupted upgrade of an installed package | Host simulation (x86-64, real Ubuntu packages) | `kill -9` while dpkg replaces it, 3 times, then use the app | Repaired | **3 of 3 stay broken (`iHR`), and the app says "All packages updated"** | probe_interrupted_upgrade.log | FAIL |
+| ROOT-07 | Stopping the desktop during a package operation | Host simulation (x86-64, real Ubuntu packages) | Press Stop while dpkg unpacks | Operation finishes, or stops cleanly | **dpkg is killed.** 2 of 7 runs left a package "in a mess"; one could not be repaired by the app, even online | probe_stop_during_install.log, probe_stoploop.log | FAIL |
+| ROOT-08 | Cancelling a package operation | Host simulation (x86-64, real Ubuntu packages) | Cancel with a set-uid `su` and with a model of Magisk's | It stops, or says that it cannot | "Operation cancelled", but the package was installed completely, or dpkg went on in the background | probe_cancel.log | FAIL |
+| ROOT-09 | Update without a network | Host simulation (x86-64, real Ubuntu packages) | Update All with no network | An error | **"All packages updated"**: `apt-get update` ends with 0 although nothing was fetched | probe_offline.log | FAIL |
+| ROOT-10 | App dies while the desktop runs | Host simulation (x86-64, real Ubuntu packages) | `kill -9` the app, open again | Session is found again | Shows "Stopped" while Linux runs on; the next start fails and kills the session with all open documents | probe_death.log | FAIL |
+| ROOT-11 | Protected packages | Host simulation (x86-64, real Ubuntu packages) | Remove `pulseaudio` and `xfce4-panel`; then install `pipewire-alsa` | Always refused | Direct removal refused. Installing a conflicting package removed `pulseaudio` without a word | probe_conflict.log | FAIL |
+| ROOT-12 | User's own .deb with `dpkg -i` and `-r` | Host simulation (x86-64, real Ubuntu packages) | Build, install, run, remove | Works | Works | probe_lifecycle_x86.log | PASS |
+| ROOT-13 | A package that can never be configured | Host simulation (x86-64, real Ubuntu packages) | postinst with exit 1, then use the store | Other packages still work | They are handled, but each action is reported as an error | probe_lifecycle_x86.log | PARTIAL |
+| ROOT-14 | Full storage | Host simulation (x86-64, real Ubuntu packages) | 60 MB, 10 MB and 1 MB free; then space again | No damage, clear message, recovery | No loss, full recovery. The message never says that the storage is full, and nothing checks beforehand | probe_diskfull.log | PARTIAL |
+| ROOT-15 | Rollback of a failed upgrade | Static check | Look for the function | Previous packages come back | Does not exist. Snapshots hold the home folder and a list of names only | `snapshot.rs` | FAIL |
+| ROOT-16 | Reboot of the phone | Not tested | Restart a phone | Works | Mounts are private to each run, so nothing should remain; not device verified | none | BLOCKED |
+| ROOT-17 | Real Kali image | Not tested | Download and install | Works | Server not reachable from here | none | BLOCKED |
+
+### Phase 5: without root
+
+| ID | Test | Environment | Procedure | Expected | Actual | Evidence | Status |
+|---|---|---|---|---|---|---|---|
+| NAT-01 | Bootstrap, packages, session, store, updates, terminal, removal, all four desktops | Emulator (QEMU ARM64, Android 9 C library; no Android framework) | `native_e2e` with the APK's libraries | Passes | Passed. The bootstrap is real; **the desktop packages are stand-ins** | native_arm64.log | PARTIAL |
+| NAT-02 | Real desktops from Termux's repositories | Not tested | Install and start | Works | Servers not reachable from here | none | BLOCKED |
+| NAT-03 | Node.js and npm without root | Emulator (QEMU ARM64, Android 9 C library; no Android framework) | Install with the store | Runs programs | Only the relocation of a stand-in package was run, no real Node.js | native_arm64.log | PARTIAL |
+| NAT-04 | Android limits: W^X, SELinux, phantom process killer | Not tested | On a phone | Works | Not device verified. targetSdk 28 is chosen for this reason | none | BLOCKED |
+
+### Phase 7: Node.js in Ubuntu
+
+| ID | Test | Environment | Procedure | Expected | Actual | Evidence | Status |
+|---|---|---|---|---|---|---|---|
+| NODE-01 | Install, version, run, npm, remove, reinstall, project kept | Host simulation (x86-64, real Ubuntu packages) | Store and terminal | Works | Works: v18.19.1, npm 9.2.0 | probe_lifecycle_x86.log | PASS |
+| NODE-02 | npm package from the registry | Host simulation (x86-64, real Ubuntu packages) | `npm install left-pad`, run it | Works | Works | probe_upg200.log | PASS |
+| NODE-03 | Real ARM64 Node.js | Emulator (QEMU ARM64, Android 9 C library; no Android framework) | Install, version, worker thread, crypto, child process | Works | Works: v18.19.1, arm64 | node_arm64.log | PASS |
+| NODE-04 | npm project on ARM64 | Emulator (QEMU ARM64, Android 9 C library; no Android framework) | `npm install express`, run a server | Works | npm gave up; its log shows network retries of 34 s under emulation. Not repeated, see "Interrupted check" | node_arm64.log | PARTIAL |
+| NODE-05 | Newer version on ARM64 | Emulator (QEMU ARM64, Android 9 C library; no Android framework) | `node@22` from npm | Runs | v22.24.0 starts | node_arm64.log | PASS |
+| NODE-06 | Older version, removal and reinstallation on ARM64 | Emulator (QEMU ARM64, Android 9 C library; no Android framework) | `node@16`, `apt-get remove`, install | Works | Not finished | none | NOT TESTED |
+| NODE-07 | Upgrade and downgrade in the app | Static check | Look for the function | Offered | Ubuntu 24.04 has one version; the app offers no choice | `apt-cache madison` | NOT TESTED |
+
+### Phase 8: data safety and upgrades
+
+| ID | Test | Environment | Procedure | Expected | Actual | Evidence | Status |
+|---|---|---|---|---|---|---|---|
+| UPG-01 | 2.0.0 to 2.1.0, rooted | Host simulation (x86-64, real Ubuntu packages) | Installation made by 2.0.0 itself, with changed settings and a Node project; compare 179,249 entries | User data unchanged | Unchanged. Only two files with DroidDesk's own rules were updated | probe_upgrade_200_210.log | PASS |
+| UPG-02 | 1.3.1 to 2.1.0, rooted | Host simulation (x86-64, real Ubuntu packages) | Data rebuilt in the shape 1.3.1 leaves; compare 179,246 entries | User data unchanged | Contents unchanged; own CSS and window rule kept; settings imported. Files that 1.3.1 unpacked still belong to the app | probe_upgrade_131.log | PARTIAL |
+| UPG-03 | 1.3.1 to 2.1.0 on a phone | Not tested | Install over the published APK | Data stays | Needs the release key and a phone | none | BLOCKED |
+| UPG-04 | Upgrades without root | Not tested | Old installation, new version | Data stays | No old non-root installation available here | none | NOT TESTED |
+| UPG-05 | Snapshot and restore keep every file | Host simulation (x86-64, real Ubuntu packages) | File with a Latin-1 name, private folders, hard link, other owner | All as before | **The file with the Latin-1 name is lost for good.** `.ssh` and `.gnupg` become readable (0700 to 0755); owner, times, hard links lost | probe_snapshot.log, `snapshot.rs:115` | FAIL |
+| UPG-06 | Settings file on a full disk | Host simulation (x86-64, real Ubuntu packages) | Fill the disk, change settings | Old file intact | Intact | probe_diskfull.log | PASS |
+
+### Phase 9: security and licences
+
+| ID | Test | Environment | Procedure | Expected | Actual | Evidence | Status |
+|---|---|---|---|---|---|---|---|
+| SEC-01 | Archives cannot escape | Unit tested only | `../`, absolute names, links, hard links | Refused | Refused | rootfs.rs, bootstrap.rs, security tests | PASS |
+| SEC-02 | Commands given to root | Static check | Read every path to `su` | Fixed program, quoted arguments | Only the helper is started, every argument quoted. The terminal gives root by design in rooted mode | su.rs, chroot.rs | PASS |
+| SEC-03 | Image authenticity | Static check | Follow the check | Signed by the publisher | SHA-256 from the same HTTPS server; the publisher's GPG signature is not checked | chroot.rs:424 | PARTIAL |
+| SEC-04 | Update file is checked before installing | Unit tested only | Size, hash, package name, certificate | Refuse foreign files | Logic tested; never run on Android | update.rs, installer.rs | PARTIAL |
+| LIC-01 | Source corresponds to the APK | Static check | Build from the delivered source, compare all 12 entries | Identical | Identical, apart from the signature | apk.log | PASS |
+| LIC-02 | `libXlorie.so` | Static check | Compare with 1.3.1, documented commit and patch | Proven origin | Same file as in 1.3.1. It was not built from its source here | COMPLIANCE.md | PARTIAL |
+| LIC-03 | Licence texts and notices | Static check | Files against the table; tests | Complete | No gap found. This is not legal advice | LICENSES/ | PASS |
+| LIC-04 | Sources that the project must offer | Static check | Look for copies | Hosted by the project | Links to other servers only | COMPLIANCE.md | PARTIAL |
+
+### Phase 10: release build
+
+| ID | Test | Environment | Procedure | Expected | Actual | Evidence | Status |
+|---|---|---|---|---|---|---|---|
+| REL-01 | Package, version, architecture, API levels | Static check | `aapt`, `readelf` | com.orailnoor.droiddesk, 20100 / 2.1.0, arm64, 28 | As expected; libraries aligned for 16 KB pages | shell output | PASS |
+| REL-02 | Signature | Static check | `apksigner verify` | Release key | Valid v2 signature of the **development key**. Cannot update 1.3.1 | shell output | BLOCKED |
+| REL-03 | Release build and publication | Not tested | After all blockers | Done | Not started, as you asked | none | NOT TESTED |
+
+## Proposed order
+
+One defect at a time, each with a regression test that fails before the fix:
+
+1. B1, B2: loss of user data
+2. B3, B4, M3: package system
+3. B5: foreign intents
+4. M1, M2, M4, M5, M6
+5. m5, M8, and the low ones
+6. M9 last, alone in one commit, so that the other changes stay readable
+7. Repeat all tests of this report, then write the five documents
+8. Device tests and the release signature, which need you
+
+Decisions needed: M7 (rollback) and m2 (request the storage permission or remove it).
