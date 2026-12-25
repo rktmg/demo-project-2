@@ -16,8 +16,8 @@ APK. The notices are in THIRD_PARTY_NOTICES.md of that archive.
 termux-x11/    The X server libXlorie.so with all its parts, and DroidDesk's change already applied.
                Build: vendor/libXlorie/README.md of DroidDesk.
 mesa_*.tar.xz  The Turnip driver, unchanged. Build: vendor/turnip/README.md of DroidDesk.
-rust-crates/   All Rust libraries that Cargo.lock names. To build with them, put config.toml into
-               DroidDesk's folder .cargo and correct the path in it.
+rust-crates/   All Rust libraries that Cargo.lock names. To build with them, add the lines of
+               config.toml to .cargo/config.toml of DroidDesk and correct the path in them.
 
 Tools that are not included: RUST, Android's NDK or another Clang, and for the X server CMake,
 Bison and Python.

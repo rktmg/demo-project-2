@@ -44,8 +44,8 @@ contain randomness. Builds on different machines have not been compared yet.
 ### Without internet, from the source archives
 
 1. Unpack DroidDesk's source and the archive of `cargo xtask sources`.
-2. Copy `rust-crates/config.toml` to `DroidDesk/.cargo/config.toml` and write the path of the folder
-   `rust-crates` into it.
+2. Add the lines of `rust-crates/config.toml` to the end of `DroidDesk/.cargo/config.toml`, which must keep its own,
+   and write the path of the folder `rust-crates` into them.
 3. `CARGO_NET_OFFLINE=true cargo xtask apk`
 
 Set `DROIDDESK_BUILD_STD=1` if the APK to compare with was built so. On 26 December 2026 this ran in a new folder,
