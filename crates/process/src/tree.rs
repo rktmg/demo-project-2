@@ -183,11 +183,13 @@ pub fn running_in_root(root: &Path) -> Vec<i32> {
 
 /// True when every name matches some visible process (first 15 bytes, like `pgrep -x`).
 pub fn all_running(names: &[&str]) -> bool {
-    let running: HashSet<String> = processes()
-        .into_iter()
-        .filter_map(|(pid, _)| std::fs::read_to_string(format!("/proc/{pid}/comm")).ok())
-        .map(|c| c.trim_end().to_owned())
-        .collect();
+    let all: Vec<i32> = processes().into_iter().map(|(pid, _)| pid).collect();
+    all_among(&all, names)
+}
+
+/// The same for some of the processes.
+pub fn all_among(pids: &[i32], names: &[&str]) -> bool {
+    let running: HashSet<String> = pids.iter().map(|pid| name(*pid)).collect();
     names
         .iter()
         .all(|n| running.contains(&n[..n.len().min(15)]))

@@ -104,6 +104,8 @@ pub fn run(args: &[String]) -> Result<i32> {
                 .unwrap_or_default()
                 .ready_processes();
             let limit = Duration::from_secs(seconds.parse().unwrap_or(45));
+            // Only programs of this system: another app may run a desktop as well.
+            let ready = || tree::all_among(&tree::running_in_root(&root), names);
             // An ended session counts as decided, so the caller does not sit out the limit.
             let mut seen = false;
             wait_until(
@@ -113,12 +115,10 @@ pub fn run(args: &[String]) -> Result<i32> {
                 || {
                     let live = live_session(&paths).is_some();
                     seen |= live;
-                    tree::all_running(names) || (seen && !live)
+                    ready() || (seen && !live)
                 },
             );
-            Ok(i32::from(
-                !(tree::all_running(names) && live_session(&paths).is_some()),
-            ))
+            Ok(i32::from(!(ready() && live_session(&paths).is_some())))
         }
         ("stop", []) => stop(&paths).map(|_| 0),
         ("marker", [desktop]) => {

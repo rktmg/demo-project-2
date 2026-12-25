@@ -323,7 +323,9 @@ impl Engine {
             m.wrong_owners = chroot.is_some_and(ChrootRuntime::has_wrong_owners);
             m.kept_homes = kept_homes;
             m.existing = existing.unwrap_or(State::Unusable);
-            if !matches!(m.session, SessionState::Starting | SessionState::Stopping) {
+            // Otherwise somebody started or stopped it while this was looking.
+            let settled = !matches!(m.session, SessionState::Starting | SessionState::Stopping);
+            if settled && m.session == before {
                 m.session = if running {
                     SessionState::Running
                 } else {

@@ -287,6 +287,11 @@ fn an_interrupted_upgrade_is_repaired_or_reported() {
 fn the_desktop_is_found_again_after_the_app_ended() {
     let (base, first, _) = common::start();
     first.start_session();
+    // The app looks for sessions whenever it comes to the foreground, also in the middle of a start.
+    for _ in 0..60 {
+        first.refresh();
+        std::thread::sleep(Duration::from_millis(15));
+    }
     wait(&first, "desktop running", 60, |m| {
         m.session == SessionState::Running
     });

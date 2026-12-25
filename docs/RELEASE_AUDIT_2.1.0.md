@@ -338,6 +338,10 @@ neither output nor processor time. Then the installation script is ended, never 
   it completely. If the display is gone, the remains are cleaned up.
 - **Limit:** without root, the programs belong to the app, and Android ends them with it. There is
   nothing to find again; the app then shows "Stopped", which is true.
+- **Found while repeating all tests, and fixed:** a look for sessions in the middle of a start could
+  forget the new session and so end it, or show it as stopped. And a desktop of another app counted
+  as ours when the start waited for the panels (`fix/M1_race.log`). Now only programs inside our own
+  system count. The first part was found by reading; it could not be provoked.
 - **Regression test:** `chroot_safety::the_desktop_is_found_again_after_the_app_ended`.
 - **Evidence:** `fix/M1.log`. How Android itself ends the app is **not verified** on a phone.
 

@@ -563,7 +563,13 @@ impl ChrootRuntime {
                     false
                 }
             };
-        *self.lock() = found.then_some(Session::Adopted);
+        let mut session = self.lock();
+        // A start may have been faster than the answer. Its session must not be dropped, which would
+        // end it.
+        if let Some(Session::Own(service)) = session.as_ref() {
+            return service.is_running();
+        }
+        *session = found.then_some(Session::Adopted);
         found
     }
 

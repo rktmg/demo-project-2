@@ -178,7 +178,10 @@ fn session(engine: &Engine, paths: &AppPaths, desktop: DesktopEnv) {
     wait(engine, "desktop running", 90, |m| {
         m.session != SessionState::Starting
     });
-    let (session, notice) = (engine.model().session, engine.model().notice.clone());
+    let (session, notice) = {
+        let m = engine.model();
+        (m.session, m.notice.clone())
+    };
     assert_eq!(session, SessionState::Running, "{notice:?}");
     let report = std::fs::read_to_string(paths.tmp().join("stub-session")).unwrap();
     assert_eq!(
