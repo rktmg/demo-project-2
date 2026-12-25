@@ -260,3 +260,52 @@ x86-64 with a real Ubuntu, apt and dpkg. None of it is proof for a phone.
   `screens::a_restore_can_be_undone`; `chroot_safety::a_snapshot_brings_everything_back` on the
   rooted PC; `native_e2e` in the ARM64 emulator with Android 9's C library.
 - **Evidence:** `fix/B2.log`, `fix/native_B2.log`.
+
+### B3. Stop killed package operations: fixed
+
+- **Reproduced:** Stop while `gimp` unpacks: dpkg was killed, `poppler-data` was left "in a mess".
+- **Cause:** the helper ended every process whose root folder is the Linux system, without looking
+  at what it does.
+- **Change:** package tools run under a supervisor in the helper that holds a lock. Stop, the death
+  of the app and the end of `su` leave it alone. An `apt` that the user started, in the app's
+  terminal or in a window of the desktop, is asked to stop and then finishes; only then the rest is
+  ended. Setup, restore and exchanging systems refuse to begin while packages change. Ctrl-C in the
+  terminal follows the same rule, and now also works for root processes.
+- **Regression tests:** 7 in `process/src/gentle.rs`, `a_supervisor_is_asked_instead_of_killed`,
+  and on the rooted PC `chroot_safety::stopping_linux_leaves_package_work_alone`.
+- **Evidence:** `fix/B3_stoploop.log` (5 of 5 complete), `fix/B3.log` (Stop, terminal window, death
+  of the app), `fix/safety.log`.
+
+### B4. Interrupted upgrades stayed broken and were reported as success: fixed
+
+- **Reproduced:** `kill -9` while dpkg replaces an installed package: three of three stayed `iHR`,
+  and the app said "All packages updated".
+- **Cause:** `dpkg --configure -a` ends with success and leaves such packages as they are; the app
+  trusted the exit code. The journal that dpkg leaves behind was not looked at either.
+- **Change:** the database decides, not the exit code. Packages marked `reinstreq` are fetched and
+  installed again. Every operation begins and ends with this check. If something stays incomplete,
+  the result is an error that names it, and the store shows a card with a Repair button until it
+  is true no more.
+- **Regression tests:** 4 in `package-manager`, `screens::an_interrupted_update_is_shown_until_it_is_repaired`,
+  `chroot_safety::an_interrupted_upgrade_is_repaired_or_reported`. The older tests of this part pass
+  unchanged.
+- **Evidence:** `fix/B4.log`: three of three repaired; without a network an error; repaired once
+  online.
+
+### M3. Cancel claimed what it did not do: fixed
+
+- **Reproduced:** "Operation cancelled" while root's dpkg went on, or after a complete installation.
+- **Cause:** the app killed its `su` client. It has no power over root's processes.
+- **Change:** the supervisor asks apt to stop. A download ends at once. dpkg finishes what it was
+  given, because cutting it off is what breaks packages; the button then says "Stopping at the next
+  safe point". The message afterwards follows the database: installed, or cancelled.
+- **Limit:** an installation that is already unpacking cannot be taken back by Cancel. It can be
+  removed afterwards.
+- **Regression tests:** `cancelling_leaves_nothing_half_done`, `cancelling_stops_the_sequence`,
+  `chroot_safety::cancelling_tells_what_really_happened`.
+- **Evidence:** `fix/M3.log`, with a set-uid `su` and a model of Magisk's.
+
+### M6. Time limits of 90 to 120 seconds: fixed with the above
+
+There is no limit on the whole operation any more. A tool counts as stuck only after 5 minutes with
+neither output nor processor time. Then the installation script is ended, never dpkg.

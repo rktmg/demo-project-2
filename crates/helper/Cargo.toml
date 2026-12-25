@@ -19,6 +19,7 @@ droiddesk-linux.workspace = true
 droiddesk-process.workspace = true
 droiddesk-security.workspace = true
 droiddesk-x11.workspace = true
+rustix.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

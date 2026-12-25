@@ -8,10 +8,11 @@ use droiddesk_helper::protocol::Parser;
 use droiddesk_linux::aside::{self, State};
 use droiddesk_linux::{chroot::LAUNCH_CLIENT, defaults, desktop_entry::{self, DesktopEntry}, launchers, rootfs, snapshot, xfce};
 use droiddesk_package_manager::{Apt, Database, Runner};
-use droiddesk_process::{self as process, CancelToken, CommandSpec, Output, Service};
+use droiddesk_process::{self as process, gentle, CancelToken, CommandSpec, Output, Service};
 use droiddesk_security as security;
 use std::path::PathBuf;
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -30,6 +31,13 @@ pub struct ChrootRuntime {
     session: Mutex<Option<Service>>,
 }
 
+/// Numbers operations of the helper, so that a request to stop never meets the next one.
+static OPERATION: AtomicU32 = AtomicU32::new(0);
+
+fn operation() -> String {
+    format!("{}-{}", std::process::id(), OPERATION.fetch_add(1, Ordering::Relaxed))
+}
+
 struct RootRunner<'a> {
     runtime: &'a ChrootRuntime,
     cancel: &'a CancelToken,
@@ -37,26 +45,37 @@ struct RootRunner<'a> {
 }
 
 impl RootRunner<'_> {
-    fn exec(&self, argv: &[&str], limit: Option<Duration>, quiet: bool) -> Result<Output> {
-        let mut args = vec!["exec"];
+    /// The helper supervises the tool as root. The app has no power over a root process, and the
+    /// operation goes on if Android ends the app.
+    fn change(&self, argv: &[&str], cancelled: &dyn Fn() -> bool) -> Result<Output> {
+        self.progress.log(&format!("# {}\n", argv.join(" ")));
+        let id = operation();
+        let wish = self.runtime.paths.cancel_file(&id);
+        let mut args = vec!["package", id.as_str()];
         args.extend(argv);
-        let mut spec = self.runtime.helper(&args);
-        spec.timeout = limit;
-        process::run(&spec, self.cancel, &mut |d| {
-            if !quiet {
-                self.progress.log(&String::from_utf8_lossy(d));
+        let ask = || {
+            if let Err(e) = fsutil::write(&wish, "") {
+                log::error!("the request to stop was not delivered: {e}");
             }
-        })
+        };
+        let result = gentle::run_supervised(&self.runtime.helper(&args), cancelled, &ask, &mut |d| self.progress.log(&String::from_utf8_lossy(d)));
+        fsutil::remove_any(&wish)?;
+        result
     }
 }
 
 impl Runner for RootRunner<'_> {
-    fn run(&self, argv: &[&str], limit: Option<Duration>) -> Result<Output> {
-        self.progress.log(&format!("# {}\n", argv.join(" ")));
-        self.exec(argv, limit, false)
+    fn run(&self, argv: &[&str]) -> Result<Output> {
+        self.cancel.check()?;
+        self.change(argv, &|| self.cancel.is_cancelled())
+    }
+    fn finish(&self, argv: &[&str]) -> Result<Output> {
+        self.change(argv, &|| false)
     }
     fn query(&self, argv: &[&str]) -> Result<Output> {
-        self.exec(argv, Some(QUERY_LIMIT), true)
+        let mut args = vec!["exec"];
+        args.extend(argv);
+        process::run(&self.runtime.helper(&args).timeout(QUERY_LIMIT), self.cancel, &mut |_| {})
     }
     fn relocated(&self) -> bool {
         false
@@ -158,7 +177,13 @@ impl ChrootRuntime {
         f(&Apt::new(&RootRunner { runtime: self, cancel, progress }))
     }
 
-    /// A command inside the root filesystem, for the terminal.
+    /// A line that the user typed into the terminal.
+    pub fn shell(&self, line: &str) -> CommandSpec {
+        let id = operation();
+        self.helper(&["shell", &id, line]).cancel_file(self.paths.cancel_file(&id))
+    }
+
+    /// A command inside the root filesystem.
     pub fn command(&self, argv: &[&str]) -> CommandSpec {
         let mut args = vec!["exec"];
         args.extend(argv);
@@ -185,7 +210,7 @@ impl ChrootRuntime {
         self.with_apt(cancel, progress, |apt| {
             let part = |start, span| SubProgress { parent: progress, start, span };
             progress.step(0.35, "Repairing interrupted packages...");
-            if let Err(e) = apt.configure_pending() {
+            if let Err(e) = apt.repair() {
                 log::warn!("{e}");
             }
             cancel.check()?;
@@ -260,7 +285,7 @@ impl ChrootRuntime {
     pub fn install_package(&self, http: &Http, name: &str, cancel: &CancelToken, progress: &dyn Progress) -> Result<()> {
         progress.step(0.08, "Repairing interrupted packages...");
         self.with_apt(cancel, progress, |apt| {
-            if let Err(e) = apt.configure_pending() {
+            if let Err(e) = apt.repair() {
                 log::warn!("{e}");
             }
             cancel.check()?;
@@ -415,13 +440,14 @@ impl ChrootRuntime {
         process::run(&spec, cancel, &mut |_| {}).is_ok_and(|o| o.success())
     }
 
-    pub fn stop(&self) {
-        if let Err(e) = self.quietly(&["stop"]) {
-            log::warn!("stopping the chroot: {e}");
-        }
+    /// Ends the desktop. Package operations are left to finish; an error tells that one of the
+    /// user's own still runs.
+    pub fn stop(&self) -> Result<()> {
+        self.quietly(&["stop"])?;
         if let Some(session) = self.lock().take() {
             session.stop();
         }
+        Ok(())
     }
 
     pub fn spawn_in_session(&self, argv: &[&str]) {

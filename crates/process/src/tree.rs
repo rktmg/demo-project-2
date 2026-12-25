@@ -44,6 +44,39 @@ pub fn descendants(root: i32) -> Vec<i32> {
     out
 }
 
+/// `root` and everything below it.
+pub fn with_descendants(root: i32) -> Vec<i32> {
+    let mut all = descendants(root);
+    all.push(root);
+    all
+}
+
+/// Name of the program, at most 15 characters. Empty if the process is gone.
+pub fn name(pid: i32) -> String {
+    std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default().trim_end().to_owned()
+}
+
+/// Fields of `/proc/<pid>/stat` from the state on.
+fn stat(pid: i32) -> Option<Vec<String>> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    Some(stat[stat.rfind(')')? + 1..].split_whitespace().map(str::to_owned).collect())
+}
+
+pub fn parent(pid: i32) -> Option<i32> {
+    stat(pid)?.get(1)?.parse().ok()
+}
+
+/// Processor time used so far, with that of children that have ended.
+pub fn cpu_ticks(pids: &[i32]) -> u64 {
+    let used = |pid: &i32| -> Option<u64> { stat(*pid)?.get(11..15)?.iter().map(|t| t.parse::<u64>().ok()).sum() };
+    pids.iter().filter_map(used).sum()
+}
+
+/// What Ctrl-C sends, to this one process.
+pub fn interrupt(pid: i32) {
+    signal(pid, Signal::INT);
+}
+
 pub fn is_alive(pid: i32) -> bool {
     let Some(p) = target(pid) else { return false };
     if !matches!(test_kill_process(p), Ok(()) | Err(rustix::io::Errno::PERM)) {

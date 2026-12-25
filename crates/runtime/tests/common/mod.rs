@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! What the rooted tests share: a pretend phone around a real Linux system.
 #![allow(dead_code)]
+use droiddesk_core::text::shell_quote;
 use droiddesk_core::{AppPaths, Error, IoContext, Result};
 use droiddesk_linux::launchers::AndroidApp;
 use droiddesk_runtime::platform::ReadSeek;
@@ -94,7 +95,7 @@ pub fn wait(engine: &Engine, what: &str, secs: u64, mut done: impl FnMut(&Model)
             if let Some(e) = &m.setup_error {
                 panic!("{e}\n{}", m.setup.as_ref().map(|t| t.log.as_str().to_owned()).unwrap_or_default());
             }
-            assert!(start.elapsed().as_secs() < secs * slow(), "timed out: {what}; notice {:?}", m.notice);
+            assert!(start.elapsed().as_secs() < secs * slow(), "timed out: {what}; notice {:?}; terminal {:?}", m.notice, droiddesk_core::text::tail(m.terminal.log.as_str(), 600));
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -103,8 +104,7 @@ pub fn wait(engine: &Engine, what: &str, secs: u64, mut done: impl FnMut(&Model)
 pub fn inside(base: &Path, script: &str) -> String {
     let files = base.join("app/files");
     let helper = base.join("lib/libdroiddesk_helper.so");
-    assert!(!script.contains('\''), "the script is quoted with these");
-    let line = format!("{} root {} {} exec bash -c '{script}'", helper.display(), files.display(), base.join("lib").display());
+    let line = format!("{} root {} {} exec bash -c {}", helper.display(), files.display(), base.join("lib").display(), shell_quote(script));
     let out = std::process::Command::new("su").args(["-c", &line]).output().unwrap();
     String::from_utf8_lossy(&out.stdout).into_owned()
 }

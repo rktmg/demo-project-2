@@ -46,6 +46,7 @@ pub enum PackageAction {
     Install,
     Remove,
     UpgradeAll,
+    Repair,
 }
 
 #[derive(Clone, Debug)]
@@ -81,6 +82,9 @@ pub struct Store {
     pub checking_upgrades: bool,
     pub upgrades_checked: bool,
     pub error: Option<String>,
+    /// Packages that an interrupted operation left incomplete. An empty list means that only the
+    /// journal of dpkg is left.
+    pub incomplete: Option<Vec<String>>,
 }
 
 pub struct Terminal {

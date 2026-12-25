@@ -10,16 +10,15 @@ use droiddesk_process::{CancelToken, Output};
 use droiddesk_security::{is_safe_package_name, is_safe_search};
 pub use status::{Database, Package};
 use std::collections::HashSet;
-use std::time::Duration;
-
-const CONFIGURE_LIMIT: Duration = Duration::from_secs(90);
-const FIX_LIMIT: Duration = Duration::from_secs(120);
-const UPDATE_LIMIT: Duration = Duration::from_secs(120);
 
 /// Executes package tools inside one of the userspaces.
 pub trait Runner: Sync {
-    /// Runs `argv` with output streamed to the log. A non-zero exit is not an `Err`.
-    fn run(&self, argv: &[&str], limit: Option<Duration>) -> Result<Output>;
+    /// Runs `argv` to its end, with output streamed to the log. A non-zero exit is not an `Err`.
+    /// Never cuts dpkg off: cancelling only asks apt to stop at the next safe point. So also after
+    /// cancelling, the database tells what was done, not the caller's wish.
+    fn run(&self, argv: &[&str]) -> Result<Output>;
+    /// The same for steps that bring the system in order. They are not cancelled.
+    fn finish(&self, argv: &[&str]) -> Result<Output>;
     /// Runs quietly, for queries.
     fn query(&self, argv: &[&str]) -> Result<Output>;
     /// Called whenever packages may have been unpacked.
@@ -77,12 +76,40 @@ impl<'a> Apt<'a> {
     }
 
     pub fn update(&self) -> Result<()> {
-        self.runner.run(&["apt-get", "update"], Some(UPDATE_LIMIT))?.check("apt-get update").map(drop)
+        self.runner.run(&["apt-get", "update"])?.check("apt-get update").map(drop)
     }
 
-    /// Finishes packages that an interrupted run left half-configured.
-    pub fn configure_pending(&self) -> Result<()> {
-        self.runner.run(&["dpkg", "--configure", "-a"], Some(CONFIGURE_LIMIT))?.check("dpkg --configure").map(drop)
+    /// Brings the packages in order after an operation that was interrupted. Does nothing if
+    /// they are. An error names what is still incomplete.
+    pub fn repair(&self) -> Result<()> {
+        if self.runner.database().has_unfinished() { self.settle() } else { Ok(()) }
+    }
+
+    fn settle(&self) -> Result<()> {
+        let mut last = String::new();
+        // The second round is for what the first one made possible: apt refuses to work before
+        // dpkg has read its journal, and dpkg cannot configure what lacks a dependency.
+        for _ in 0..2 {
+            let damaged = self.runner.database().damaged().to_vec();
+            if !damaged.is_empty() {
+                // `dpkg --configure` ends with success and leaves these as they are.
+                let names: Vec<&str> = damaged.iter().map(String::as_str).filter(|n| is_safe_package_name(n)).collect();
+                last = self.runner.finish(&self.install_command(&["install", "--reinstall", "-y"], &names))?.text;
+                self.runner.after_unpack();
+            }
+            self.runner.finish(&self.install_command(&["--fix-broken", "install", "-y"], &[]))?;
+            self.runner.after_unpack();
+            let configured = self.runner.finish(&["dpkg", "--configure", "-a"])?;
+            if !self.runner.database().has_unfinished() {
+                return Ok(());
+            }
+            if !configured.success() {
+                last = configured.text;
+            }
+        }
+        let names = self.runner.database().unfinished().join(", ");
+        log::error!("incomplete packages: {names}\n{last}");
+        Err(Error::Incomplete(if names.is_empty() { "the package database".into() } else { names }))
     }
 
     /// Whether the package lists know this package.
@@ -98,29 +125,23 @@ impl<'a> Apt<'a> {
     /// scripts are fixed after unpacking, then apt completes missing dependencies and dpkg
     /// finishes the configuration. Success means dpkg lists every package as installed.
     fn install_once(&self, packages: &[&str]) -> Result<()> {
-        let first = self.runner.run(&self.install_command(&["install", "-y"], packages), None)?;
-        self.cancelled()?;
+        let first = self.runner.run(&self.install_command(&["install", "-y"], packages))?;
         self.runner.after_unpack();
-        let db = self.runner.database();
-        if first.success() && packages.iter().all(|p| db.is_installed(p)) && !db.has_unfinished() {
-            return Ok(());
+        let cancelled = self.runner.cancel_token().is_cancelled();
+        if self.runner.database().has_unfinished() || !(first.success() || cancelled) {
+            if let Err(e) = self.settle() {
+                // Another package may be the reason; the requested ones are judged below.
+                log::warn!("{e}");
+            }
         }
-        // The outcome of the repair is judged by the database below, not by its exit code.
-        let _ = self.runner.run(&self.install_command(&["--fix-broken", "install", "-y"], &[]), Some(FIX_LIMIT))?;
-        self.cancelled()?;
-        self.runner.after_unpack();
-        let configured = self.runner.run(&["dpkg", "--configure", "-a"], Some(CONFIGURE_LIMIT))?;
-        self.cancelled()?;
         let db = self.runner.database();
         let missing: Vec<&str> = packages.iter().copied().filter(|p| !db.is_installed(p)).collect();
-        if !missing.is_empty() {
-            return Err(Error::Command {
-                program: format!("installing {}", missing.join(", ")),
-                status: first.status.code(),
-                output: first.text,
-            });
+        if missing.is_empty() {
+            // Also when the wish to cancel came too late: the packages are there.
+            return Ok(());
         }
-        configured.check("dpkg --configure").map(drop)
+        self.cancelled()?;
+        Err(Error::Command { program: format!("installing {}", missing.join(", ")), status: first.status.code(), output: first.text })
     }
 
     /// Installs with the existing package lists and refreshes them only if that fails, so one
@@ -151,10 +172,10 @@ impl<'a> Apt<'a> {
 
     /// Upgrades specific packages even though they are installed already.
     pub fn upgrade(&self, packages: &[&str]) -> Result<()> {
-        let output = self.runner.run(&self.install_command(&["install", "--only-upgrade", "-y"], packages), None)?;
-        self.cancelled()?;
+        let output = self.runner.run(&self.install_command(&["install", "--only-upgrade", "-y"], packages))?;
         self.runner.after_unpack();
-        self.configure_pending()?;
+        self.repair()?;
+        self.cancelled()?;
         output.check("apt-get").map(drop)
     }
 
@@ -166,16 +187,21 @@ impl<'a> Apt<'a> {
         if let Some(needed) = planned_removals(&plan).find(|p| is_protected(p)) {
             return Err(Error::Invalid(format!("Removing {package} would also remove {needed}, which is required by DroidDesk")));
         }
-        let output = self.runner.run(&["apt-get", "remove", "-y", package], None)?;
-        self.cancelled()?;
+        let output = self.runner.run(&["apt-get", "remove", "-y", package])?;
         self.runner.after_unpack();
-        self.configure_pending()?;
+        if let Err(e) = self.repair() {
+            log::warn!("{e}");
+        }
+        if !self.is_installed(package) {
+            return Ok(());
+        }
+        self.cancelled()?;
         output.check("apt-get remove")?;
-        if self.is_installed(package) { Err(Error::other(format!("{package} is still installed"))) } else { Ok(()) }
+        Err(Error::other(format!("{package} is still installed")))
     }
 
     pub fn clean(&self) -> Result<()> {
-        self.runner.run(&["apt-get", "clean"], Some(UPDATE_LIMIT))?.check("apt-get clean").map(drop)
+        self.runner.run(&["apt-get", "clean"])?.check("apt-get clean").map(drop)
     }
 
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Package>> {
@@ -214,10 +240,12 @@ impl<'a> Apt<'a> {
         Ok(parse_upgradable(&text).into_iter().filter(|u| !self.runner.relocated() || !HELD.contains(&u.name.as_str())).collect())
     }
 
-    /// Upgrades everything except held packages. Returns how many remain outdated.
+    /// Upgrades everything except held packages. Returns how many remain outdated. Success also
+    /// means that every package is complete.
     pub fn upgrade_all(&self, progress: &dyn Progress) -> Result<usize> {
         progress.step(0.06, "Repairing interrupted package operations...");
-        if let Err(e) = self.configure_pending() {
+        if let Err(e) = self.repair() {
+            // Fresh lists may offer what is missing; `repair` below decides.
             log::warn!("{e}");
         }
         self.cancelled()?;
@@ -228,6 +256,7 @@ impl<'a> Apt<'a> {
         self.cancelled()?;
         let pending = self.upgradable()?;
         if pending.is_empty() {
+            self.repair()?;
             progress.step(1.0, "Everything is up to date");
             return Ok(0);
         }
@@ -297,12 +326,18 @@ mod tests {
         }
         fn step(&self, argv: &[&str]) -> Result<Output> {
             self.cancel.check()?;
+            self.perform(argv)
+        }
+        fn perform(&self, argv: &[&str]) -> Result<Output> {
             self.calls.lock().unwrap().push(argv.join(" "));
             let (code, effect) = self.script.lock().unwrap().pop().unwrap_or((0, ""));
             if let Some(status) = effect.strip_prefix("db:") {
                 std::fs::write(self.status_file(), status).unwrap();
             } else if effect == "cancel" {
                 self.cancel.cancel();
+            } else if effect == "cancel-half" {
+                self.cancel.cancel();
+                std::fs::write(self.status_file(), &HALF[3..]).unwrap();
             }
             Ok(Output { status: ExitStatus::from_raw(code << 8), text: effect.into() })
         }
@@ -314,8 +349,11 @@ mod tests {
         }
     }
     impl Runner for Fake {
-        fn run(&self, argv: &[&str], _: Option<Duration>) -> Result<Output> {
+        fn run(&self, argv: &[&str]) -> Result<Output> {
             self.step(argv)
+        }
+        fn finish(&self, argv: &[&str]) -> Result<Output> {
+            self.perform(argv)
         }
         fn query(&self, argv: &[&str]) -> Result<Output> {
             self.step(argv)
@@ -368,6 +406,49 @@ mod tests {
         assert_eq!(f.calls().len(), 1);
     }
 
+    const DAMAGED: &str = "db:Package: vlc\nStatus: install reinstreq half-installed\nVersion: 3\n";
+
+    /// `dpkg --configure -a` ends with success although it leaves such a package as it is, and
+    /// version 2.1.0 then reported that everything is up to date.
+    #[test]
+    fn a_package_that_was_cut_off_is_fetched_again() {
+        let f = Fake::new(&DAMAGED[3..], &[(0, VLC)]);
+        Apt::new(&f).repair().unwrap();
+        assert!(f.calls()[0].ends_with("install --reinstall -y vlc"), "{:?}", f.calls());
+        // Without network it stays damaged, and nothing may claim the contrary.
+        let f = Fake::new(&DAMAGED[3..], &[]);
+        let e = Apt::new(&f).repair().unwrap_err();
+        assert!(matches!(&e, Error::Incomplete(names) if names == "vlc"), "{e}");
+        let f = Fake::new(&DAMAGED[3..], &[]);
+        assert!(matches!(Apt::new(&f).upgrade_all(&NoProgress), Err(Error::Incomplete(_))));
+        // An operation that has nothing to do leaves everything alone.
+        let f = Fake::new(&VLC[3..], &[]);
+        Apt::new(&f).repair().unwrap();
+        assert!(f.calls().is_empty());
+    }
+
+    #[test]
+    fn an_interrupted_upgrade_is_not_a_success() {
+        let listing = "vlc/stable 3.1 aarch64 [upgradable from: 3.0]\n";
+        // update, list, upgrade that is cut off, and repairs that do not help.
+        let f = Fake::new(&VLC[3..], &[(0, ""), (0, listing), (0, DAMAGED)]);
+        assert!(matches!(Apt::new(&f).upgrade_all(&NoProgress), Err(Error::Incomplete(_))));
+    }
+
+    #[test]
+    fn cancelling_leaves_nothing_half_done() {
+        // apt stops after unpacking; what is unpacked still has to be configured.
+        let f = Fake::new("", &[(0, "")]);
+        *f.script.lock().unwrap() = vec![(0, VLC), (0, ""), (0, "cancel-half")];
+        let r = Apt::new(&f).install(&["vlc"], &NoProgress);
+        assert!(r.is_ok(), "it is installed, whatever was wished: {r:?}");
+        assert_eq!(f.calls().last().unwrap(), "dpkg --configure -a");
+        // And if it is not installed, the answer is "cancelled".
+        let f = Fake::new("", &[(0, "cancel-half"), (0, ""), (0, "db:")]);
+        assert!(Apt::new(&f).install(&["vlc"], &NoProgress).unwrap_err().is_cancelled());
+        assert_eq!(f.calls().len(), 3);
+    }
+
     #[test]
     fn bad_names_never_reach_apt() {
         let f = Fake::new("", &[]);
@@ -398,8 +479,11 @@ mod tests {
     fn a_real_distribution_gets_every_update() {
         struct Distribution(Fake);
         impl Runner for Distribution {
-            fn run(&self, argv: &[&str], limit: Option<Duration>) -> Result<Output> {
-                self.0.run(argv, limit)
+            fn run(&self, argv: &[&str]) -> Result<Output> {
+                self.0.run(argv)
+            }
+            fn finish(&self, argv: &[&str]) -> Result<Output> {
+                self.0.finish(argv)
             }
             fn query(&self, argv: &[&str]) -> Result<Output> {
                 self.0.query(argv)

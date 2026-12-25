@@ -4,7 +4,8 @@ use crate::protocol::StdoutProgress;
 use droiddesk_core::{fsutil, AppPaths, DesktopEnv, Error, IoContext, Result, RuntimeMode};
 use droiddesk_linux::aside::{self, State};
 use droiddesk_linux::{chroot, env, rootfs, snapshot};
-use droiddesk_process::{capture, tree, wait_until, CancelToken, CommandSpec, Service};
+use droiddesk_process::gentle::{self, PackageLock};
+use droiddesk_process::{capture, tree, PACKAGES_LIMIT, wait_until, CancelToken, CommandSpec, Service};
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::MetadataExt;
@@ -27,6 +28,7 @@ pub fn run(args: &[String]) -> Result<i32> {
     let root = paths.rootfs();
     match (command.as_str(), rest) {
         ("extract", [archive]) => {
+            refuse_while_packages_change(&paths)?;
             chroot::detach_leftovers(&root);
             rootfs::extract(Path::new(archive), &root, &StdoutProgress)?;
             rootfs::configure(&root, &paths)?;
@@ -43,14 +45,16 @@ pub fn run(args: &[String]) -> Result<i32> {
             Ok(0)
         }
         ("set-aside", []) => {
-            stop(&paths);
+            refuse_while_packages_change(&paths)?;
+            stop(&paths)?;
             if let Some(name) = aside::set_aside(&paths.files, RuntimeMode::Chroot)? {
                 println!("{name}");
             }
             Ok(0)
         }
         ("put-back", [name]) => {
-            stop(&paths);
+            refuse_while_packages_change(&paths)?;
+            stop(&paths)?;
             aside::put_back(&paths.files, name, RuntimeMode::Chroot).map(|_| 0)
         }
         ("delete-aside", [name]) => aside::delete(&paths.files, name, RuntimeMode::Chroot).map(|_| 0),
@@ -58,14 +62,11 @@ pub fn run(args: &[String]) -> Result<i32> {
             snapshot::recover_home(&root.join("root"))?;
             rootfs::refresh_dns(&root)?;
             chroot::enter(&root, &paths.x11_socket_dir(), live_session(&paths))?;
-            let mut env = env::chroot(Path::new(chroot::CLOSE_RANGE_SHIM).exists());
-            // apt's helpers must not talk to the session's display or bus while installing.
-            if program == "apt-get" || program == "dpkg" {
-                env.remove("DISPLAY");
-                env.remove("DBUS_SESSION_BUS_ADDRESS");
-            }
+            let env = env::chroot(Path::new(chroot::CLOSE_RANGE_SHIM).exists());
             Err(replace(CommandSpec::new(program).args(args.iter().cloned()).envs(&env)))
         }
+        ("shell", [id, line]) => shell(&paths, id, line),
+        ("package", [id, program, args @ ..]) => package(&paths, id, program, args),
         ("session", [desktop]) => session(&paths, DesktopEnv::from_id(desktop).unwrap_or_default()),
         ("wait-ready", [desktop, seconds]) => {
             let names = DesktopEnv::from_id(desktop).unwrap_or_default().ready_processes();
@@ -79,10 +80,7 @@ pub fn run(args: &[String]) -> Result<i32> {
             });
             Ok(i32::from(!(tree::all_running(names) && live_session(&paths).is_some())))
         }
-        ("stop", []) => {
-            stop(&paths);
-            Ok(0)
-        }
+        ("stop", []) => stop(&paths).map(|_| 0),
         ("marker", [desktop]) => fsutil::write(&paths.chroot_desktop_marker(), format!("{desktop}\n")).map(|_| 0),
         ("put", [source, target]) => put(&root, Path::new(source), target).map(|_| 0),
         ("pull", [staging, files @ ..]) => {
@@ -106,14 +104,16 @@ pub fn run(args: &[String]) -> Result<i32> {
             Ok(0)
         }
         ("restore", [name]) => {
-            stop(&paths);
+            refuse_while_packages_change(&paths)?;
+            stop(&paths)?;
             for package in snapshot::restore(&paths.snapshots(), name, &root.join("root"), RuntimeMode::Chroot)? {
                 println!("{package}");
             }
             Ok(0)
         }
         ("put-home-back", [name]) => {
-            stop(&paths);
+            refuse_while_packages_change(&paths)?;
+            stop(&paths)?;
             snapshot::put_home_back(&root.join("root"), name).map(|_| 0)
         }
         ("delete-home", [name]) => snapshot::delete_kept_home(&root.join("root"), name).map(|_| 0),
@@ -182,14 +182,92 @@ fn live_session(paths: &AppPaths) -> Option<i32> {
     tree::running_in_root(&paths.rootfs()).contains(&pid).then_some(pid)
 }
 
-/// Ends everything that runs inside the root filesystem; its mounts go away with it.
-fn stop(paths: &AppPaths) {
+/// Tells whether the user cancelled the operation `id`. Works also after the change of root,
+/// where the folder has no name any more.
+fn wish_to_cancel(paths: &AppPaths, id: &str) -> Result<impl Fn() -> bool> {
+    if !id.bytes().all(|c| c.is_ascii_digit() || c == b'-') {
+        return Err(Error::Invalid(format!("bad operation: {id}")));
+    }
+    let tmp = fs::File::open(paths.tmp()).context("open temporary folder")?;
+    let file = paths.cancel_file(id).file_name().unwrap_or_default().to_owned();
+    Ok(move || rustix::fs::statat(&tmp, &file, rustix::fs::AtFlags::SYMLINK_NOFOLLOW).is_ok())
+}
+
+/// A line of the terminal. The app cannot stop a root process, so this waits for its wish.
+fn shell(paths: &AppPaths, id: &str, line: &str) -> Result<i32> {
+    let cancelled = wish_to_cancel(paths, id)?;
     let root = paths.rootfs();
-    tree::terminate(&tree::running_in_root(&root), Duration::from_secs(2));
+    snapshot::recover_home(&root.join("root"))?;
+    rootfs::refresh_dns(&root)?;
+    chroot::enter(&root, &paths.x11_socket_dir(), live_session(paths))?;
+    let env = env::chroot(Path::new(chroot::CLOSE_RANGE_SHIM).exists());
+    let mut child = std::process::Command::new("bash").args(["-c", line]).env_clear().envs(&env).spawn().context("start the shell")?;
+    let pid = child.id() as i32;
+    loop {
+        if let Some(status) = child.try_wait().context("wait for the shell")? {
+            return Ok(status.code().unwrap_or(128));
+        }
+        if cancelled() {
+            gentle::finish_package_work(&|| tree::with_descendants(pid), PACKAGES_LIMIT)?;
+            tree::kill_tree(pid, Duration::from_millis(500));
+            child.wait().context("wait for the shell")?;
+            return Ok(130);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Runs a package tool to its end, also when the app, `su` or the desktop are gone by then.
+fn package(paths: &AppPaths, id: &str, program: &str, args: &[String]) -> Result<i32> {
+    if !["apt-get", "dpkg"].contains(&program) {
+        return Err(Error::Invalid(format!("not a package tool: {program}")));
+    }
+    let root = paths.rootfs();
+    // Signals for the terminal or the group of `su` do not reach us any more.
+    let _ = rustix::process::setsid();
+    let cancelled = wish_to_cancel(paths, id)?;
+    // If the app is gone, nobody reads this. The work goes on.
+    let say = |data: &[u8]| drop(std::io::stdout().write_all(data).and_then(|_| std::io::stdout().flush()));
+    let lock = PackageLock::wait(&paths.package_lock(), &cancelled, &mut || say(b"Waiting for the previous package operation...\n"))?;
+    let Some(_lock) = lock else { return Ok(130) };
+    snapshot::recover_home(&root.join("root"))?;
+    rootfs::refresh_dns(&root)?;
+    chroot::enter(&root, &paths.x11_socket_dir(), live_session(paths))?;
+    let mut env = env::chroot(Path::new(chroot::CLOSE_RANGE_SHIM).exists());
+    // apt's helpers must not talk to the session's display or bus while installing.
+    env.remove("DISPLAY");
+    env.remove("DBUS_SESSION_BUS_ADDRESS");
+    let output = gentle::run_package_tool(&CommandSpec::new(program).args(args.iter().cloned()).envs(&env), &cancelled, &mut |d| say(d))?;
+    Ok(output.status.code().unwrap_or(128))
+}
+
+/// The package operation that the helper supervises now, with everything that it started.
+fn supervised(paths: &AppPaths) -> Vec<i32> {
+    PackageLock::holder(&paths.package_lock()).map(tree::with_descendants).unwrap_or_default()
+}
+
+fn refuse_while_packages_change(paths: &AppPaths) -> Result<()> {
+    if PackageLock::holder(&paths.package_lock()).is_none() {
+        Ok(())
+    } else {
+        Err(Error::NotReady("Packages are being changed right now. Try again when that is done.".into()))
+    }
+}
+
+/// Ends everything that runs inside the root filesystem; its mounts go away with it. Package
+/// operations are not touched: ours goes on, and one that the user started finishes first.
+fn stop(paths: &AppPaths) -> Result<()> {
+    let root = paths.rootfs();
+    let running = || {
+        let ours = supervised(paths);
+        tree::running_in_root(&root).into_iter().filter(|p| !ours.contains(p)).collect::<Vec<_>>()
+    };
+    gentle::finish_package_work(&running, PACKAGES_LIMIT)?;
+    tree::terminate(&running(), Duration::from_secs(2));
     // A session that is still starting has children while it dies. On a slow or busy phone one
     // more round is not enough.
     for _ in 0..50 {
-        let pids = tree::running_in_root(&root);
+        let pids = running();
         if pids.is_empty() {
             break;
         }
@@ -198,6 +276,7 @@ fn stop(paths: &AppPaths) {
     }
     let _ = fs::remove_file(pid_file(paths));
     chroot::detach_leftovers(&paths.rootfs());
+    Ok(())
 }
 
 fn session(paths: &AppPaths, desktop: DesktopEnv) -> Result<i32> {
@@ -205,7 +284,7 @@ fn session(paths: &AppPaths, desktop: DesktopEnv) -> Result<i32> {
         return Err(Error::NotReady("the desktop is already running".into()));
     }
     // Daemons of a session that ended by logging out may still be around.
-    stop(paths);
+    stop(paths)?;
     let root = paths.rootfs();
     rootfs::configure(&root, paths)?;
     // Opened now, written once the namespace is complete: joining a half-built one is useless.

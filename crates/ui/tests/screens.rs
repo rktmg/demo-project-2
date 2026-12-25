@@ -222,6 +222,41 @@ fn tools_dock_and_snapshots() {
     assert!(rig.sees("Workspace"));
 }
 
+/// A half updated system once looked like a good one.
+#[test]
+fn an_interrupted_update_is_shown_until_it_is_repaired() {
+    let mut rig = Rig::new();
+    let status = rig.engine.platform().paths().prefix().join("var/lib/dpkg/status");
+    droiddesk_core::fsutil::write(&status, "Package: fonts\nStatus: install reinstreq half-installed\n").unwrap();
+    installed(&rig);
+    rig.tap("Apps");
+    rig.wait("warning", |r| {
+        r.settle();
+        r.sees("An installation was interrupted") && r.sees("Incomplete: fonts.")
+    });
+    shoot(&mut rig, "05b-incomplete");
+    rig.tap("Updates");
+    assert!(!rig.sees("Everything is up to date"));
+    // There is no apt on this pretend phone, so the repair fails and must say so.
+    rig.tap("Repair");
+    rig.wait("failure", |r| {
+        r.settle();
+        r.engine.model().package_task.is_none()
+    });
+    rig.wait("still there", |r| {
+        r.settle();
+        r.sees("An installation was interrupted")
+    });
+    let tone = rig.engine.model().notice.as_ref().map(|n| n.tone);
+    assert_eq!(tone, Some(droiddesk_runtime::model::Tone::Error));
+    droiddesk_core::fsutil::write(&status, "Package: fonts\nStatus: install ok installed\n").unwrap();
+    rig.engine.load_installed();
+    rig.wait("gone", |r| {
+        r.settle();
+        !r.sees("An installation was interrupted")
+    });
+}
+
 /// From the first tap to the last, with real files.
 #[test]
 fn a_restore_can_be_undone() {

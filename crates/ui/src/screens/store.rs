@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 use super::{home, scroll};
 use crate::app::{Actions, App, Confirm, StoreTab};
-use crate::theme::{Palette, ERROR, PRIMARY, SUCCESS};
+use crate::theme::{Palette, ERROR, PRIMARY, SUCCESS, WARNING};
 use crate::widgets::{self, Kind, Lead, Trail};
 use droiddesk_core::RuntimeMode;
 use droiddesk_package_manager::catalog::{self, FEATURED};
@@ -30,6 +30,8 @@ pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
     }
     if m.package_task.is_some() {
         home::package_task(ui, p, m, actions);
+    } else if let Some(names) = &m.store.incomplete {
+        incomplete(ui, p, names, actions);
     }
     match app.store_tab {
         StoreTab::Discover => discover(app, ui, p, m, actions),
@@ -117,6 +119,27 @@ fn discover(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
     });
 }
 
+/// Stays until it is true no more, so that nobody takes a half updated system for a good one.
+fn incomplete(ui: &mut Ui, p: &Palette, names: &[String], actions: &mut Actions) {
+    ui.add_space(4.0);
+    widgets::card(ui, p, |ui| {
+        ui.horizontal(|ui| {
+            widgets::glyph(ui, icon::WARNING_CIRCLE, 22.0, WARNING);
+            ui.label(RichText::new("An installation was interrupted").size(17.0));
+        });
+        let shown = names.iter().take(6).map(String::as_str).collect::<Vec<_>>().join(", ");
+        let text = match names.len() {
+            0 => "The package database has to be brought in order.".to_owned(),
+            n if n > 6 => format!("Incomplete: {shown} and {} more.", n - 6),
+            _ => format!("Incomplete: {shown}."),
+        };
+        widgets::wrapped(ui, RichText::new(text).size(14.0).color(p.muted));
+        if widgets::button(ui, p, "Repair", Kind::Primary, true).clicked() {
+            actions.push(Box::new(|a| a.engine.repair_packages()));
+        }
+    });
+}
+
 fn empty(ui: &mut Ui, p: &Palette, glyph: &str, title: &str, hint: &str) {
     ui.add_space(48.0);
     ui.vertical_centered(|ui| {
@@ -137,10 +160,10 @@ fn upgrades(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
             });
             return;
         }
-        if m.store.upgrades.is_empty() {
+        if m.store.upgrades.is_empty() && m.store.incomplete.is_none() {
             empty(ui, p, icon::CHECK_CIRCLE, "Everything is up to date", "Core desktop packages are updated with DroidDesk itself.");
             ui.add_space(12.0);
-        } else {
+        } else if !m.store.upgrades.is_empty() {
             ui.add_space(4.0);
             if widgets::button(ui, p, "Update all", Kind::Primary, idle).clicked() {
                 actions.push(Box::new(|a| a.engine.upgrade_all()));

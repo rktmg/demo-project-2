@@ -2,6 +2,7 @@
 //! Child processes: streaming output, cancellation, timeouts and whole-tree termination.
 #![forbid(unsafe_code)]
 
+pub mod gentle;
 pub mod tree;
 
 use droiddesk_core::{Error, IoContext, Result};
@@ -45,11 +46,14 @@ pub struct CommandSpec {
     pub env: Env,
     pub cwd: Option<PathBuf>,
     pub timeout: Option<Duration>,
+    /// Set for a program that supervises others as another user, whom we cannot signal: it stops
+    /// them when this file appears.
+    pub cancel_file: Option<PathBuf>,
 }
 
 impl CommandSpec {
     pub fn new(program: impl Into<PathBuf>) -> Self {
-        Self { program: program.into(), args: vec![], env: Env::new(), cwd: None, timeout: None }
+        Self { program: program.into(), args: vec![], env: Env::new(), cwd: None, timeout: None, cancel_file: None }
     }
     pub fn arg(mut self, arg: impl Into<String>) -> Self {
         self.args.push(arg.into());
@@ -73,6 +77,10 @@ impl CommandSpec {
     }
     pub fn timeout(mut self, limit: Duration) -> Self {
         self.timeout = Some(limit);
+        self
+    }
+    pub fn cancel_file(mut self, file: impl Into<PathBuf>) -> Self {
+        self.cancel_file = Some(file.into());
         self
     }
     pub fn name(&self) -> String {
@@ -106,6 +114,8 @@ impl CommandSpec {
 
 /// Output kept for error messages and parsing. Everything is also streamed to the caller.
 const KEEP: usize = 4 * 1024 * 1024;
+/// How long a package tool may take to come to its end before we give up waiting for it.
+pub const PACKAGES_LIMIT: Duration = Duration::from_secs(600);
 
 #[derive(Debug)]
 pub struct Output {
@@ -152,7 +162,8 @@ impl StdinHandle {
     }
 }
 
-/// Runs to completion, streaming merged output. Cancelling or timing out kills the whole tree.
+/// Runs to completion, streaming merged output. Cancelling or timing out kills the whole tree,
+/// except that a package tool in it finishes first.
 pub fn run(spec: &CommandSpec, cancel: &CancelToken, on_output: &mut dyn FnMut(&[u8])) -> Result<Output> {
     run_inner(spec, cancel, None, on_output)
 }
@@ -180,6 +191,7 @@ fn run_inner(
         *handle.slot() = child.stdin.take();
     }
     let rx = read_in_background(reader);
+    let mut asked = false;
     let deadline = spec.timeout.map(|t| Instant::now() + t);
     let mut kept: Vec<u8> = Vec::new();
     let mut take = |data: &[u8], on_output: &mut dyn FnMut(&[u8])| {
@@ -210,7 +222,14 @@ fn run_inner(
             }
         }
         if cancel.is_cancelled() {
-            break Err(Error::Cancelled);
+            match &spec.cancel_file {
+                Some(file) if !asked => {
+                    asked = true;
+                    droiddesk_core::fsutil::write(file, "")?;
+                }
+                Some(_) => {}
+                None => break Err(Error::Cancelled),
+            }
         }
         if deadline.is_some_and(|d| Instant::now() >= d) {
             break Err(Error::other(format!("{} did not finish in time", spec.name())));
@@ -219,7 +238,17 @@ fn run_inner(
     if let Some(handle) = handle {
         handle.close();
     }
+    if let (Some(file), true) = (&spec.cancel_file, asked) {
+        droiddesk_core::fsutil::remove_any(file)?;
+        result?;
+        return Err(Error::Cancelled);
+    }
     if result.is_err() {
+        let pid = child.id() as i32;
+        if let Err(e) = gentle::finish_package_work(&|| tree::with_descendants(pid), PACKAGES_LIMIT) {
+            log::error!("{}: {e}", spec.name());
+            return Err(e);
+        }
         tree::kill_tree(child.id() as i32, Duration::from_millis(500));
         let _ = child.wait();
     }
@@ -401,6 +430,23 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(10));
         let pid: i32 = std::fs::read_to_string(&pidfile).unwrap().trim().parse().unwrap();
         assert!(wait_until(Duration::from_secs(2), Duration::from_millis(20), &CancelToken::new(), || !tree::is_alive(pid)));
+    }
+
+    #[test]
+    fn a_supervisor_is_asked_instead_of_killed() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("cancel");
+        let spec = sh(&format!("while ! [ -e {} ]; do sleep 0.05; done; echo cleaned up", file.display())).cancel_file(&file);
+        let token = CancelToken::new();
+        let mut seen = vec![];
+        let t = token.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            t.cancel();
+        });
+        assert!(run(&spec, &token, &mut |d| seen.extend_from_slice(d)).unwrap_err().is_cancelled());
+        assert_eq!(seen, b"cleaned up\n");
+        assert!(!file.exists());
     }
 
     #[test]

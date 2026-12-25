@@ -5,7 +5,10 @@ mod common;
 
 use common::{inside, wait};
 use droiddesk_core::{DesktopEnv, Distro};
-use droiddesk_runtime::State;
+use droiddesk_runtime::model::{SessionState, Tone};
+use droiddesk_runtime::{Engine, State};
+use std::path::Path;
+use std::time::Duration;
 
 /// The app is another user than the owner of the system. Once, "I cannot look inside" was taken
 /// for "there is nothing", and the setup replaced the system with all files of the user.
@@ -67,4 +70,121 @@ fn a_snapshot_brings_everything_back() {
     wait(&engine, "deleted", 60, |m| m.snapshot_busy.is_none());
     assert_eq!(engine.model().kept_homes.len(), kept);
     engine.delete_snapshot(&newest);
+}
+
+/// A package whose installation takes a while, in a repository of its own inside the system.
+const REPOSITORY: &str = r#"
+set -e; cd /var/tmp; rm -rf dd-repo dd-pkg; mkdir -p dd-repo dd-pkg/DEBIAN dd-pkg/usr/share/dd-slow
+printf 'Package: dd-slow\nVersion: %s\nArchitecture: all\nMaintainer: t <t@t>\nDescription: test\n' "$V" > dd-pkg/DEBIAN/control
+printf '#!/bin/sh\nset -e\nrm -f /var/tmp/dd-done\nfor i in 1 2 3 4 5 6; do echo working $i; sleep 0.5; done\necho %s > /var/tmp/dd-done\n' "$V" > dd-pkg/DEBIAN/postinst
+chmod 755 dd-pkg/DEBIAN/postinst; echo "$V" > dd-pkg/usr/share/dd-slow/version
+dpkg-deb -b dd-pkg dd-repo/dd-slow.deb >/dev/null
+{ cat dd-pkg/DEBIAN/control; echo "Filename: ./dd-slow.deb"; echo "Size: $(stat -c %s dd-repo/dd-slow.deb)"; echo "SHA256: $(sha256sum dd-repo/dd-slow.deb | cut -d' ' -f1)"; } > dd-repo/Packages
+echo 'deb [trusted=yes] file:/var/tmp/dd-repo ./' > /etc/apt/sources.list.d/dd-test.list
+apt-get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/dd-test.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 >/dev/null
+rm -rf dd-pkg
+"#;
+
+fn publish(base: &Path, version: &str) {
+    inside(base, &format!("V={version}; {REPOSITORY}"));
+}
+
+fn withdraw(base: &Path) {
+    inside(base, "dpkg --purge --force-remove-reinstreq dd-slow; rm -rf /var/tmp/dd-* /etc/apt/sources.list.d/dd-test.list; apt-get update >/dev/null");
+}
+
+fn begin(engine: &Engine, base: &Path) {
+    withdraw(base);
+    publish(base, "1.0");
+    engine.install_package("dd-slow");
+    wait(engine, "script runs", 60, |m| m.package_task.as_ref().is_some_and(|t| t.task.log.as_str().contains("working 2")));
+}
+
+fn state_of(base: &Path) -> String {
+    inside(base, "cat /var/tmp/dd-done; dpkg-query -W -f '${db:Status-Abbrev}' dd-slow; dpkg --audit | wc -l")
+}
+
+/// "Stop" once killed dpkg together with the desktop.
+#[test]
+#[ignore = "needs root and an installed root filesystem; see docs/TESTING.md"]
+fn stopping_linux_leaves_package_work_alone() {
+    let (base, engine, _) = common::start();
+    begin(&engine, &base);
+    engine.stop_session();
+    wait(&engine, "stopped", 60, |m| m.session == SessionState::Stopped);
+    assert!(engine.model().package_task.is_some(), "the installation goes on");
+    // Nothing may take the system away from under it either.
+    let files = base.join("app/files");
+    let helper = format!("{h} root {f} {l} set-aside", h = base.join("lib/libdroiddesk_helper.so").display(), f = files.display(), l = base.join("lib").display());
+    assert!(!std::process::Command::new("su").args(["-c", &helper]).status().unwrap().success());
+    wait(&engine, "installed", 60, |m| m.package_task.is_none());
+    assert_eq!(engine.model().notice.as_ref().map(|n| n.tone), Some(Tone::Success));
+    assert_eq!(state_of(&base), "1.0\nii 0\n");
+
+    // The same for a package tool that the user started in a terminal.
+    publish(&base, "2.0");
+    engine.terminal_submit("apt-get install -y dd-slow");
+    wait(&engine, "script runs", 60, |m| m.terminal.log.as_str().contains("working 2"));
+    engine.stop_session();
+    wait(&engine, "stopped", 60, |m| m.session == SessionState::Stopped);
+    assert_eq!(state_of(&base), "2.0\nii 0\n");
+
+    // Ctrl-C in the terminal ends other programs at once, and lets dpkg finish.
+    publish(&base, "3.0");
+    engine.terminal_submit("apt-get install -y dd-slow");
+    wait(&engine, "script runs", 60, |m| m.terminal.log.as_str().contains("3.0") && m.terminal.log.as_str().matches("working 2").count() == 2);
+    engine.terminal_interrupt();
+    wait(&engine, "terminal", 60, |m| !m.terminal.running);
+    assert_eq!(state_of(&base), "3.0\nii 0\n");
+    engine.terminal_submit("sleep 987");
+    std::thread::sleep(Duration::from_millis(500));
+    engine.terminal_interrupt();
+    wait(&engine, "terminal", 5, |m| !m.terminal.running);
+    assert_eq!(inside(&base, "pgrep -f 'sleep [9]87' | wc -l"), "0\n");
+    withdraw(&base);
+}
+
+/// "Cancel" once claimed to have stopped an installation that went on, or cut it off.
+#[test]
+#[ignore = "needs root and an installed root filesystem; see docs/TESTING.md"]
+fn cancelling_tells_what_really_happened() {
+    let (base, engine, _) = common::start();
+    begin(&engine, &base);
+    engine.cancel_package_task();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(engine.model().package_task.is_some(), "dpkg finishes what it began");
+    wait(&engine, "ended", 60, |m| m.package_task.is_none());
+    // Too late to cancel: it is installed, and the message says so.
+    assert_eq!(engine.model().notice.as_ref().map(|n| (n.tone, n.text.contains("installed"))), Some((Tone::Success, true)));
+    assert_eq!(state_of(&base), "1.0\nii 0\n");
+    withdraw(&base);
+}
+
+/// An upgrade that was cut off once stayed broken while the app said "All packages updated".
+#[test]
+#[ignore = "needs root and an installed root filesystem; see docs/TESTING.md"]
+fn an_interrupted_upgrade_is_repaired_or_reported() {
+    let (base, engine, _) = common::start();
+    begin(&engine, &base);
+    wait(&engine, "installed", 60, |m| m.package_task.is_none());
+    // What dpkg writes before it replaces the files of a package.
+    const CUT_OFF: &str = "sed -i '/^Package: dd-slow$/,/^$/s/^Status: .*/Status: install reinstreq half-installed/' /var/lib/dpkg/status; rm -f /usr/share/dd-slow/version";
+    inside(&base, CUT_OFF);
+    engine.repair_packages();
+    wait(&engine, "repaired", 120, |m| m.package_task.is_none());
+    assert_eq!(engine.model().notice.as_ref().map(|n| n.tone), Some(Tone::Success));
+    assert_eq!(inside(&base, "cat /usr/share/dd-slow/version; dpkg --audit | wc -l"), "1.0\n0\n");
+
+    // The package cannot be fetched: every message has to be a failure.
+    inside(&base, CUT_OFF);
+    inside(&base, "mv /var/tmp/dd-repo/dd-slow.deb /var/tmp/dd-kept.deb; apt-get clean");
+    engine.upgrade_all();
+    wait(&engine, "ended", 600, |m| m.package_task.is_none());
+    let notice = engine.model().notice.as_ref().map(|n| (n.tone, n.text.clone())).unwrap();
+    assert!(notice.0 == Tone::Error && notice.1.contains("dd-slow"), "{notice:?}");
+    wait(&engine, "shown", 20, |m| m.store.incomplete.as_ref().is_some_and(|i| i == &["dd-slow"]));
+    inside(&base, "mv /var/tmp/dd-kept.deb /var/tmp/dd-repo/dd-slow.deb");
+    engine.repair_packages();
+    wait(&engine, "repaired", 120, |m| m.package_task.is_none() && m.store.incomplete.is_none());
+    withdraw(&base);
 }

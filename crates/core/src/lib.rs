@@ -28,6 +28,8 @@ pub enum Error {
     Network(String),
     /// The user cancelled the operation; not a failure worth retrying.
     Cancelled,
+    /// Packages that an operation left neither installed nor removed.
+    Incomplete(String),
     /// Rejected input (package name, archive entry, snapshot name...).
     Invalid(String),
     /// The runtime is not in a state where the request makes sense.
@@ -61,6 +63,9 @@ impl fmt::Display for Error {
             }
             Error::Network(m) => write!(f, "network error: {m}"),
             Error::Cancelled => f.write_str("operation cancelled"),
+            Error::Incomplete(names) => {
+                write!(f, "Not complete yet: {names}. Connect to the network and repair the packages under Apps, Updates.")
+            }
             Error::Invalid(m) | Error::NotReady(m) | Error::Other(m) => f.write_str(m),
         }
     }

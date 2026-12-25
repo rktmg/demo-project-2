@@ -464,6 +464,7 @@ dependencies = [
  "droiddesk-process",
  "droiddesk-security",
  "droiddesk-x11",
+ "rustix",
  "tempfile",
 ]
 

@@ -25,7 +25,12 @@ impl Package {
 pub struct Database {
     packages: BTreeMap<String, (Package, bool)>,
     info_dir: Option<PathBuf>,
-    unfinished: bool,
+    /// Neither installed nor removed: unpacked, half installed or not configured.
+    unfinished: Vec<String>,
+    /// Cut off while their files were replaced. Only a new copy of the package helps.
+    damaged: Vec<String>,
+    /// dpkg was ended before it could write down what it did.
+    journal: bool,
 }
 
 impl Database {
@@ -33,6 +38,8 @@ impl Database {
     pub fn read(status: &Path, info_dir: Option<PathBuf>) -> Self {
         let text = std::fs::read(status).map(|d| String::from_utf8_lossy(&d).into_owned()).unwrap_or_default();
         let mut db = Self { info_dir, ..Self::default() };
+        // dpkg empties this folder at the end of every run.
+        db.journal = std::fs::read_dir(status.with_file_name("updates")).is_ok_and(|mut d| d.next().is_some());
         for paragraph in text.split("\n\n") {
             let field = |name: &str| {
                 paragraph.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix(':')).map(str::trim).unwrap_or_default()
@@ -41,11 +48,16 @@ impl Database {
             if name.is_empty() {
                 continue;
             }
+            // "install reinstreq half-installed": what is wanted, a flag, what is.
+            let damaged = state.split(' ').nth(1) == Some("reinstreq");
             let state = state.rsplit(' ').next().unwrap_or_default();
-            if !matches!(state, "installed" | "not-installed" | "config-files") {
-                db.unfinished = true;
+            if damaged {
+                db.damaged.push(name.to_owned());
             }
-            let installed = state == "installed";
+            if damaged || !matches!(state, "installed" | "not-installed" | "config-files") {
+                db.unfinished.push(name.to_owned());
+            }
+            let installed = state == "installed" && !damaged;
             let description = field("Description").to_owned();
             let section = match field("Section") {
                 "" => category(name, &description).to_owned(),
@@ -72,9 +84,17 @@ impl Database {
         self.packages.get(name).is_some_and(|p| p.1)
     }
 
-    /// Some package is unpacked but not configured.
+    /// A package operation was cut off, or a package could not be configured.
     pub fn has_unfinished(&self) -> bool {
-        self.unfinished
+        self.journal || !self.unfinished.is_empty()
+    }
+
+    pub fn unfinished(&self) -> &[String] {
+        &self.unfinished
+    }
+
+    pub fn damaged(&self) -> &[String] {
+        &self.damaged
     }
 
     pub fn get(&self, name: &str) -> Option<Package> {
@@ -150,6 +170,26 @@ mod tests {
         let gimp = db.get("gimp").unwrap();
         assert_eq!((gimp.version.as_str(), gimp.gui, gimp.section.as_str()), ("3.0", true, "Development"));
         assert!(db.get("old").is_none());
+    }
+
+    #[test]
+    fn traces_of_an_interruption_are_seen() {
+        let d = tempfile::tempdir().unwrap();
+        let status = d.path().join("status");
+        std::fs::write(
+            &status,
+            "Package: font\nStatus: install reinstreq half-installed\n\nPackage: lib\nStatus: install reinstreq installed\n\nPackage: a\nStatus: install ok triggers-pending\n\nPackage: b\nStatus: hold ok installed\n",
+        )
+        .unwrap();
+        let db = Database::read(&status, None);
+        assert_eq!((db.damaged(), db.unfinished()), (&["font", "lib"].map(String::from)[..], &["font", "lib", "a"].map(String::from)[..]));
+        assert!(db.has_unfinished() && !db.is_installed("lib") && db.is_installed("b"));
+        // The database looks complete, but the last steps are only in the journal.
+        std::fs::write(&status, "Package: a\nStatus: install ok installed\n").unwrap();
+        std::fs::create_dir(d.path().join("updates")).unwrap();
+        assert!(!Database::read(&status, None).has_unfinished());
+        std::fs::write(d.path().join("updates/0001"), "").unwrap();
+        assert!(Database::read(&status, None).has_unfinished());
     }
 
     #[test]

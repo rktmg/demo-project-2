@@ -201,6 +201,12 @@ impl Engine {
                 m.version = version;
             });
             let _ = fsutil::remove_any(&e.inner.paths.files.join("usr-staging"));
+            // Wishes of an app process that Android ended; a new one may get its number.
+            for old in std::fs::read_dir(e.inner.paths.tmp()).into_iter().flatten().flatten() {
+                if old.file_name().to_string_lossy().starts_with("cancel-") {
+                    let _ = fsutil::remove_any(&old.path());
+                }
+            }
             e.refresh_now();
             let auto = e.settings().auto_start_desktop || open_desktop;
             if auto && e.model().is_set_up() {
@@ -224,6 +230,7 @@ impl Engine {
         let chroot = self.chroot();
         let (battery, home) = (self.inner.platform.battery_unrestricted(), self.inner.platform.is_home_app());
         let snapshots = snapshot::list(&self.inner.paths.snapshots());
+        self.load_installed();
         // First: it can make the root filesystem visible to us.
         let existing = self.existing(chroot);
         let asides = aside::list(&self.inner.paths.files);
@@ -412,7 +419,9 @@ impl Engine {
                 Ok(true) => {}
                 Ok(false) => log::warn!("showing the desktop although its panels were not seen in time"),
                 Err(error) => {
-                    e.stop_runtimes();
+                    if let Err(e2) = e.stop_runtimes() {
+                        log::error!("after a failed start: {e2}");
+                    }
                     e.inner.platform.keep_alive(false);
                     e.inner.platform.close_desktop();
                     e.notify(Tone::Error, format!("The desktop could not start: {error}"));
@@ -480,7 +489,11 @@ impl Engine {
         }
         self.inner.platform.close_desktop();
         self.spawn("stop-session", |e| {
-            e.stop_runtimes();
+            if let Err(error) = e.stop_runtimes() {
+                // Nothing was cut off, so the session is still there.
+                e.edit(|m| m.session = SessionState::Running);
+                return e.notify(Tone::Error, format!("Linux was not stopped: {error}"));
+            }
             e.inner.platform.stop_x_server();
             *lock(&e.inner.bridge) = None;
             if e.model().setup.is_none() && e.model().package_task.is_none() {
@@ -493,12 +506,12 @@ impl Engine {
         });
     }
 
-    fn stop_runtimes(&self) {
+    fn stop_runtimes(&self) -> Result<()> {
         // Not `self.chroot()`: that could show a superuser prompt just to stop nothing.
         if let Some(Some(c)) = self.inner.chroot.get() {
-            c.stop();
+            c.stop()?;
         }
-        self.inner.native.stop();
+        self.inner.native.stop()
     }
 
     // ── Packages ──
@@ -512,6 +525,7 @@ impl Engine {
             PackageAction::Install => format!("Preparing {name}..."),
             PackageAction::Remove => "Preparing removal...".into(),
             PackageAction::UpgradeAll => "Checking for updates...".into(),
+            PackageAction::Repair => "Looking for incomplete packages...".into(),
         };
         m.package_task = Some(PackageTask { action, package: package.into(), name: name.into(), task: Task::new(status) });
         drop(m);
@@ -591,11 +605,29 @@ impl Engine {
             let progress = e.package_progress();
             let result = e.with_apt(&cancel, &progress, |apt| apt.upgrade_all(&progress));
             e.edit(|m| m.store.upgrades_checked = false);
-            e.finish_package_task(result.map(|left| match left {
-                0 => "All packages updated".into(),
-                n => format!("{n} package(s) could not be updated"),
+            e.finish_package_task(result.and_then(|left| match left {
+                0 => Ok("All packages updated".into()),
+                n => Err(Error::other(format!("{n} package(s) could not be updated"))),
             }));
             e.check_upgrades(false);
+        });
+    }
+
+    /// Completes packages that an interrupted operation left behind.
+    pub fn repair_packages(&self) {
+        let Some(cancel) = self.begin_package_task(PackageAction::Repair, "", "packages") else { return };
+        self.spawn("repair-packages", move |e| {
+            let progress = e.package_progress();
+            progress.step(0.1, "Repairing packages...");
+            let result = e.with_apt(&cancel, &progress, |apt| {
+                apt.repair().or_else(|error| {
+                    log::warn!("{error}");
+                    // The lists may still name versions that the server does not have any more.
+                    apt.update()?;
+                    apt.repair()
+                })
+            });
+            e.finish_package_task(result.map(|()| "All packages are complete".into()));
         });
     }
 
@@ -604,7 +636,7 @@ impl Engine {
         self.edit(|m| {
             if let Some(p) = &mut m.package_task {
                 p.task.cancelling = true;
-                p.task.status = "Cancelling...".into();
+                p.task.status = "Stopping at the next safe point...".into();
             }
         });
     }
@@ -654,7 +686,11 @@ impl Engine {
                     ..Default::default()
                 });
             }
-            e.edit(|m| m.store.installed = installed);
+            let incomplete = db.has_unfinished().then(|| db.unfinished().to_vec());
+            e.edit(|m| {
+                m.store.installed = installed;
+                m.store.incomplete = incomplete;
+            });
         });
     }
 
@@ -735,7 +771,7 @@ impl Engine {
         let line = line.to_owned();
         self.spawn("terminal", move |e| {
             let spec = match e.chroot() {
-                Some(c) if c.is_rootfs_ready() => Some(c.command(&["bash", "-c", &line])),
+                Some(c) if c.is_rootfs_ready() => Some(c.shell(&line)),
                 Some(_) => None,
                 None => e.inner.native.is_bootstrapped().then(|| e.inner.native.command(&["bash", "-c", &line]).cwd(e.inner.paths.home())),
             };
@@ -875,10 +911,15 @@ impl Engine {
     /// Ends the session and returns when nothing runs any more.
     fn end_session_and_wait(&self) -> Result<()> {
         self.stop_session();
-        let ended = process::wait_until(Duration::from_secs(20), Duration::from_millis(100), &CancelToken::new(), || {
-            self.model().session == SessionState::Stopped
+        // Takes long only while a package tool of the user finishes.
+        process::wait_until(Duration::from_secs(900), Duration::from_millis(100), &CancelToken::new(), || {
+            self.model().session != SessionState::Stopping
         });
-        if ended { Ok(()) } else { Err(Error::NotReady("Linux is still stopping. Try again in a moment.".into())) }
+        if self.model().session == SessionState::Stopped {
+            Ok(())
+        } else {
+            Err(Error::NotReady("Linux could not be stopped. Try again in a moment.".into()))
+        }
     }
 
     /// One job at a time that changes the files of the system. `failed` begins the error message.
