@@ -100,7 +100,7 @@ impl Api {
         let mut api = Self::default();
         for i in 0..zip.len() {
             let mut f = zip.by_index(i).map_err(|e| e.to_string())?;
-            if f.name().ends_with(".class") {
+            if f.name().map_err(|e| format!("{}: {e}", jar.display()))?.ends_with(".class") {
                 let mut data = vec![];
                 f.read_to_end(&mut data).map_err(|e| e.to_string())?;
                 let (name, class) = parse_class(&data)?;

@@ -18,8 +18,9 @@ cargo xtask apk
 ```
 
 The result is `target/droiddesk.apk`, signed with a development key that is created on first
-use in `target/dev-key`. Android only updates an app with the same key; keep the file if you
-want to update your own test installations, or uninstall first.
+use in `target/dev-key`. Android only updates an app with the same key, so keep the file. **Do not
+uninstall an existing DroidDesk to make room for your build: that deletes its Linux system and all
+files in it.** Use another phone or an emulator for tests.
 
 | Command | Result |
 |---|---|

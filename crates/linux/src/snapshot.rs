@@ -578,7 +578,7 @@ fn unpack_old(archive: &Path, target: &Path, mode: RuntimeMode) -> Result<Vec<St
     let mut folders = vec![];
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(zip_err)?;
-        let Some(relative) = entry.name().strip_prefix("home/").filter(|r| !r.is_empty()).map(str::to_owned) else { continue };
+        let Some(relative) = entry.name().map_err(zip_err)?.strip_prefix("home/").filter(|r| !r.is_empty()).map(str::to_owned) else { continue };
         let out = security::safe_join(target, &relative)?;
         if entry.is_symlink() {
             let mut link = String::new();

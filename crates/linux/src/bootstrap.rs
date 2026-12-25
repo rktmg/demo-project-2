@@ -66,7 +66,7 @@ fn extract<R: Read + Seek>(source: R, target: &Path, progress: &dyn Progress) ->
     let count = zip.len();
     for i in 0..count {
         let mut entry = zip.by_index(i).map_err(|e| Error::other(format!("bootstrap entry {i}: {e}")))?;
-        let out = security::safe_join(target, entry.name())?;
+        let out = security::safe_join(target, &entry.name().map_err(|e| Error::other(format!("bootstrap entry {i}: {e}")))?)?;
         if entry.is_dir() {
             fs::create_dir_all(&out).context(format!("create {}", out.display()))?;
             continue;

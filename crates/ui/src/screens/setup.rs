@@ -101,6 +101,12 @@ fn options(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Act
                 }
             });
         }
+        if m.root_refused {
+            note(ui, WARNING, icon::WARNING, "This phone is rooted, but DroidDesk was not given root access. Without it, a Linux system that was installed with root cannot be seen here.");
+            if widgets::button(ui, p, "Ask for root again", Kind::Quiet, true).clicked() {
+                actions.push(Box::new(|a| a.engine.ask_root_again()));
+            }
+        }
         if rooted {
             widgets::section(ui, p, "System");
             if let Some(d) = widgets::segmented(ui, p, app.distro, &[(Distro::Ubuntu, "Ubuntu 24.04"), (Distro::Kali, "Kali Linux")]) {

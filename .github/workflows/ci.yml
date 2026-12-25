@@ -8,17 +8,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libgles2 libgl1-mesa-dri fonts-noto-core
-      - run: rustup component add clippy
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: rustup component add clippy rustfmt
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo test --workspace --locked
         env:
           EGL_PLATFORM: surfaceless
+      # Known weaknesses in the libraries that are built in.
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit
   apk:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - run: rustup target add aarch64-linux-android && rustup component add rust-src
       - run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" cargo xtask apk
+      - run: |
+          for v in 28 36; do
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-$v" > /dev/null
+            cargo xtask api "$ANDROID_HOME/platforms/android-$v/android.jar"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: droiddesk-development-build

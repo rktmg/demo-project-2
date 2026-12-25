@@ -58,7 +58,7 @@ impl Platform for Phone {
         let mut new = zip::ZipWriter::new(Cursor::new(vec![]));
         for i in 0..old.len() {
             let entry = old.by_index_raw(i).map_err(bad)?;
-            if entry.name() == "etc/apt/sources.list" {
+            if entry.name().map_err(bad)? == "etc/apt/sources.list" {
                 new.start_file("etc/apt/sources.list", zip::write::SimpleFileOptions::default()).map_err(bad)?;
                 new.write_all(repo::source(self.port).as_bytes()).context("write sources.list")?;
             } else {
@@ -140,7 +140,8 @@ fn session(engine: &Engine, paths: &AppPaths, desktop: DesktopEnv) {
     fsutil::remove_any(&paths.tmp().join("stub-session")).unwrap();
     engine.start_session();
     wait(engine, "desktop running", 90, |m| m.session != SessionState::Starting);
-    assert_eq!(engine.model().session, SessionState::Running, "{:?}", engine.model().notice);
+    let (session, notice) = (engine.model().session, engine.model().notice.clone());
+    assert_eq!(session, SessionState::Running, "{notice:?}");
     let report = std::fs::read_to_string(paths.tmp().join("stub-session")).unwrap();
     assert_eq!(report, format!("bus=ok\ndisplay=ok\ndesktop={}\n", desktop.xdg_name()));
     let folder = std::fs::read_to_string(paths.home().join(".local/share/applications/droiddesk-tools/droiddesk-folder-home.desktop")).unwrap();

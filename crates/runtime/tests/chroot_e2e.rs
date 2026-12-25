@@ -25,7 +25,8 @@ fn rooted_life_cycle() {
 
     engine.start_session();
     wait(&engine, "desktop running", 60, |m| m.session != SessionState::Starting);
-    assert_eq!(engine.model().session, SessionState::Running, "{:?}", engine.model().notice);
+    let (session, notice) = (engine.model().session, engine.model().notice.clone());
+    assert_eq!(session, SessionState::Running, "{notice:?}");
     std::thread::sleep(Duration::from_secs(8 * slow()));
     // QEMU's own threads keep an emulated program from joining the session's mount namespace.
     // What happens inside a running session can then not be looked at.
@@ -72,7 +73,9 @@ fn rooted_life_cycle() {
     if pending > 0 {
         engine.upgrade_all();
         wait(&engine, "updated", 3600, |m| m.package_task.is_none() && m.store.upgrades_checked);
-        assert_eq!(engine.model().store.upgrades, [], "{:?}", engine.model().notice);
+        // Read first: a failing comparison would wait for the model's lock while holding it.
+        let (left, notice) = (engine.model().store.upgrades.clone(), engine.model().notice.clone());
+        assert_eq!(left, [], "{notice:?}");
         assert_eq!(engine.model().session == SessionState::Running, !emulated());
     }
 

@@ -113,6 +113,8 @@ pub struct Model {
     pub renderer: &'static str,
     /// `None` until `su` was probed.
     pub root: Option<bool>,
+    /// There is a `su`, but it did not give root.
+    pub root_refused: bool,
     pub mode: RuntimeMode,
     pub desktop: Option<DesktopEnv>,
     pub distro: Option<Distro>,
@@ -152,6 +154,7 @@ impl Model {
             gpu: "Unknown GPU",
             renderer: "",
             root: None,
+            root_refused: false,
             mode: RuntimeMode::Native,
             desktop: None,
             distro: None,

@@ -207,9 +207,6 @@ fn manifest_tree() -> res::Element {
             "FOREGROUND_SERVICE",
             "WAKE_LOCK",
             "POST_NOTIFICATIONS",
-            // Lets Linux programs see shared storage once the user grants it in Settings.
-            "READ_EXTERNAL_STORAGE",
-            "WRITE_EXTERNAL_STORAGE",
             "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
             "REQUEST_INSTALL_PACKAGES",
         ]
@@ -356,5 +353,16 @@ mod tests {
         }
         let actions: Vec<_> = elements.iter().filter(|e| e.name == "action").map(|e| attribute(e, "name").unwrap()).collect();
         assert!(actions.iter().all(|a| a.contains("android.intent.action.MAIN")), "{actions:?}");
+    }
+
+    /// Every permission has a feature that uses it. The user's files on the phone are not among them.
+    #[test]
+    fn only_needed_permissions_are_declared() {
+        let tree = manifest_tree();
+        let mut elements = vec![];
+        all(&tree, &mut elements);
+        let permissions: Vec<_> = elements.iter().filter(|e| e.name == "uses-permission").map(|e| format!("{:?}", e.attributes)).collect();
+        assert_eq!(permissions.len(), 7);
+        assert!(!permissions.iter().any(|p| p.contains("STORAGE")), "{permissions:?}");
     }
 }

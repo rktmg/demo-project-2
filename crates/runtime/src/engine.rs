@@ -38,7 +38,9 @@ struct Inner {
     http: Http,
     model: Mutex<Model>,
     native: NativeRuntime,
-    chroot: OnceLock<Option<ChrootRuntime>>,
+    chroot: OnceLock<ChrootRuntime>,
+    /// `su` was asked in this run of the app and did not give root. Held while asking.
+    root_refused: Mutex<bool>,
     bridge: Mutex<Option<Bridge>>,
     /// Held by whoever uses apt or dpkg.
     packages: Mutex<()>,
@@ -97,6 +99,7 @@ impl Engine {
             http,
             model: Mutex::new(Model::new()),
             chroot: OnceLock::new(),
+            root_refused: Mutex::new(false),
             bridge: Mutex::default(),
             packages: Mutex::default(),
             setup_cancel: Mutex::default(),
@@ -156,13 +159,22 @@ impl Engine {
         if self.settings().root == RootPreference::Never {
             return None;
         }
-        self.inner
-            .chroot
-            .get_or_init(|| {
-                let su = security::su::find_su()?;
-                security::su::probe(&su, SU_LIMIT).then(|| ChrootRuntime::new(self.inner.platform.clone(), su))
-            })
-            .as_ref()
+        if let Some(c) = self.inner.chroot.get() {
+            return Some(c);
+        }
+        let mut refused = lock(&self.inner.root_refused);
+        if self.inner.chroot.get().is_none() && !*refused {
+            match security::su::find_su() {
+                Some(su) if security::su::probe(&su, SU_LIMIT) => {
+                    let _ = self.inner.chroot.set(ChrootRuntime::new(self.inner.platform.clone(), su));
+                }
+                su => {
+                    *refused = true;
+                    self.edit(|m| m.root_refused = su.is_some());
+                }
+            }
+        }
+        self.inner.chroot.get()
     }
 
     fn database(&self) -> Database {
@@ -290,6 +302,21 @@ impl Engine {
         });
     }
 
+    /// Asks for root once more, after the user refused it or missed the question.
+    pub fn ask_root_again(&self) {
+        self.edit(|m| m.root = None);
+        self.spawn("ask-root", |e| {
+            e.allow_root_question();
+            e.refresh_now();
+        });
+    }
+
+    fn allow_root_question(&self) {
+        self.update_settings(|s| s.root = RootPreference::Auto);
+        *lock(&self.inner.root_refused) = false;
+        self.edit(|m| m.root_refused = false);
+    }
+
     /// Installs Linux, or continues in the system that is there. If that cannot be used, nothing
     /// is changed and `setup_question` asks the user.
     pub fn start_setup(&self, use_root: bool, distro: Distro, desktop: DesktopEnv) {
@@ -328,8 +355,15 @@ impl Engine {
             let progress = TaskProgress { engine: e, select: |m| m.setup.as_mut() };
             let result = {
                 let _guard = lock(&e.inner.packages);
+                if use_root && e.inner.chroot.get().is_none() {
+                    e.allow_root_question();
+                }
                 let chroot = e.chroot();
                 let ready = match e.existing(chroot) {
+                    // Never the other system in its place without a word.
+                    _ if use_root && chroot.is_none() => Err(Error::NotReady(
+                        "Root access was refused, and nothing was installed. Allow DroidDesk in your superuser app and try again.".into(),
+                    )),
                     Ok(State::Unusable) if set_aside => match chroot {
                         Some(c) => c.set_aside(),
                         None => aside::set_aside(&e.inner.paths.files, RuntimeMode::Native).map(drop),
@@ -516,7 +550,7 @@ impl Engine {
 
     fn stop_runtimes(&self) -> Result<()> {
         // Not `self.chroot()`: that could show a superuser prompt just to stop nothing.
-        if let Some(Some(c)) = self.inner.chroot.get() {
+        if let Some(c) = self.inner.chroot.get() {
             c.stop()?;
         }
         self.inner.native.stop()
@@ -833,7 +867,7 @@ impl Engine {
     fn menu_dirs(&self) -> ([PathBuf; 2], PathBuf) {
         let paths = &self.inner.paths;
         let (home, usr) = match self.inner.chroot.get() {
-            Some(Some(_)) => (paths.rootfs().join("root"), paths.rootfs().join("usr")),
+            Some(_) => (paths.rootfs().join("root"), paths.rootfs().join("usr")),
             _ => (paths.home(), paths.prefix()),
         };
         ([usr.join("share/applications"), home.join(".local/share/applications")], usr.join("bin"))
