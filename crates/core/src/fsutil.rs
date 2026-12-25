@@ -32,23 +32,6 @@ pub fn write(path: &Path, data: impl AsRef<[u8]>) -> Result<()> {
     fs::write(path, data).context(format!("write {}", path.display()))
 }
 
-/// Swaps in new contents while keeping the permission bits. Uses a rename, so a program that
-/// is currently running from `path` keeps its old inode instead of failing with ETXTBSY.
-pub fn replace_contents(path: &Path, data: &[u8]) -> Result<()> {
-    let mode = fs::metadata(path)
-        .context(format!("stat {}", path.display()))?
-        .permissions();
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
-    let tmp = path.with_file_name(format!(".{name}.dd-new"));
-    let result = fs::write(&tmp, data)
-        .and_then(|_| fs::set_permissions(&tmp, mode))
-        .and_then(|_| fs::rename(&tmp, path));
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    result.context(format!("replace {}", path.display()))
-}
-
 /// Makes a rename or a new name in `dir` survive a sudden loss of power.
 pub fn sync_dir(dir: &Path) -> Result<()> {
     fs::File::open(dir)

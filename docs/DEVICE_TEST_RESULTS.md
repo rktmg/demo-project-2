@@ -2,7 +2,7 @@
 
 **No test has run on a phone.** No device, Android emulator or hardware virtualisation was available.
 This file holds the tests that need one, so that whoever has a phone can fill in the results. Results
-of simulations are in [RELEASE_AUDIT_2.1.0.md](RELEASE_AUDIT_2.1.0.md) and do not count here.
+of simulations are in [TESTING.md](TESTING.md) and do not count here.
 
 Status is PASS, FAIL, PARTIAL, BLOCKED or NOT TESTED. Everything below is BLOCKED for the same reason,
 so the column "Actual" is empty.
@@ -13,18 +13,18 @@ so the column "Actual" is empty.
    DroidDesk: Android deletes its Linux system.**
 2. A build with the development key cannot be installed over a published version. That is no fault.
    Use a phone without DroidDesk for it.
-3. For each test, write down phone, Android version, kind of root, and keep the output of
+3. For each test, write down phone and Android version, and keep the output of
    `adb logcat -s DroidDesk LorieNative`.
 
-At least two ARM64 phones are needed: one with root (Magisk or KernelSU), one without. One of them
-should have Android 9 or 10, the other Android 15 or later.
+At least two ARM64 phones without root are needed, one with Android 9 or 10 and one with Android 15 or
+later. One of them should have a Snapdragon processor.
 
-## Both phones
+## Every phone
 
 | ID | Test | Procedure | Expected | Actual | Status |
 |---|---|---|---|---|---|
 | DEV-01 | Installation and first start | `adb install`, open | Welcome screen, no crash | | BLOCKED |
-| DEV-02 | Setup from nothing | Install Linux with Xfce over Wi-Fi | Finishes; the desktop opens | | BLOCKED |
+| DEV-02 | **Installation from Ubuntu's own server** | "Install Ubuntu" with XFCE over Wi-Fi | The signature is accepted, it finishes; "Start desktop" shows it. Write down the time | | BLOCKED |
 | DEV-03 | Setup is cancelled and continued | Cancel in the middle, start again | Continues, finishes | | BLOCKED |
 | DEV-04 | Setup with the screen off | Lock the phone during the setup | Goes on; the notification shows progress | | BLOCKED |
 | DEV-05 | Touch, trackpad mode, keyboard, mouse | Try each in a text editor | Works | | BLOCKED |
@@ -39,39 +39,27 @@ should have Android 9 or 10, the other Android 15 or later.
 | DEV-14 | Languages | Nepali, Japanese, Chinese, Arabic | Names and joined letters are right | | BLOCKED |
 | DEV-15 | Memory and battery | `dumpsys meminfo`, `dumpsys batterystats` with an idle desktop | No growth, little use | | BLOCKED |
 
-## Phone with root
-
-| ID | Test | Procedure | Expected | Actual | Status |
-|---|---|---|---|---|---|
-| DEV-20 | **First setup of Ubuntu from Ubuntu's own server (B8, m7)** | No DroidDesk on the phone before | The signature is accepted, setup finishes | | BLOCKED |
-| DEV-21 | Root refused | Refuse in the superuser app, then allow | A clear message, "Ask for root again" works | | BLOCKED |
-| DEV-22 | App ends while the desktop runs (M1) | `adb shell am kill` or swipe it away, open again | Desktop is found, documents still open | | BLOCKED |
-| DEV-23 | Stop during an installation (B3) | Install GIMP, press Stop | GIMP is installed completely | | BLOCKED |
-| DEV-24 | Cancel (M3) | Cancel during the download, then during unpacking | Stops at once; finishes and says so | | BLOCKED |
-| DEV-25 | Power loss during an update (B4) | Hold the power key while it unpacks | "An installation was interrupted", Repair works | | BLOCKED |
-| DEV-26 | Snapshot and restore (B2) | Compare permissions of `.ssh` and a file with an unusual name | All the same | | BLOCKED |
-| DEV-27 | Update with airplane mode on (M2) | Update all | An error, not "up to date" | | BLOCKED |
-| DEV-28 | Node.js | Install, run a project, remove, install again | Works; the project stays | | BLOCKED |
-| DEV-29 | Kali | First setup | Finishes | | BLOCKED |
-| DEV-30 | SELinux | `dmesg` and `logcat` for `avc: denied` during all of these | Nothing that breaks a function | | BLOCKED |
-| DEV-31 | LXQt, MATE, KDE | Change the desktop, open terminal and file manager | Works | | BLOCKED |
-
-## Phone without root
-
-| ID | Test | Procedure | Expected | Actual | Status |
-|---|---|---|---|---|---|
-| DEV-40 | Setup from Termux's real servers | All four desktops | Finishes; the desktop opens | | BLOCKED |
-| DEV-41 | Programs may be started | Android 10 and later forbid it for newer apps; DroidDesk targets API 28 | Programs run | | BLOCKED |
-| DEV-42 | Android 12 and later limits child processes | Open many programs | Nothing disappears, or the app explains it | | BLOCKED |
-| DEV-43 | Graphics and sound | `glxinfo`, a video in Firefox | Hardware graphics on Adreno, sound | | BLOCKED |
-| DEV-44 | Node.js and npm | Install, run a project, remove, install again | Works | | BLOCKED |
-| DEV-45 | Snapshot and restore | As DEV-26 | All the same | | BLOCKED |
+| DEV-16 | Really without root | `adb shell ps -A -o USER,NAME` while the desktop runs | All of the app's user | | BLOCKED |
+| DEV-17 | Programs may be started | Android 10 and later forbid it for newer apps; DroidDesk targets API 28 | Programs run | | BLOCKED |
+| DEV-18 | SELinux and system call filter | `logcat` for `avc: denied` and `SIGSYS` during all of these | Nothing that breaks a function | | BLOCKED |
+| DEV-19 | App ends while the desktop runs | Swipe it away, open again | Desktop is found, documents still open | | BLOCKED |
+| DEV-20 | Force stop during the installation | Settings, Force stop; open again | "Continue installation" finishes | | BLOCKED |
+| DEV-21 | Power loss during an update | Hold the power key while it unpacks | "An installation was interrupted", Repair works | | BLOCKED |
+| DEV-22 | Airplane mode during the installation, then off | Try again | A clear message; continues | | BLOCKED |
+| DEV-23 | LXQt, MATE, KDE | Change the desktop, open terminal and file manager | Works | | BLOCKED |
+| DEV-24 | Android 12 and later limits child processes | KDE with several programs | Nothing disappears, or it is known what does | | BLOCKED |
+| DEV-25 | Sound | A video in Firefox; headphones in and out | Sound without gaps, in time with the picture | | BLOCKED |
+| DEV-26 | Microphone | Turn it on, record with `parecord` | Android asks once; Android's indicator shows only while it records | | BLOCKED |
+| DEV-27 | Graphics acceleration, Snapdragon only | Turn it on, restart the desktop, `glxinfo -B` | Names Adreno, or stays off with a message | | BLOCKED |
+| DEV-28 | Snapshot and restore | Compare permissions of `.ssh` and a file with an unusual name | All the same | | BLOCKED |
+| DEV-29 | Node.js, GCC, Python, Rust | From the store; run a project | Works | | BLOCKED |
+| DEV-30 | Firefox and VS Code | From the store | Install and open | | BLOCKED |
+| DEV-31 | Phone with 16 KB memory pages | Any of these | Starts | | BLOCKED |
 
 ## Upgrade, needs the release key
 
 | ID | Test | Procedure | Expected | Actual | Status |
 |---|---|---|---|---|---|
-| DEV-50 | 1.3.1 to this version, with root | Installed published APK with own files; list them with checksums before and after | Same files | | BLOCKED |
-| DEV-51 | 1.3.1 to this version, without root | As above | Same files | | BLOCKED |
-| DEV-52 | Repair of system files (m8) | After DEV-50: Storage, Repair | `su` works for another user, home untouched | | BLOCKED |
-| DEV-53 | 2.0.0 to this version | If a build with the release key exists | Same files | | BLOCKED |
+| DEV-50 | 1.3.1 to this version, with root | Installed published APK with own files; list them with checksums before and after | Same files; "From an earlier DroidDesk" copies them | | BLOCKED |
+| DEV-51 | 1.3.1 or 2.x without root | As above | Same files; copied; deleted only on request | | BLOCKED |
+| DEV-52 | Snapshot of 2.1.1 with root | Restore it | Files in the home folder | | BLOCKED |

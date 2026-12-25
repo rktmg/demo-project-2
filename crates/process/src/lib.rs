@@ -9,7 +9,7 @@ use droiddesk_core::{Error, IoContext, Result};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -155,6 +155,10 @@ impl Output {
 pub struct StdinHandle(Arc<Mutex<Option<ChildStdin>>>);
 
 impl StdinHandle {
+    pub fn is_open(&self) -> bool {
+        self.slot().is_some()
+    }
+
     fn slot(&self) -> std::sync::MutexGuard<'_, Option<ChildStdin>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -171,9 +175,6 @@ impl StdinHandle {
     }
     pub fn close(&self) {
         *self.slot() = None;
-    }
-    pub fn is_open(&self) -> bool {
-        self.slot().is_some()
     }
 }
 
@@ -413,12 +414,6 @@ pub fn describe(status: ExitStatus) -> String {
         (None, Some(signal)) => format!("signal {signal}"),
         _ => "unknown status".into(),
     }
-}
-
-/// Finds an executable by name in one directory.
-pub fn which_in(dir: &Path, name: &str) -> Option<PathBuf> {
-    let path = dir.join(name);
-    droiddesk_core::fsutil::is_executable(&path).then_some(path)
 }
 
 #[cfg(test)]

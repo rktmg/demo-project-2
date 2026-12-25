@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Quoting, escaping and terminal text handling.
 
-/// Quotes one argument for `su -c`, the only place DroidDesk still talks to a shell.
-pub fn shell_quote(input: &str) -> String {
-    format!("'{}'", input.replace('\'', r#"'"'"'"#))
-}
-
 pub fn xml_escape(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for c in value.chars() {
@@ -175,18 +170,6 @@ impl LogBuffer {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn quotes_survive_a_real_shell() {
-        for s in ["plain", "it's", "a'\"b $HOME `id` \\ \n x", ""] {
-            let out = std::process::Command::new("sh")
-                .arg("-c")
-                .arg(format!("printf %s {}", shell_quote(s)))
-                .output()
-                .unwrap();
-            assert_eq!(String::from_utf8(out.stdout).unwrap(), s);
-        }
-    }
 
     #[test]
     fn desktop_values_cannot_inject_keys() {

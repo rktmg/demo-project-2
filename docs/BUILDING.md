@@ -8,7 +8,8 @@ On Linux. Other systems should work for the APK but have not been tried.
   `rustup target add aarch64-linux-android && rustup component add rust-src`
 - Android NDK r27 or later, with `ANDROID_NDK_HOME` pointing to it
 
-Java, Gradle, the Android SDK, Flutter and CMake are not needed.
+The NDK's Clang also compiles PRoot from `vendor/proot`. Java, Gradle, the Android SDK, Flutter, Make and
+CMake are not needed.
 
 ## Build
 
@@ -25,11 +26,10 @@ files in it.** Use another phone or an emulator for tests.
 | Command | Result |
 |---|---|
 | `cargo xtask apk --key key.pem --cert cert.pem --out FILE` | APK with your key |
-| `cargo xtask termux` | `target/droiddesk-termux`, the command for the Termux app |
-| `cargo xtask shims` | The two objects used inside Ubuntu |
+| `cargo xtask host-tools` | `target/host-tools`: PRoot and the program inside Ubuntu for this computer, for tests |
+| `cargo xtask shims` | Only the program inside Ubuntu |
 | `cargo xtask licenses` | Updates the list of library licenses |
 | `cargo xtask api android.jar` | Compares every Android name with a version of Android, see [TESTING.md](TESTING.md) |
-| `cargo build --release -p droiddesk-cli` | On a Raspberry Pi: the USB monitor client |
 
 `cargo xtask shims`, which `apk` includes, compiles Rust's `core` with the `-Zbuild-std` option.
 `xtask` sets `RUSTC_BOOTSTRAP=1` for this step, so a stable toolchain works.

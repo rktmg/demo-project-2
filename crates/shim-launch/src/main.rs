@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! `droiddesk-launch <android.package | action:name>`
 //!
-//! Desktop launchers run this both in the relocated Termux userspace (bionic) and inside the
-//! Ubuntu/Kali chroot (glibc). A static, freestanding executable works in both. It connects to
-//! the app's abstract socket, sends one line and exits.
+//! Desktop launchers run this inside Ubuntu. It is a static program that needs no library there. It
+//! connects to the app's abstract socket, sends one line and exits.
 #![no_std]
 #![no_main]
 

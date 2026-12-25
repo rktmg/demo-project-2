@@ -188,46 +188,12 @@ pub fn with_traced(tracers: &[i32]) -> Vec<i32> {
     all
 }
 
-/// True when every name matches some visible process (first 15 bytes, like `pgrep -x`).
-pub fn all_running(names: &[&str]) -> bool {
-    let all: Vec<i32> = processes().into_iter().map(|(pid, _)| pid).collect();
-    all_among(&all, names)
-}
-
 /// The same for some of the processes.
 pub fn all_among(pids: &[i32], names: &[&str]) -> bool {
     let running: HashSet<String> = pids.iter().map(|pid| name(*pid)).collect();
     names
         .iter()
         .all(|n| running.contains(&n[..n.len().min(15)]))
-}
-
-/// Sends SIGKILL to programs installed below `dir` with one of these names. Limited to a
-/// directory so that a PC with its own desktop never loses it.
-pub fn kill_named_from(dir: &Path, names: &[&str]) {
-    for pid in running_from(dir, &HashSet::new()) {
-        let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
-        // The kernel keeps 15 characters.
-        if names
-            .iter()
-            .any(|n| n[..n.len().min(15)] == *comm.trim_end())
-        {
-            signal(pid, Signal::KILL);
-        }
-    }
-}
-
-/// Sends SIGKILL to every other process of ours whose command line contains `text`.
-pub fn kill_with_argument(text: &str) {
-    let own = std::process::id() as i32;
-    for (pid, _) in processes() {
-        if pid != own
-            && std::fs::read(format!("/proc/{pid}/cmdline"))
-                .is_ok_and(|c| String::from_utf8_lossy(&c).contains(text))
-        {
-            signal(pid, Signal::KILL);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -244,7 +210,6 @@ mod tests {
         std::thread::sleep(Duration::from_millis(50));
         assert_eq!(running_from(d.path(), &HashSet::new()), vec![pid]);
         assert!(running_from(d.path(), &HashSet::from([pid])).is_empty());
-        assert!(all_running(&["dd-sleeper"]) && !all_running(&["dd-sleeper", "no-such-proc"]));
         terminate(&[pid], Duration::from_secs(1));
         child.wait().unwrap();
         assert!(!is_alive(pid));
@@ -275,20 +240,5 @@ mod tests {
         // pid 0 (own group), -1 (everyone) and 1 must be ignored.
         terminate(&[0, -1, 1], Duration::ZERO);
         assert!(is_alive(std::process::id() as i32));
-    }
-
-    #[test]
-    fn killing_by_name_stays_inside_the_directory() {
-        let d = tempfile::tempdir().unwrap();
-        let exe = d.path().join("dd-named-prog");
-        std::fs::copy("/bin/sleep", &exe).unwrap();
-        let mut inside = std::process::Command::new(&exe).arg("30").spawn().unwrap();
-        let elsewhere = tempfile::tempdir().unwrap();
-        kill_named_from(elsewhere.path(), &["dd-named-prog"]);
-        kill_named_from(d.path(), &["other"]);
-        std::thread::sleep(Duration::from_millis(50));
-        assert!(inside.try_wait().unwrap().is_none(), "still running");
-        kill_named_from(d.path(), &["dd-named-prog"]);
-        assert!(!inside.wait().unwrap().success());
     }
 }

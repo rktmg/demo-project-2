@@ -198,7 +198,7 @@ pub fn peer(socket: impl AsFd) -> Result<Peer> {
     })
 }
 
-/// The app's own processes always; root only when the chroot runtime is in use.
+/// Only the app's own processes, to which Ubuntu's programs belong.
 ///
 /// The Flutter release accepted launch requests from every app on the device, because an
 /// abstract socket has no file permissions. The kernel-provided uid closes that hole.

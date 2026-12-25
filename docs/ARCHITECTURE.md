@@ -7,35 +7,36 @@
 │   │ JNI                      │  X11 fd    │   started by android    │
 │ android ── ui ── runtime     │◄──────────►│   control socket (x11)  │
 │   └── libXlorie.so (viewer)  │            └────────────┬────────────┘
-└──────────────┬───────────────┘                         │ X11 socket
-               │ starts                                  │
-   ┌───────────┴────────────┐                            │
-   │ without root           │ with root                  │
-   │ Termux programs        │ su ─► helper ─► chroot ────┤
-   │ + hook (LD_PRELOAD) ───┼────────────────────────────┘
-   └────────────────────────┘
+└───┬───────────────────┬──────┘                         │ X11 socket
+    │ starts            │ sound, two pipes                │
+┌───┴───────────────────┴─────────────────────────────────┴──────────┐
+│ PRoot (C), an ordinary child process                               │
+│   follows Ubuntu's programs and translates their paths             │
+│   ┌──────────────────────────────────────────────────────────────┐ │
+│   │ Ubuntu 24.04: D-Bus, PulseAudio, desktop, apt, your programs │ │
+│   └──────────────────────────────────────────────────────────────┘ │
+└────────────────────────────────────────────────────────────────────┘
 ```
+
+Everything runs as the one user that Android gave to the app. There is no other user and no privilege.
 
 | Crate | Contents | `unsafe` |
 |---|---|---|
 | `core` | Errors, paths, progress, file helpers | forbidden |
 | `config` | Settings and import of the old ones | none |
-| `security` | Name checks, checksums, peer identity, finding `su` | none |
+| `security` | Name checks, checksums, peer identity | none |
 | `process` | Running, streaming, cancelling and ending programs | none |
-| `linux` | Bootstrap, relocation, root file systems, desktop profiles, launchers, snapshots | none |
+| `linux` | Ubuntu's image and settings, PRoot's command line, desktop profiles, launchers, snapshots, systems of 1.x and 2.x | none |
 | `gpu` | Choice of driver and its environment | none |
 | `package-manager` | apt and dpkg | none |
 | `x11` | X server environment, connection hand-over, screen size | none |
 | `display` | Gestures, keys, scaling | none |
-| `runtime` | The engine: state, tasks, store, updates. Independent of Android through the `Platform` trait | none |
+| `runtime` | The engine: state, tasks, store, updates (`engine`); installation, packages and session (`ubuntu`); sound. Independent of Android through the `Platform` trait | none |
 | `ui` | Screens and overlay with egui; EGL in `render.rs`; the phone's fonts in `fonts.rs` | EGL and OpenGL ES calls, mapping font files |
-| `helper` | The only program that runs as root; also `dpkg` in the relocated system | none |
-| `hook` | Redirects paths inside Termux programs | libc interposition |
-| `shim-launch`, `shim-close-range` | Small objects used inside Ubuntu, without a C library | system calls |
+| `shim-launch` | The program inside Ubuntu that asks the app to open an Android app, without a C library | system calls |
 | `glue` | Declarations of the Java classes | forbidden |
-| `android` | JNI, activities, services, input | JNI pointers, windows, logging |
-| `cli` | `droiddesk` for Termux and Raspberry Pi | forbidden |
-| `xtask` | Build and packaging | none |
+| `android` | JNI, activities, services, input, AAudio | JNI pointers, windows, sound, logging |
+| `xtask` | Build and packaging, also of PRoot | none |
 
 Every `unsafe` block states why it is sound; Clippy rejects one that does not.
 
@@ -56,17 +57,59 @@ library. It therefore has its own process, which ends with the session. The app 
 socket in its private folder, both sides check the other's user id, and the connection is passed
 as a file descriptor.
 
-## Root
+## PRoot
 
-The app itself never runs as root. `su` starts exactly one program, the helper, with a fixed set
-of commands. It creates a private mount namespace, mounts what the system needs, changes root
-and runs the command. When the last process ends, the kernel removes the mounts.
+Android lets no app change its root folder, mount, or own files of several users. PRoot gives Ubuntu
+the impression of all that. It starts a program with `ptrace`, and before each system call that names a
+file it puts the real path in place of the one that the program believes in. `linux/src/proot.rs` holds
+the whole command line.
 
-## Without root
+- Ubuntu's programs believe to be root, because `apt` insists on it. The kernel knows only the app's
+  user, who can do nothing else.
+- PRoot answers the system calls that Android's filter forbids to apps.
+- Hard links, which Android forbids to apps, are imitated with symbolic links.
+- Some files of `/proc` that Android hides are replaced by made-up ones of an idle machine.
+- With PRoot everything ends that runs in it. A session is one PRoot process, so nothing can be left
+  behind. Its number is in `files/tmp/session.pid`: if Android ends the app and leaves the desktop
+  running, the next start finds it again.
 
-Termux's packages contain the path `/data/data/com.termux`. Text files are rewritten after
-installation; `dpkg` is started through the helper, which repeats this for new packages; paths
-inside programs are redirected by `hook` at run time.
+Translating costs time for each system call that names a file. Calculations run at full speed.
+PRoot is no wall: a program in Ubuntu has the rights of the app, no more and no less.
+
+PRoot and its loader are in the APK under the names `libproot.so` and `libproot-loader.so`, because
+Android unpacks only such names, into a folder from which programs may be started.
+
+## Where things are
+
+| Folder in the app's private storage | Content |
+|---|---|
+| `files/ubuntu` | Ubuntu. The home folder is `files/ubuntu/root` |
+| `files/ubuntu-previous-DATE` | A system that was set aside |
+| `files/tmp`, `files/tmp/u` | The X server's socket; `/tmp` of Ubuntu |
+| `files/snapshots`, `files/downloads`, `files/proc` | Snapshots; the image while it is loaded; stand-ins for `/proc` |
+| `files/rootfs`, `files/usr`, `files/home` | Systems of 1.x and 2.x. Only read, unless the user deletes one |
+
+## Installation
+
+`UbuntuRuntime::install` is a list of steps that each look at what is there already. So it can be
+repeated after any interruption, and changing the desktop is the same function. Ubuntu is unpacked
+beside its final place and moved there at the end. A desktop counts as installed only when dpkg lists
+every package as complete, its program is there and answers, and the file `etc/droiddesk-desktop` was
+written as the last step.
+
+## Sound
+
+PulseAudio in Ubuntu writes into a named pipe in `/tmp/pulse`. A thread of the app reads it and plays it
+with AAudio. The loudspeaker is open only while something is heard. The microphone goes the other way,
+through a second pipe that exists only if the user allowed it; the device is opened when a program
+empties the pipe, which means that it listens.
+
+## Graphics
+
+Programs draw with Mesa's llvmpipe on the processor. The APK also has Mesa's Turnip driver for Adreno,
+built for KGSL, the interface of Android's kernels. It is off. Where `/dev/kgsl-3d0` exists, the user can
+turn it on; it stays on only if `vulkaninfo` then finds the chip. OpenGL goes through Zink. Finished
+pictures reach the X server through memory.
 
 ## Drawing and battery
 

@@ -1,45 +1,39 @@
 # Upgrade compatibility
 
-What happens to an existing installation. "PC" means the app's engine and root helper on x86-64 with
-a real Ubuntu; **no upgrade was tried on a phone.** Evidence names files of the audit's archive.
-
-## From which version
-
-| From | With root | Without root |
-|---|---|---|
-| 1.3.1 | Linux system, home folder and settings are used as they are. PARTIAL: tested on a PC with data rebuilt in the shape of 1.3.1 | NOT TESTED: no old installation was available |
-| 2.0.0 | Same. PASS on a PC with an installation made by 2.0.0 itself | NOT TESTED |
-| 2.1.0 | Same. PASS on a PC: this is the system that all later tests used | PASS under emulation, with stand-ins for the desktop programs |
+What happens to an existing installation when version 3 replaces it. "PC" means the app's engine on
+x86-64; **no upgrade was tried on a phone.**
 
 **Signature.** Android accepts an upgrade only with the key of the installed version. Builds with the
 development key cannot replace a published version, and nobody should uninstall to get around this:
 Android deletes the Linux system then.
 
+## What version 3 does with older systems
+
+It never starts, changes or deletes them by itself. Ubuntu goes into a folder of its own.
+
+| Found on the phone | Offered |
+|---|---|
+| System installed by 1.3.1 with root. Its files belong to the app | Copy the home folder into Ubuntu |
+| System installed by 2.x with root. Its files belong to root | Nothing: an app without root can neither read nor delete them. **Make a snapshot before the update**, or copy the files with a file manager that has root access. The space becomes free only with "Clear storage" in Android's settings, which also deletes Ubuntu |
+| Termux system of 1.x or 2.x without root | Copy the home folder; delete the system, after a question |
+| Snapshots | Restore. From a system with root into the home folder, with the packages; from Termux into the folder `DroidDesk-2` |
+| Settings | Kept. Those about root and Kali are ignored |
+
 ## Tests
 
-| ID | Test | Environment | Procedure | Expected | Actual | Evidence | Status |
-|---|---|---|---|---|---|---|---|
-| COMP-01 | Opening an old system changes nothing | PC, 1.3.1 shape, 179,290 entries | Checksums, modes and owners before and after | Only settings | Only `droiddesk.json` was added | migration.log | PASS |
-| COMP-02 | Setup, start and stop in that system | PC | As above | Files stay | Home folder identical, with a name that is not UTF-8, a link and mode 0600. Gone: 366 downloaded installers in apt's cache, which the setup always clears | migration.log | PASS |
-| COMP-03 | Settings of 1.3.1 | PC | Old preference file | Taken over once | Theme and skipped update taken over | migration.log | PASS |
-| COMP-04 | Files that 1.3.1 unpacked with the wrong owner | PC | Storage, Repair | Offered, not done silently | 4,930 files corrected, all contents identical | m8.log | PASS |
-| COMP-05 | A system that the app cannot use | PC | Setup on a damaged or closed root folder | Never replaced | Asks; the old one is set aside and can be put back | B1.log, safety_final.log | PASS |
-| COMP-06 | Snapshots of 1.x, 2.0 and 2.1.0 | Unit test | Restore each kind | Restored | Restored. What the old version left out of them cannot come back | `snapshot.rs` | PASS |
-| COMP-07 | Installation made by 2.0.0 itself | PC, 148,435 entries | Set up, used and snapshotted with 2.0.0's own code, then opened and used with 2.1.1 | User data unchanged | Opening changed nothing. The first session updated two files with DroidDesk's own rules; own lines in `gtk.css` were kept | upgrade_200.log | PASS |
-| COMP-08 | Snapshot made by 2.0.0 | PC | Restore it with 2.1.1 | Restored, nothing lost | Restored. The file with a name that 2.0.0 could not store is missing in the snapshot, but still there in the home folder that was kept | upgrade_200.log | PASS |
-| COMP-09 | Upgrade of the APK on a phone | None | See [DEVICE_TEST_RESULTS.md](DEVICE_TEST_RESULTS.md), DEV-50 to DEV-53 | Data stays | | none | BLOCKED |
-
-## What changes for users of 2.1.0
-
-- Snapshots are now `.tar.gz` files. Version 2.1.0 cannot read them. New versions read both kinds.
-- Restoring a snapshot keeps the home folder that was there, until the user deletes it. That needs
-  space for a second home folder.
-- Shared storage: the permission is gone. Without root, `/sdcard` is closed to Linux even if it was
-  allowed by hand before. With root nothing changes.
-- Files in the app's folder, besides the known ones: `rootfs-previous-DATE` and `usr-previous-DATE`
-  (systems set aside), `.droiddesk-home-DATE` beside the home folder (kept homes).
+| ID | Test | Environment | Result | Status |
+|---|---|---|---|---|
+| COMP-01 | Opening, installing Ubuntu beside it, starting and stopping: checksums, modes and links of 179,000 old files before and after | PC, data rebuilt in the shape of 1.3.1 | Identical | PASS |
+| COMP-02 | Copy of a home folder with a name that is not UTF-8 | PC | 58 files, identical | PASS |
+| COMP-03 | Snapshot made by the code of 2.1.1 of a system with root | PC | Home folder and packages restored; the present home was kept and could be put back | PASS |
+| COMP-04 | Snapshot made by the code of 2.1.1 of a Termux system | PC | In a folder of its own, modes kept | PASS |
+| COMP-05 | A system that really belongs to root | PC | Named as such; copying and deleting refused with a reason; nothing changed | PASS |
+| COMP-06 | Snapshots of 1.3.1 and 2.0 (`.zip`) | Unit test | Restored | PASS |
+| COMP-07 | Old Termux system deleted on request | PC | Gone; nothing else changed | PASS |
+| COMP-08 | Upgrade of the APK on a phone | None | | BLOCKED, DEV-50 to DEV-52 |
 
 ## Going back
 
-Android does not install an older version over a newer one. Within Linux, single packages can go back
-if the earlier version can still be had; see M7 in the audit.
+Android does not install an older version over a newer one. The old systems stay complete, so an older
+version could use them again; but that needs an uninstallation, which deletes them. So there is no way
+back in practice. Within Ubuntu, single packages can go back if the earlier version can still be had.

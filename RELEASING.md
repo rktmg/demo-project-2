@@ -24,13 +24,13 @@ openssl pkcs12 -in release.p12 -nokeys -clcerts | openssl x509 -out cert.pem
 1. Work through [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) and the open points in
    [COMPLIANCE.md](COMPLIANCE.md).
 2. Run `cargo xtask api` with the `android.jar` of API 28 and of the newest Android.
-3. Set `version` under `[workspace.package]` in `Cargo.toml` and in both `shim` crates. The
-   version code follows from it: 2.1.3 becomes 20103.
+3. Set `version` under `[workspace.package]` in `Cargo.toml` and in `crates/shim-launch`. The
+   version code follows from it: 3.0.1 becomes 30001.
 4. `cargo xtask licenses` and `cargo test --workspace`
-5. `cargo xtask apk --key key.pem --cert cert.pem --out droiddesk-2.1.3.apk`
-6. `apksigner verify --print-certs droiddesk-2.1.3.apk`: compare the certificate with the
+5. `cargo xtask apk --key key.pem --cert cert.pem --out droiddesk-3.0.1.apk`
+6. `apksigner verify --print-certs droiddesk-3.0.1.apk`: compare the certificate with the
    previous release.
-7. Create the GitHub release `v2.1.3` with the APK as its first `.apk` file, `droiddesk-termux`,
-   and the source archive. The release notes appear in the app; keep them short.
+7. Create the GitHub release `v3.0.1` with the APK as its first `.apk` file and the
+   source archive. The release notes appear in the app; keep them short.
 
 Drafts and pre-releases are not offered to users.
