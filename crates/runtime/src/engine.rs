@@ -200,6 +200,10 @@ impl Engine {
             });
             // An unpacking that was cut off. The archive is unpacked again from its beginning.
             let _ = fsutil::remove_any(&e.inner.paths.files.join("ubuntu-staging"));
+            // A restore that was cut off while it exchanged the home folders.
+            if let Err(err) = snapshot::recover_home(&e.inner.paths.home()) {
+                log::error!("{err}");
+            }
             e.refresh_now();
             let auto = e.settings().auto_start_desktop || open_desktop;
             if auto && e.model().is_set_up() {
