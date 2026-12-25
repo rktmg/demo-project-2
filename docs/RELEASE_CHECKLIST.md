@@ -15,7 +15,7 @@ A release needs every box. The signed APK is made last. How to sign is in
 
 ## Needs the owner
 
-- [ ] **Tests on phones**: DEV-01 to DEV-29 and DEV-50 to DEV-52 in
+- [ ] **Tests on phones**: DEV-01 to DEV-31 and DEV-50 to DEV-52 in
       [DEVICE_TEST_RESULTS.md](DEVICE_TEST_RESULTS.md) must pass
 - [ ] **DEV-02 first of all.** It is the only proof that the check of the signature fits Ubuntu's real
       file, and that Android starts PRoot

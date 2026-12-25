@@ -6,8 +6,11 @@ cargo clippy --workspace --all-targets --all-features
 cargo fmt --all --check
 ```
 
-The tests run on a Linux PC without a phone or root. Some skip themselves when a tool is missing:
-`Xvfb` for the X11 query, OpenGL ES (`libegl1`, `libgles2`, Mesa) for drawing.
+These tests run on a Linux PC without a phone and without root. Some skip themselves when a tool is
+missing: `Xvfb` for the X11 query, OpenGL ES (`libegl1`, `libgles2`, Mesa) for drawing.
+
+**Nothing in this file is a result from a phone.** Tests that need one are in
+[DEVICE_TEST_RESULTS.md](DEVICE_TEST_RESULTS.md).
 
 ## What the tests cover
 
@@ -15,27 +18,18 @@ The tests run on a Linux PC without a phone or root. Some skip themselves when a
 |---|---|
 | Settings, names, checksums, archives, paths | Unit tests, including hostile input: `../`, symbolic links, oversized entries |
 | Processes | Real programs: output, cancelling, time limits, orphaned children |
-| Bootstrap | The real archive is unpacked and relocated |
-| `hook` | Loaded into real programs with `LD_PRELOAD` |
+| Sound | Pipes of a real PulseAudio format on one side, a stand-in for AAudio on the other |
 | Interface | `crates/ui/tests/screens.rs` taps on what is visible, as a person would, and checks the result |
 | Text | `text.rs` draws with Android 9's font list and samples of its fonts: joined letters, vowel signs, CJK and its national forms |
 | Screen readers | `screen_reader.rs` checks on every screen that each control has a name, a role and a place, and uses the app through them |
 | Packaging | Structure of DEX, manifest, resources, ZIP and signature |
-| Compliance | Checksums of the bundled files and the source of every bootstrap package are documented |
-| Termux command | The real program with recorded stand-ins for `apt-get`, `proot-distro` and others |
+| Compliance | Checksums of bundled files and of the source of PRoot and talloc are documented |
 
-Screenshots of all screens:
+Pictures of all screens:
 
 ```sh
 EGL_PLATFORM=surfaceless DROIDDESK_SHOTS=/tmp/shots cargo test -p droiddesk-ui
 ```
-
-## Rooted safety tests
-
-`crates/runtime/tests/chroot_safety.rs` tries what must never lose data: setup over an existing
-system, snapshots, Stop and Cancel during package work, a power loss, the end of the app. Prepare the
-folder `E` as described below, with an installed Xfce, and run
-`cargo test -p droiddesk-runtime --test chroot_safety -- --ignored --test-threads=1`.
 
 ## Android names
 
@@ -46,83 +40,96 @@ the accessibility library, with a version of Android and demands a version check
 cargo xtask api $ANDROID_HOME/platforms/android-28/android.jar
 ```
 
-## Rooted life cycle
+## With a real Ubuntu
 
-`crates/runtime/tests/chroot_e2e.rs` runs setup, updates, session, launchers, store, terminal,
-snapshots and stop against a real Ubuntu. Use a virtual machine that you can discard: it needs a `su`
-without a password.
+Two programs use the app's own code without its screens. They need an ordinary user, never root:
 
-1. Create a folder `E` with `app/files/tmp/.X11-unix`, `app/cache` and `bin`, owned by an
-   unprivileged user.
-2. Build for the PC: `cargo build --release -p droiddesk-helper -p droiddesk-hook`. Copy the
-   results to `E/lib/libdroiddesk_helper.so` and `libdroiddesk_hook.so`. Build both `shim` crates
-   for the PC's processor and copy them to `libdroiddesk_launch.so` and
-   `libdroiddesk_close_range.so`.
-3. Create a base system, `debootstrap noble base`, and pack it: `tar -C base -czf base.tar.gz .`
-4. Put a program `E/bin/su` in place that accepts `-c COMMAND` and runs it as root.
-5. Unpack: `E/lib/libdroiddesk_helper.so root E/app/files E/lib extract base.tar.gz`
-   This skips the download. The first setup of a phone is a different case, without any folder in
-   `E/app/files`; `crates/runtime/tests/first_setup.rs` covers what is special about it.
-6. Start `Xvfb :0 -screen 0 720x1600x24 -ac` and bind `/tmp/.X11-unix` to
-   `E/app/files/tmp/.X11-unix`.
-7. As the unprivileged user, with `E/bin` first in `PATH`:
-   `DROIDDESK_E2E=E cargo test -p droiddesk-runtime --test chroot_e2e -- --ignored --nocapture`
+- `crates/runtime/tests/ubuntu.rs`: one life cycle as a test, ignored by default.
+- `crates/runtime/examples/console.rs`: a command line for everything else. Commands follow each
+  other, for example `console BASE setup xfce4 start term 'id' stop`.
+
+1. `cargo xtask host-tools` builds PRoot and the launcher for the PC. Copy `target/host-tools` to
+   `BASE/lib` and the folder `assets` to `BASE/assets`.
+2. Create `BASE/app/files/tmp/.X11-unix` and `BASE/app/cache`. `BASE/app` belongs to the user.
+3. Start `Xvfb :5 -screen 0 1080x2160x24 -ac -nolisten tcp` and link its socket:
+   `ln /tmp/.X11-unix/X5 BASE/app/files/tmp/.X11-unix/X0`
+4. `cargo build -p droiddesk-runtime --example console`
+5. `DROIDDESK_LIVE=BASE cargo test -p droiddesk-runtime --test ubuntu -- --ignored --nocapture`
 
 `DROIDDESK_DESKTOP=lxqt`, `mate` or `kde` chooses another desktop.
-`DROIDDESK_SCREENSHOT=COMMAND` runs a command while the file manager is open.
 
-## Non-root life cycle, and Android 9 on a PC
+Where Ubuntu's own server cannot be reached, the image can come from a server of your own: build with
+`--features extra-ca`, name its certificate in `SSL_CERT_FILE` and the key that signed its
+`SHA256SUMS` in `DROIDDESK_TEST_IMAGE_KEY`. **The app is built without that feature** and accepts
+only Ubuntu's key.
 
-`crates/runtime/tests/native_e2e.rs` is an ARM64 Android program. It installs the real bootstrap,
-serves a small package repository to it and goes through setup, session, store, updates and removal
-with all four desktops. The packages contain stand-ins for the desktop programs. It works on a phone,
-from a folder that may contain programs, or on a PC in a folder with Android's C library:
+### As on Android 9
 
-1. Create a root folder `R` with `system/bin/linker64`, `system/lib64/libc.so`, `libm.so`, `libdl.so`,
-   `libc++.so`, `liblog.so` and an ARM64 `system/bin/sh`, from an image of the Android version to test.
-2. Register QEMU for ARM64 programs with the flags `OCF`
-   (`/proc/sys/fs/binfmt_misc/register`).
-3. Build: `cargo test --release --target aarch64-linux-android -p droiddesk-runtime --test native_e2e --no-run`
-4. Copy the program to `R/data/data/com.orailnoor.droiddesk/native_e2e`, the libraries from an APK to
-   `lib` beside it, and the files of `assets` to `assets`.
-5. In its own PID namespace, with `/proc` and `/dev` mounted, as an unprivileged user:
-   `chroot R /data/data/com.orailnoor.droiddesk/native_e2e`, with that folder in `DROIDDESK_NATIVE_E2E`.
+The same `console`, built for `aarch64-linux-android`, ran in a virtual machine with an ARM64 kernel:
+in a root folder with the C library of Android 9, as user 10123, without capabilities, with
+`no_new_privs` and with a system call filter made from Android 9's own lists. PRoot was the file from
+the APK. What this lacks is SELinux, Android's own services, a graphics chip and a phone's speed: QEMU
+translates every instruction, about 20 to 50 times slower.
 
-`chroot_e2e` can be built and run the same way with an ARM64 Ubuntu. Set `DROIDDESK_SLOW=6` then: it
-extends the time limits and skips looking into a running session, because QEMU's threads keep a
-program from joining a mount namespace.
+## Results for 3.0.0
 
-## Results for 2.1.1
+Checked on 25 December 2026 on Ubuntu 24.04. Every Linux program ran as user 10123 without a
+capability and with `no_new_privs`. The packages came from Ubuntu's own server. The base image was
+Ubuntu's own `ubuntu-base` in content, but was served by the test server and signed with a test key.
 
-Checked on 25 December 2026 on Ubuntu 24.04, x86-64. The full list with evidence is in
-[RELEASE_AUDIT_2.1.0.md](RELEASE_AUDIT_2.1.0.md).
+### PC, x86-64
 
 | Check | Result |
 |---|---|
-| `cargo test --workspace` | 229 passed, 8 need root or files |
-| `cargo fmt --check`; Clippy for PC, Android, both shims | Clean |
-| `cargo audit` | No known weakness |
-| Rooted safety tests, x86-64 | 6 of 6 |
-| Rooted life cycle, x86-64: XFCE, LXQt, MATE, KDE | Passed |
-| Rooted life cycle, **ARM64, Android 9 C library**: XFCE | Passed, with 63 real updates |
-| Non-root life cycle, **ARM64, Android 9 C library**: all four | Passed, with stand-ins for the desktop programs |
-| 326 Android names against API 28 and 37 | All exist or are behind a version check |
-| App layer inside a Java virtual machine with stand-ins | Screens, foreign intents, update answer worked |
+| Installation, terminal, file manager, typing, clipboard, turning, a kept setting, restart, stop: XFCE, LXQt, MATE, KDE | Passed. 2 to 5 minutes, 0.8 to 1.7 GB, 120 to 508 MB of memory |
+| Installation interrupted: cancelled at each stage, app killed, connection lost, damaged image, no space | A clear message each time; continued to the end |
+| App killed while the desktop runs | Desktop found again |
+| PRoot or X server killed, logout | Noticed; next start works |
+| 191 real updates: killed, cancelled, taken back | Repair, safe stop and going back work |
+| Git, Python, GCC, Clang, Rust, Node.js, npm, VLC, GIMP | Installed and used |
+| Snapshots, kept homes, bringing over a system of 1.3.1's shape (179,000 files) | Same checksums and permissions |
+| Sound and microphone, up to the call of AAudio | A tone arrives complete; the microphone opens only while a program listens |
+| OpenGL, OpenGL ES, Vulkan in software; Zink on a software Vulkan device | Pictures are right |
+
+### ARM64 kernel, Android 9 C library, Android 9 system call filter
+
+| Check | Result |
+|---|---|
+| Signed image: download, check, unpack | Passed |
+| XFCE: start, window with typed text, stop with nothing left | Passed, seen on a picture. Seven starts in a row worked |
+| File manager opened from the dock | Passed; see the known limit below |
+| Setup of a system whose packages were already there | Passed |
+| Installing Git and htop from the store, a commit and a clone | Passed |
+| Python with TLS, PulseAudio client, Android launcher, `dpkg --audit`, snapshot | Passed |
+| All packages of XFCE installed there from nothing | ARM_FRESH |
+| LXQt, MATE, KDE | Not run on ARM64 |
+
+It found one fault, now fixed: PRoot's own answer to `statx` lacked fields, so `stat -c %F` called
+every file empty. PCs do not show this, because their kernel answers.
+
+**Known limit:** XFCE ignores a tap on its dock while the dock is still loading. On a PC this happened
+only under heavy load in the first seconds; with emulation it lasted about half a minute.
+
+### The code
+
+| Check | Result |
+|---|---|
+| `cargo test --workspace` | TESTS |
+| `cargo fmt --check`; Clippy for PC, Android and the launcher | Clean |
+| `cargo audit` | No known weakness in 265 dependencies |
+| 333 Android names against API 28 and 37 | All exist or are behind a version check |
 | Test APK: `aapt`, `zipalign`, `apksigner` | Accepted; signature scheme v2, development key |
+| Two builds in different folders with the same key | The same file |
+| The app inside a Java virtual machine with stand-ins: tap on "Install Ubuntu" to the desktop | Worked; a simulation |
 
 The Java test harness is not part of the repository, because it is Java code.
 
 ## Not tested
 
-- Anything on a phone, including start-up, permissions, background limits and SELinux
-- The real `libXlorie.so`, any GPU, any sound, TalkBack
-- Real desktop programs from Termux's repositories
-- The setup from Ubuntu's own server with its real signature, the Kali image, Android's update installer
+- **Anything on a phone**: start-up, SELinux, permissions, background limits, battery, real speed
+- The image and signature from `cdimage.ubuntu.com`; the server could not be reached
+- The real `libXlorie.so`, any graphics chip and the Adreno driver, AAudio, TalkBack
+- Firefox and VS Code from their makers' repositories
+- Android's update installer, an update with the release key
 
-## Device checklist
-
-The tests for phones, with a place for their results, are in
-[DEVICE_TEST_RESULTS.md](DEVICE_TEST_RESULTS.md). What a release needs is in
-[RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
-
-`adb logcat -s DroidDesk LorieNative` shows what the app does.
+`adb logcat -s DroidDesk LorieNative` shows what the app does on a phone.

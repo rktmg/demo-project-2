@@ -28,15 +28,21 @@ source here and build the app again.
 
 A test compares the files with this checksum, which is that of the sorted list of their checksums
 (`find vendor/proot/src vendor/talloc/talloc.? -type f | LC_ALL=C sort | xargs sha256sum | sha256sum`):
-`7b6b40d0e359d648351a3bf82dde3f34735e219b6e2d276ca45a8583000d10c2`
+`a7c8ce6748adea44c43db1ab6b8d5b0bd43c443ee9400e3918289ca738b31524`
 
-## The change
+## The changes
 
-`droiddesk.patch` beside this file is the whole difference to the archive, in
-`src/extension/link2symlink/link2symlink.c`, made on 25 December 2026 (GPL-2.0-or-later like the file).
+`droiddesk.patch` beside this file is the whole difference to the archive, made on 25 December 2026
+(GPL-2.0-or-later like the files).
+
+**`src/extension/link2symlink/link2symlink.c`: names of links.**
 
 Android lets no app create hard links, so PRoot imitates them. The number of links is a part of the
 real file's name, and that name changes with it. A program with several threads that removes one name
 and uses another at the same moment was told that the file does not exist. `npm install` failed that
 way almost every time. The old name now stays for half a second as a link to the new one, both are
 exchanged in one step, and a thread that is on its way to the file gets a millisecond to arrive.
+
+**`src/tracee/statx.c`: complete answers.** Android 9 forbids `statx`, so PRoot answers it. It filled in
+only the fields a program asked for. Linux fills in all basic ones, and programs count on that:
+`stat -c %F` called every file empty. PRoot now does the same as Linux.

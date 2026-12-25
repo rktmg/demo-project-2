@@ -38,7 +38,6 @@ later. One of them should have a Snapdragon processor.
 | DEV-13 | TalkBack | Set up, start and stop without looking | Possible | | BLOCKED |
 | DEV-14 | Languages | Nepali, Japanese, Chinese, Arabic | Names and joined letters are right | | BLOCKED |
 | DEV-15 | Memory and battery | `dumpsys meminfo`, `dumpsys batterystats` with an idle desktop | No growth, little use | | BLOCKED |
-
 | DEV-16 | Really without root | `adb shell ps -A -o USER,NAME` while the desktop runs | All of the app's user | | BLOCKED |
 | DEV-17 | Programs may be started | Android 10 and later forbid it for newer apps; DroidDesk targets API 28 | Programs run | | BLOCKED |
 | DEV-18 | SELinux and system call filter | `logcat` for `avc: denied` and `SIGSYS` during all of these | Nothing that breaks a function | | BLOCKED |

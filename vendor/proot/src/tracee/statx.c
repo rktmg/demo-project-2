@@ -130,56 +130,25 @@ int handle_statx_syscall(Tracee *tracee, bool from_sigsys) {
 		}
 
 		/* Translate results from stat to statx */
-		state.statx_buf.stx_mask = (
-			mask & (
-				STATX_TYPE |
-				STATX_MODE |
-				STATX_NLINK |
-				STATX_UID |
-				STATX_GID |
-				STATX_ATIME |
-				STATX_MTIME |
-				STATX_CTIME |
-				STATX_INO |
-				STATX_SIZE |
-				STATX_BLOCKS |
-				STATX_BTIME
-			)
-		);
+		/* The kernel fills in the basic fields whatever was asked for,
+		 * and programs count on it: coreutils' "stat -c %F" asks for
+		 * the mode only, then calls a file empty if its size is 0.  */
+		mask |= STATX_BASIC_STATS;
+		state.statx_buf.stx_mask = mask & (STATX_BASIC_STATS | STATX_BTIME);
 		state.statx_buf.stx_blksize = stat_buf.st_blksize;
-		if (mask & (STATX_TYPE | STATX_MODE)) {
-			state.statx_buf.stx_mode = stat_buf.st_mode;
-		}
-		if (mask & STATX_NLINK) {
-			state.statx_buf.stx_nlink = stat_buf.st_nlink;
-		}
-		if (mask & STATX_UID) {
-			state.statx_buf.stx_uid = stat_buf.st_uid;
-		}
-		if (mask & STATX_GID) {
-			state.statx_buf.stx_gid = stat_buf.st_gid;
-		}
-		if (mask & STATX_ATIME) {
-			state.statx_buf.stx_atime.tv_sec = stat_buf.st_atim.tv_sec;
-			state.statx_buf.stx_atime.tv_nsec = stat_buf.st_atim.tv_nsec;
-		}
-		if (mask & STATX_MTIME) {
-			state.statx_buf.stx_mtime.tv_sec = stat_buf.st_mtim.tv_sec;
-			state.statx_buf.stx_mtime.tv_nsec = stat_buf.st_mtim.tv_nsec;
-		}
-		if (mask & STATX_CTIME) {
-			state.statx_buf.stx_ctime.tv_sec = stat_buf.st_ctim.tv_sec;
-			state.statx_buf.stx_ctime.tv_nsec = stat_buf.st_ctim.tv_nsec;
-		}
-		if (mask & STATX_INO) {
-			state.statx_buf.stx_ino = stat_buf.st_ino;
-		}
-		if (mask & STATX_SIZE) {
-			state.statx_buf.stx_size = stat_buf.st_size;
-		}
-		if (mask & STATX_BLOCKS) {
-			state.statx_buf.stx_blocks = stat_buf.st_blocks;
-		}
+		state.statx_buf.stx_mode = stat_buf.st_mode;
+		state.statx_buf.stx_nlink = stat_buf.st_nlink;
+		state.statx_buf.stx_uid = stat_buf.st_uid;
+		state.statx_buf.stx_gid = stat_buf.st_gid;
+		state.statx_buf.stx_atime.tv_sec = stat_buf.st_atim.tv_sec;
+		state.statx_buf.stx_atime.tv_nsec = stat_buf.st_atim.tv_nsec;
+		state.statx_buf.stx_mtime.tv_sec = stat_buf.st_mtim.tv_sec;
+		state.statx_buf.stx_mtime.tv_nsec = stat_buf.st_mtim.tv_nsec;
+		state.statx_buf.stx_ctime.tv_sec = stat_buf.st_ctim.tv_sec;
+		state.statx_buf.stx_ctime.tv_nsec = stat_buf.st_ctim.tv_nsec;
+		state.statx_buf.stx_ino = stat_buf.st_ino;
+		state.statx_buf.stx_size = stat_buf.st_size;
+		state.statx_buf.stx_blocks = stat_buf.st_blocks;
 		if (mask & STATX_BTIME) {
 			// stat() doesn't expose this, take ctime
 			state.statx_buf.stx_btime.tv_sec = stat_buf.st_ctim.tv_sec;
