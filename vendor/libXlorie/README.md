@@ -50,8 +50,8 @@ Submodules in `app/src/main/cpp` at that commit:
 
 ## How this was found
 
-Nobody recorded the build. On 25 December 2026 the file was compared with the project's history.
-It entered DroidDesk's repository on 16 July 2026.
+Nobody recorded the build. On 25 and 26 December 2026 the file was compared with the project's history.
+It entered DroidDesk's repository on 9 July 2026 and got its present form on 16 July.
 
 1. All texts that commit `455aeee7` added are in the file, and the ones it removed are not.
 2. Of the 14 texts that commit `1b86096d` (12 July) added, only one common word is there. The file is
@@ -68,10 +68,44 @@ It entered DroidDesk's repository on 16 July 2026.
    same, except for the compiler's. Both ask Android for the same functions, but for two that belong to
    the compiler, and export the same functions, but for one of pixman's for the processor's vector unit,
    which that build left out. It ran an XFCE desktop like the shipped file.
-7. The paths in the file, `/home/runner/work/termux-x11/termux-x11/…`, show that GitHub Actions built it, in a
-   repository named `termux-x11`. The change is not in the original one, so this was a copy, and none is
-   public under the name of DroidDesk's owner.
 
-This proves the version and finds that change. The machine code is not identical, because the
-compiler was another. DroidDesk sets `TMPDIR` before it starts the server, so the change has no effect, and an
-unmodified build of the commit can take the file's place.
+## Who built it
+
+Everything found points to Termux:X11's own GitHub Actions, <https://github.com/termux/termux-x11>, for both the
+source and the build. One text in the finished file was changed afterwards for DroidDesk. An earlier version
+of this page assumed a separate, unpublished copy of the repository; nothing supports that.
+
+The history of <https://github.com/orailnoor/DroidDesk> holds two versions of the file,
+`app/android/app/src/main/jniLibs/arm64-v8a/libXlorie.so`:
+
+| Commit of DroidDesk | Date | SHA-256 |
+|---|---|---|
+| `85758ac` | 9 July 2026 | `568a4ab5337ebfb8281e71b3eb32f8a5c682db139a758068519ce5f8d37c75f7` |
+| `bf131a8` | 16 July 2026 | `36dad3cb3637e8d33d5deb26c4d8805582884b45cc1db3aff2cbc5f9fd2651a6`, the file in use |
+
+1. Both have the same size, 3,511,584 bytes, and the same build ID. A linker computes the build ID from
+   the content, so two builds with different content cannot share it.
+2. They differ in one text at `0x51a5a`: `/data/data/com.termux/files/usr/tmp` in the first,
+   `/data/data/com.orailnoor.droiddesk` and a zero byte in the second. Exchanging that text in either
+   file gives the checksum of the other:
+
+   ```sh
+   git show 85758ac:app/android/app/src/main/jniLibs/arm64-v8a/libXlorie.so |
+     perl -pe 's#/data/data/com\.termux/files/usr/tmp#/data/data/com.orailnoor.droiddesk\0#' | sha256sum
+   ```
+3. So the first file has no change of DroidDesk's at all. `droiddesk.patch` is the same change as source.
+4. The paths in it begin with `/home/runner/work/termux-x11/termux-x11`. That is where GitHub Actions puts a
+   repository named `termux-x11`. The workflow there is `.github/workflows/debug_build.yml`, which runs
+   `./gradlew assembleDebug` for each commit and offers the result as "nightly".
+5. The Java files that came with the first version are Termux:X11's of that week.
+
+DroidDesk sets `TMPDIR` before it starts the server, so the changed text is never used, and an unmodified
+build of the commit can take the file's place.
+
+## What is not proven
+
+- **The original download was not compared.** "Nightly" only keeps the newest build, and the list of past
+  runs could not be read. A fork that is also named `termux-x11` and has the same content would leave the same
+  traces.
+- The commit after it, `aa74aac3`, gives the same native code. The run may have been for that one.
+- **The file was not rebuilt byte for byte**, because NDK r28c was not available. See point 6 above.
