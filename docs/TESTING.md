@@ -137,6 +137,53 @@ Ubuntu's own `ubuntu-base` in content, but was served by the test server and sig
 | Names and files on `cdimage.ubuntu.com`, read through a web cache | As the app expects; it would take 24.04.5 |
 | The image server's own signature | **Not tested**, the server could not be reached |
 
+### The dock right after the start
+
+The loading screen used to go as soon as the panel's program ran. Its window came later, and what was
+tapped until then was lost. An earlier version of this page said this needed heavy load. That was wrong.
+Now the app also waits until the session needs almost no processor time, 15 seconds at most.
+
+| Tap at the moment the loading screen goes, XFCE on the PC | Lost before | Lost now |
+|---|---|---|
+| Nothing else running | 8 of 8 | 0 of 10 |
+| 12 busy programs beside it | 4 of 4 | 0 of 5 |
+
+A start on the PC now takes about 3 seconds in place of 1.
+
+| Is the panel there at that moment? | PC | Emulated ARM64, start and one restart |
+|---|---|---|
+| XFCE | Yes, in all 15 starts above | Yes, both |
+| LXQt | Yes, start and 3 restarts | No, 7 s later, both times |
+| MATE | Yes, start and 3 restarts | First no, 2 s later; then yes |
+| KDE | Yes, start and 3 restarts | No, 168 s and 165 s later |
+
+Each start and each restart brought the panel in the end, also on the slow machine.
+
+| The panel's program is killed | Back by itself | Back after a restart |
+|---|---|---|
+| XFCE, LXQt | Yes | Yes |
+| XFCE, killed six times in a row | No, it gives up | Yes, 3 of 3 |
+| MATE | Not within 25 s | Yes |
+| KDE | Not tested | Not tested |
+
+### A user's files
+
+302 files and a link lay in the home folder, with checksums and rights, one with a Nepali name. On the PC all of them
+were compared after each step. A file changed on purpose was noticed.
+
+| What happened | The files |
+|---|---|
+| Another desktop is installed; the app is killed, then everything; it is cancelled and continued | Unchanged |
+| LibreOffice is installed and everything killed while `dpkg` works, three times; then repaired | Unchanged, `dpkg --audit` empty |
+| Restoring a snapshot takes 1.0 s and is killed at 17 moments before its end | Unchanged, nothing exchanged |
+| A file is changed after the snapshot, then the snapshot is restored | The old one is back; the changed one is in the home folder that is kept beside it |
+| The snapshot is damaged | Refused, nothing changed |
+| Desktop started, restarted, stopped | Unchanged |
+
+No kill hit the instant in which a restore exchanges the folders. That state was made by hand: the
+former home folder is back, unchanged, as soon as the app is opened. Before this check it came back only with
+the next start of the desktop; until then a terminal showed an empty home.
+
 These runs found three faults, now fixed.
 
 - Turned below a large window, XFCE's hidden dock was left standing in the middle of the upright screen.
@@ -155,10 +202,12 @@ These runs found three faults, now fixed.
   no panel, or a message about a missing part. Alone on the machine all three were complete. Parts of a
   desktop wait 25 seconds for each other, so a very slow or overloaded phone may show the same. A
   restart of the desktop is the remedy.
-- XFCE ignores a tap on its dock while the dock is still loading. On a PC this happened only under heavy
-  load in the first seconds; with emulation it lasted about half a minute.
+- On a machine as slow as the emulated one, panels come after the wallpaper, KDE's nearly three minutes
+  after it. The app shows the desktop after 60 seconds at the latest, so that nobody waits forever.
+- MATE does not bring back a panel that was killed. A restart of the desktop does.
 - Ubuntu's installation has no fonts for Nepali and other scripts. They are typed and stored rightly but
-  shown as boxes until a font is installed, for Nepali `fonts-lohit-deva` (0.1 MB) from Apps.
+  shown as boxes until a font is installed, for Nepali `fonts-lohit-deva` (0.1 MB) from Apps. Title bars
+  need a restart of the desktop. XFCE's terminal shows the letters but does not join them.
 
 ### The code
 
@@ -170,7 +219,8 @@ These runs found three faults, now fixed.
 | 333 Android names against API 28 and 37 | All exist or are behind a version check |
 | Test APK: `aapt`, `zipalign`, `apksigner` | Accepted; signature scheme v2, development key |
 | Two builds in different folders | The same file with an RSA key; with an EC key only the signature differs |
-| Build without internet from the two source archives alone | Worked. Only the folder names of the Rust libraries inside `libdroiddesk.so` differ |
+| Build without internet from the two source archives alone | All 11 files of the APK identical |
+| Turnip driver built from the archived source | Identical |
 | `libXlorie.so` built from its source | Same functions and texts as the bundled file; runs a desktop |
 | The app inside a Java virtual machine with stand-ins: tap on "Install Ubuntu" to the desktop | Worked; a simulation |
 

@@ -1,76 +1,63 @@
-# DroidDesk 3.0.0: validation report
+# DroidDesk 3.0.0: final verification
 
 26 December 2026, branch `release/3.0`.
 
-**Not ready for release. DroidDesk 3.0 has never run on a phone.** No phone was available, so every phone test is
-BLOCKED. How each result was reached is in [TESTING.md](TESTING.md).
+**Not ready for release. DroidDesk 3.0 has never run on a phone.** No phone was available. How each result was
+reached is in [TESTING.md](TESTING.md).
 
-## Verified
+## Where `libXlorie.so` comes from
 
-On a PC with real Ubuntu packages, or on an ARM64 kernel with Android 9's C library and system call
-filter, always as an ordinary user without rights:
+| | |
+|---|---|
+| Source | <https://github.com/termux/termux-x11>, commit `455aeee72caa1f81aef74dffe158b0b68179ae6e`, 7 July 2026 |
+| Build | Everything points to the GitHub Actions of the same repository, `.github/workflows/debug_build.yml` |
+| Change for DroidDesk | One text in the finished file, `/data/data/com.termux/files/usr/tmp`. DroidDesk's own history holds the file before and after |
+| Not proven | The original download is gone and could not be compared. No byte-for-byte rebuild without NDK r28c |
 
-- No root: no code, file or permission for it in the APK
-- From "nothing installed" to a used XFCE, on both; interruptions, damage and lack of space on the PC
-- XFCE, LXQt, MATE, KDE on both: panel, file manager, terminal, stop with nothing left
-- Real PRoot from the APK
-- **Real `libXlorie.so` from the APK, outside Android**: 230 starts, windows, touch, mouse, keys, text and
-  clipboard with नेपाली, sizes and turning, losing the surface and the connection and coming back
-- 191 updates with interruptions, repair and going back; Git, Python, Node.js, GCC, Clang, Rust
-- Snapshots, and data in the shape of 1.3.1
-- 187 tests, 0 failed; lints clean; 265 libraries without a known weakness
-- APK: package, version, ARM64 only, alignment, signature v2 with the development key
-- The APK can be built without internet from the two source archives
+The earlier report assumed an unpublished copy of the repository. **That was wrong.** Evidence:
+[vendor/libXlorie/README.md](../vendor/libXlorie/README.md).
 
-## Partially verified
+## Licenses and source
 
-| Part | What is proven | What is missing |
+| Part | Source, license text, notices | Source gives the shipped file |
 |---|---|---|
-| Installation by tapping | The app's screens in a simulation; the work behind them for real | One tap on a phone |
-| Signature of Ubuntu's image | The key is Ubuntu's; a real signature of the same kind is accepted; file names fit | The image server's own signature |
-| Display | The library fills the right buffer | Android's surface and graphics chip |
-| Sound, microphone | Up to the last step inside the app | AAudio, a loudspeaker |
-| Background and recovery | App killed, X server killed, connection lost | Android's own limits |
-| All packages of LXQt, MATE, KDE | Installed on the PC through the app | On ARM64 they were installed beforehand |
+| DroidDesk, GPL-3.0; Rust libraries | Complete | Yes, identical, built without internet |
+| PRoot, GPL-2.0-or-later, and talloc, LGPL-3.0-or-later | Complete, in the repository | Yes, identical |
+| Mesa's Turnip driver, MIT and others | Complete | Yes, identical |
+| `libXlorie.so`, GPL-3.0, with 16 libraries | Complete, commits checked | **Not identical**: same functions and texts, other compiler |
 
-## Not tested
-
-Anything on a phone: start, SELinux, permissions, real speed, battery, notifications, TalkBack. The Adreno
-driver, which is off by default and marked experimental. Firefox and VS Code. Update over 1.3.1.
+All builds were made on one computer. This is no legal advice, and nobody with legal training has looked at it.
+**Do not pass on the test APK without both source archives.**
 
 ## Defects
 
 | Defect | State |
 |---|---|
-| Black screen after a slow start: the X server dropped a desktop that was just connecting | **Fixed**, proven with the real library: 40 fresh starts of the server in 40 connections before, none after |
-| Turned below a large window, the dock was left in the middle of the screen | **Fixed**, checked with the real library |
-| Notices for 25 X.Org texts and Mesa's BSD and Apache parts were missing | **Fixed** |
-| A tap on the dock is lost while the dock still loads | Open, XFCE's behaviour. Tap again |
-| The dock hides below a large window | Intended. It comes back at the lower edge |
-| Nepali and some other scripts show as boxes in Ubuntu at first | Open. Install `fonts-lohit-deva` from Apps |
-| On an overloaded device a desktop may start without its panel | Open. Restart the desktop |
+| A tap on the dock right after the loading screen was lost | **Fixed.** Before 8 of 8 lost, now 0 of 10; under load 0 of 5. The start takes about 2 seconds longer on a PC |
+| A restore cut off while it exchanged the folders left the home folder empty until the next start of the desktop | **Fixed.** No file was lost before either |
+| Panels late on a very slow device | Open. In the 20 to 50 times slower ARM64 machine LXQt's panel came 7 s and KDE's 165 s after the loading screen. Every start and every restart brought them. On the PC all four were there at once |
+| MATE does not bring back a panel that crashed | Open. A restart does |
+| Nepali shows as boxes until a font is installed | Open. `fonts-lohit-deva` from Apps works on ARM64; letters join. XFCE's terminal does not join them |
 
-The file manager's window was visible in every run once it was opened after the dock had loaded.
+## Tests
 
-## Licenses
+| Where | What | Result |
+|---|---|---|
+| PC | 187 tests, lints, format, 265 libraries against known weaknesses, 333 Android names for API 28 and 37 | All passed |
+| PC, real Ubuntu | Killed installations, updates and restores with a user's files compared each time | No file lost or changed |
+| PC | Test APK built twice and once without internet | 11 of 11 files identical |
+| PC | Package, version, ARM64 only, signature v2, permissions; no `su`, Magisk, SuperSU or mandatory Termux | As intended |
+| ARM64 machine with Android 9's C library and system call filter | The four desktops with the real `libXlorie.so` and the APK's PRoot, start and restart | Passed, late panels as above |
+| **Phone** | [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md) | **Nothing tested** |
 
-| Part | Result |
-|---|---|
-| `libXlorie.so`, GPL-3.0 | All 17 source repositories found, commits checked. Built from them: same functions and texts, runs a desktop. **Open:** which repository made the bundled file |
-| Mesa, MIT, BSD, Apache-2.0 | Source with checksum, notices complete |
-| PRoot, GPL-2.0-or-later | Source, change and text in the repository, compiled with each build |
-| talloc, LGPL-3.0-or-later | Source and texts in the repository; can be exchanged and rebuilt |
-| Rust libraries | Texts in the app; source in the archive |
-
-`cargo xtask sources` makes the archive. This is no legal advice.
-
-**The test APK is for the owner's own tests. Do not pass it on without both source archives.**
+Also untested: SELinux, graphics chips and the Adreno driver, AAudio, the signature of Ubuntu's image server,
+Firefox, VS Code, an update over 1.3.1.
 
 ## What blocks the release
 
-1. [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md) on a phone with Android 9 and one with Android 10
+1. The device test plan, passed on an unrooted ARM64 phone with Android 9 and one with Android 10. 01 to 05 first
 2. The release key of 1.3.1, and an update over 1.3.1 with it (DEV-50 to DEV-52)
-3. The owner's word on where `libXlorie.so` was built
+3. A decision on `libXlorie.so`: ship it with the doubt above, or rebuild it with NDK r28c
 4. Both source archives published beside the APK
 
 Users who run an older DroidDesk with root must make a snapshot there **before** they update.

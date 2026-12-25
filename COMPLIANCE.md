@@ -6,13 +6,24 @@ What the licenses of the bundled files ask for, and how it is met. This is not l
 
 | File | SHA-256 | Origin |
 |---|---|---|
-| `vendor/arm64-v8a/libXlorie.so` | `36dad3cb3637e8d33d5deb26c4d8805582884b45cc1db3aff2cbc5f9fd2651a6` | Termux:X11, commit `455aeee7` with one local change |
+| `vendor/arm64-v8a/libXlorie.so` | `36dad3cb3637e8d33d5deb26c4d8805582884b45cc1db3aff2cbc5f9fd2651a6` | Termux:X11, commit `455aeee7`, with one text in the finished file changed |
 | `vendor/turnip/libvulkan_freedreno.so` | `4f921fe517e4026162ed9d4c3014debfecf5c96eff2e94cdf051ec9b223163c0` | Mesa 25.2.8, built for this project from unchanged source |
 | `assets/sunset-wave-wallpaper.jpg` | `4c87bdbaf6fa4c1a19043e9959dcdf834c60004ee5c511d96df2932cc805a0be` | Pexels photo 29612109 by Steve A Johnson, resized |
 
 The X server and the picture are identical to the files in DroidDesk 1.3.1. A test compares this table
 with the files. PRoot and talloc are compiled from `vendor` with every build; a test compares their
 sources with the checksum in `vendor/proot/README.md`.
+
+## Does the source give the file?
+
+| File in the APK | From the published source |
+|---|---|
+| `libproot.so`, `libproot-loader.so`, `libdroiddesk_launch.so` | Identical byte for byte, built without internet |
+| `libdroiddesk.so`, `classes.dex`, resources | Identical byte for byte, built without internet |
+| `libvulkan_freedreno.so` | Identical byte for byte, with the steps in `vendor/turnip/README.md` |
+| `libXlorie.so` | **Not identical**: built with another compiler. Same functions and texts |
+
+All of it on one computer. The exact compiler for DroidDesk's own part is in `docs/BUILDING.md`.
 
 ## Obligations
 
@@ -43,11 +54,10 @@ everything in the APK that is not in this repository into one archive for the re
 
 - [ ] **Upload the archive of third-party sources** with the release. It exists and was checked, but only
       the owner can publish it.
-- [ ] **Who built `libXlorie.so`?** It names a GitHub Actions run of a repository called `termux-x11`,
-      with a change that points to DroidDesk. That repository is not public. The owner should say which
-      it was, or build the library anew. The source is certain either way, see
-      `vendor/libXlorie/README.md`.
-- [ ] Have a maintainer or lawyer review this file.
+- [ ] **`libXlorie.so` was not rebuilt byte for byte.** Everything points to Termux:X11's own GitHub Actions
+      and to commit `455aeee7`, see `vendor/libXlorie/README.md`. The original download is no longer offered
+      and could not be compared. To remove the doubt, build the library with NDK r28c and ship that build.
+- [ ] Have a maintainer or lawyer review this file. Nothing here claims that every obligation is met.
 
 ## Done
 
@@ -55,6 +65,10 @@ everything in the APK that is not in this repository into one archive for the re
 - [x] In-app legal screen with all texts
 - [x] Exact source, version, local change and licenses of `libXlorie.so`
 - [x] `libXlorie.so` built from the listed source: same functions, same texts, runs a desktop
+- [x] Origin of `libXlorie.so`: two versions in DroidDesk's history differ in one text and nothing else
+- [x] The whole APK built from the two source archives without internet: all 11 files identical, with the two
+      bundled libraries taken as they are
+- [x] Turnip driver built from the archived source: **identical byte for byte**
 - [x] Archive of all third-party sources; every commit and checksum matches
 - [x] Notices compared line by line with the sources of the X server, Mesa, PRoot and talloc. 25 texts of
       the X.Org libraries and the BSD and Apache parts of Mesa were missing and were added

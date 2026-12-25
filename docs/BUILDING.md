@@ -41,6 +41,17 @@ the APK are constant. On the machine that made the test APK, two builds in diffe
 same RSA key were identical byte for byte. The development key uses ECDSA, whose signatures
 contain randomness. Builds on different machines have not been compared yet.
 
+### Without internet, from the source archives
+
+1. Unpack DroidDesk's source and the archive of `cargo xtask sources`.
+2. Copy `rust-crates/config.toml` to `DroidDesk/.cargo/config.toml` and write the path of the folder
+   `rust-crates` into it.
+3. `CARGO_NET_OFFLINE=true cargo xtask apk`
+
+Set `DROIDDESK_BUILD_STD=1` if the APK to compare with was built so. On 26 December 2026 this ran in a new folder,
+with an empty `CARGO_HOME` and without a network. All 11 files of the APK were identical to those of the
+ordinary build.
+
 ## How the published test APK was built
 
 Google's servers were not reachable from the machine that made it, so it was **not** built with

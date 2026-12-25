@@ -39,7 +39,7 @@ In this order, on a phone that never had DroidDesk. **Stop at the first FAIL of 
 | 01 | `adb logcat -G 16M`, `adb logcat -c`, `adb install DroidDesk-3.0.0-test.apk` | "Success" |
 | 02 | Open DroidDesk from the app list | "Ubuntu on your phone" and "Install Ubuntu". No crash, no question for root |
 | 03 | Wi-Fi on. Choose XFCE, tap **Install Ubuntu**, touch nothing | Progress moves; ends with "Installation complete". Write down minutes and MB. *This is the first use of Ubuntu's real server and signature. On "signature does not match", stop and report* |
-| 04 | Tap **Start desktop** | Loading screen, then wallpaper and dock. Write down the seconds. Black for more than 60 s is a FAIL; run the report script while it is black |
+| 04 | Tap **Start desktop** | Loading screen, then wallpaper and dock. Write down the seconds. If the dock comes later than the wallpaper, write down when. Black for more than 60 s is a FAIL; run the report script while it is black |
 | 05 | Tap the folder in the dock | The file manager opens and shows files |
 | 06 | Close it. Tap the terminal in the dock, type `uname -m; cat /etc/os-release`, Enter | `aarch64`, Ubuntu 24.04 |
 | 07 | Go back to the app: **Stop** | "Desktop is off" within 30 s; the script lists no `proot` |
@@ -64,13 +64,13 @@ In this order, on a phone that never had DroidDesk. **Stop at the first FAIL of 
 | 20 | Touch | Direct mode: tap, long press, drag, two fingers to scroll, pinch | Each does what it says; the pointer is under the finger |
 | 21 | Trackpad mode | Move, tap, two-finger tap, drag | As on a laptop |
 | 22 | Keyboard on the screen | Text with capitals, digits, `| ~ { }`, Backspace held, Enter; Ctrl+C and Tab of the extra keys | Every character once, in order |
-| 23 | Other scripts | Type नेपाली and 日本語 into the file manager's search | Right characters. Boxes in place of letters are a known limit: Ubuntu has no such font at first |
+| 23 | Other scripts | Install `fonts-lohit-deva` from Apps, restart the desktop, type नेपाली into the file manager's search | Right, joined letters. Without the font they show as boxes; that is a known limit |
 | 24 | Real keyboard and mouse, if there | Bluetooth or USB: arrows, Alt+Tab, wheel, right button | Works |
 | 25 | Clipboard to Linux | Copy नेपाली ok in an Android app, paste into the terminal (Ctrl+Shift+V) | Same text |
 | 26 | Clipboard to Android | Copy in the terminal (Ctrl+Shift+C), paste into an Android app | Same text |
 | 27 | Turning | File manager large. Turn left, upright, right, upright, 5 s each | It fills the screen each time. **The dock is not left in the middle**; close the window: dock at the lower edge |
 | 28 | Changing size | Split screen, drag the divider, end it; another "Desktop size" in Settings | Desktop follows; nothing is cut off |
-| 29 | Dock at once | Restart; tap the dock the moment it appears | A lost first tap is known; the second one must work |
+| 29 | Dock at once | Restart; tap the folder in the dock the moment the loading screen goes. Five times | The file manager opens each time. If not, write down how often and the seconds of the start |
 | 30 | Dock below a large window | Move the pointer to the lower edge | The dock comes up |
 
 ## Part 4: background and recovery

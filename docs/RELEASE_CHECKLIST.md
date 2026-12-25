@@ -11,7 +11,8 @@ A release needs every box. The signed APK is made last. How to sign is in
 - [x] Interrupted, damaged and impossible installations; interrupted updates
 - [x] Data in the shape of 1.3.1, snapshots made by 2.1.1: opened without a change, brought over
 - [x] The real `libXlorie.so` outside Android: XFCE, input, clipboard, turning, coming back
-- [x] All third-party sources collected and checked; notices complete
+- [x] All third-party sources collected and checked; notices compared with them
+- [x] Everything but `libXlorie.so` rebuilt byte for byte from the published source
 - [x] Test build: package, version, architecture, structure and signature checked. **It carries the
       development key and is not a release**
 
@@ -23,7 +24,8 @@ A release needs every box. The signed APK is made last. How to sign is in
       file, and that Android starts PRoot
 - [ ] **Signature with the key of 1.3.1.** No key was created, replaced or asked for
 - [ ] The CI workflow runs once on GitHub, with the NDK
-- [ ] Which repository built `libXlorie.so`, see [COMPLIANCE.md](../COMPLIANCE.md)
+- [ ] Decide whether `libXlorie.so` is shipped as it is or rebuilt with NDK r28c, see
+      [COMPLIANCE.md](../COMPLIANCE.md)
 - [ ] A word to users with root before the update: make a snapshot first
 
 ## At the release
