@@ -71,9 +71,19 @@ in a root folder with the C library of Android 9, as user 10123, without capabil
 the APK. What this lacks is SELinux, Android's own services, a graphics chip and a phone's speed: QEMU
 translates every instruction, about 20 to 50 times slower.
 
+### With the real X server
+
+`libXlorie.so` from the APK was also run outside Android, with Android 9's C library: on the PC under
+emulation and in the machine above. A small test program in C plays Android's part. It calls the same functions
+of the library as DroidDesk's two processes do, in the same order: start, connection, surface, size,
+touch, mouse, keys, text, clipboard. Stand-ins answer for `libandroid`, EGL and OpenGL ES; the pixels
+that the library hands to the graphics chip are saved as a picture. So this proves the X server, its
+input and its way to the screen's buffer. **It proves nothing about a phone's graphics chip or Android's
+own surfaces.** The program is in the evidence archive, because it is not part of the app.
+
 ## Results for 3.0.0
 
-Checked on 25 December 2026 on Ubuntu 24.04. Every Linux program ran as user 10123 without a
+Checked on 25 and 26 December 2026 on Ubuntu 24.04. Every Linux program ran as user 10123 without a
 capability and with `no_new_privs`. The packages came from Ubuntu's own server. The base image was
 Ubuntu's own `ubuntu-base` in content, but was served by the test server and signed with a test key.
 
@@ -97,23 +107,58 @@ Ubuntu's own `ubuntu-base` in content, but was served by the test server and sig
 |---|---|
 | Signed image: download, check, unpack | Passed |
 | XFCE: start, window with typed text, stop with nothing left | Passed, seen on a picture. Seven starts in a row worked |
+| The same with the real `libXlorie.so` as the X server | Passed, wallpaper, dock, file manager, terminal with typed text, turning |
 | File manager opened from the dock | Passed; see the known limit below |
 | Setup of a system whose packages were already there | Passed |
 | Installing Git and htop from the store, a commit and a clone | Passed |
 | Python with TLS, PulseAudio client, Android launcher, `dpkg --audit`, snapshot | Passed |
 | All packages of XFCE installed there from nothing | Passed, about 4½ hours in emulation. Then started, terminal and file manager used |
-| LXQt, MATE, KDE | Not run on ARM64 |
+| LXQt, MATE, KDE, with the real `libXlorie.so`; their packages were installed beforehand | Passed: panel, wallpaper, file manager, terminal with typed text, stop with nothing left |
 
-It found two faults, now fixed.
+### The real `libXlorie.so`
+
+| Check | Result |
+|---|---|
+| Starts, takes a client, shows the first picture | 230 of 230 starts, 80 of them on ARM64 |
+| XFCE: wallpaper, dock, windows arrive in the buffer for the screen | Passed |
+| Mouse, touch, typed text with नेपाली, Enter, through the library's own functions | Passed |
+| Clipboard with नेपाली, both directions | Passed |
+| Sizes 1080x2160, 2160x1080, 1170x2532, 2532x1170, 1080x1020 | Passed. The library rounds the width down to a multiple of 8 |
+| The app's surface goes and comes back; the app disconnects and connects again | All windows still there |
+| Lock file of a server that was killed | Does no harm |
+| `-noreset` left out, as before | The server started afresh 40 times in 40 connections and once refused one |
+
+### The signature
+
+| Check | Result |
+|---|---|
+| Built-in key against Ubuntu's package `ubuntu-keyring` | The same file |
+| A real signature of Ubuntu's package server, same kind and size as the image server's | Accepted with Ubuntu's archive key, refused with the image key |
+| Names and files on `cdimage.ubuntu.com`, read through a web cache | As the app expects; it would take 24.04.5 |
+| The image server's own signature | **Not tested**, the server could not be reached |
+
+These runs found three faults, now fixed.
+
+- Turned below a large window, XFCE's hidden dock was left standing in the middle of the upright screen.
+  DroidDesk now makes it find its place again.
 
 - An X server starts afresh when its last client leaves and drops whoever is connecting. DroidDesk
   connects and leaves while a desktop starts, so on a slow device the desktop could stay black. The
-  server is now started with `-noreset`. Seen with `Xvfb`; not checked with `libXlorie.so`.
+  server is now started with `-noreset`. Seen with `Xvfb`
+  and with `libXlorie.so`.
 - PRoot's own answer to `statx` lacked fields, so `stat -c %F` called every file empty. PCs do
   not show this, because their kernel answers.
 
-**Known limit:** XFCE ignores a tap on its dock while the dock is still loading. On a PC this happened
-only under heavy load in the first seconds; with emulation it lasted about half a minute.
+**Known limits**
+
+- A first run of LXQt, MATE and KDE on ARM64, while the computer was also compiling, showed them incomplete:
+  no panel, or a message about a missing part. Alone on the machine all three were complete. Parts of a
+  desktop wait 25 seconds for each other, so a very slow or overloaded phone may show the same. A
+  restart of the desktop is the remedy.
+- XFCE ignores a tap on its dock while the dock is still loading. On a PC this happened only under heavy
+  load in the first seconds; with emulation it lasted about half a minute.
+- Ubuntu's installation has no fonts for Nepali and other scripts. They are typed and stored rightly but
+  shown as boxes until a font is installed, for Nepali `fonts-lohit-deva` (0.1 MB) from Apps.
 
 ### The code
 
@@ -125,6 +170,8 @@ only under heavy load in the first seconds; with emulation it lasted about half 
 | 333 Android names against API 28 and 37 | All exist or are behind a version check |
 | Test APK: `aapt`, `zipalign`, `apksigner` | Accepted; signature scheme v2, development key |
 | Two builds in different folders | The same file with an RSA key; with an EC key only the signature differs |
+| Build without internet from the two source archives alone | Worked. Only the folder names of the Rust libraries inside `libdroiddesk.so` differ |
+| `libXlorie.so` built from its source | Same functions and texts as the bundled file; runs a desktop |
 | The app inside a Java virtual machine with stand-ins: tap on "Install Ubuntu" to the desktop | Worked; a simulation |
 
 The Java test harness is not part of the repository, because it is Java code.
@@ -133,7 +180,7 @@ The Java test harness is not part of the repository, because it is Java code.
 
 - **Anything on a phone**: start-up, SELinux, permissions, background limits, battery, real speed
 - The image and signature from `cdimage.ubuntu.com`; the server could not be reached
-- The real `libXlorie.so`, any graphics chip and the Adreno driver, AAudio, TalkBack
+- `libXlorie.so` on Android itself, any graphics chip and the Adreno driver, AAudio, TalkBack
 - Firefox and VS Code from their makers' repositories
 - Android's update installer, an update with the release key
 
