@@ -435,6 +435,10 @@ fn build_apk(out: &Path, signer: &Signer, target: &Path) -> Res<()> {
         ("libproot.so", proot.proot),
         ("libproot-loader.so", proot.loader),
         ("libXlorie.so", root.join("vendor/arm64-v8a/libXlorie.so")),
+        (
+            "libdroiddesk_turnip.so",
+            root.join("vendor/turnip/libvulkan_freedreno.so"),
+        ),
     ] {
         add(&format!("lib/arm64-v8a/{name}"), read(&path)?, false);
     }

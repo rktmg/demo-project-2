@@ -46,6 +46,7 @@ pub enum PackageAction {
     UpgradeAll,
     GoBack,
     Repair,
+    Accelerate,
 }
 
 #[derive(Clone, Debug)]
@@ -114,6 +115,8 @@ pub struct Model {
     pub renderer: &'static str,
     /// Whether the graphics chip draws, and not the processor.
     pub accelerated: bool,
+    /// Whether the app has a driver for this phone's graphics chip.
+    pub can_accelerate: bool,
     pub desktop: Option<DesktopEnv>,
     /// "Ubuntu 24.04.4 LTS"
     pub release: Option<String>,
@@ -158,6 +161,7 @@ impl Model {
             gpu: "Unknown GPU",
             renderer: "",
             accelerated: false,
+            can_accelerate: false,
             desktop: None,
             release: None,
             session: SessionState::Stopped,

@@ -37,8 +37,8 @@ pub const FEATURED: &[Featured] = &[
     ),
     app(
         "code",
-        "Code OSS",
-        "Powerful desktop code editor and IDE.",
+        "VS Code",
+        "Microsoft's code editor. Not free software.",
         [0x23, 0xA8, 0xF2],
         &["vscode", "code-oss"],
     ),
@@ -85,6 +85,34 @@ pub const FEATURED: &[Featured] = &[
         &["python"],
     ),
     app(
+        "git",
+        "Git",
+        "Version control for your projects.",
+        [0xF0, 0x50, 0x32],
+        &["git", "git-gui"],
+    ),
+    app(
+        "build-essential",
+        "GCC",
+        "C and C++ compiler, make and libraries.",
+        [0x7A, 0x9C, 0xC6],
+        &["text-x-csrc"],
+    ),
+    app(
+        "clang",
+        "Clang",
+        "C and C++ compiler of the LLVM project.",
+        [0x8E, 0x6C, 0xC4],
+        &["text-x-c++src"],
+    ),
+    app(
+        "cargo",
+        "Rust",
+        "The Rust compiler with Cargo.",
+        [0xCE, 0x41, 0x2B],
+        &["text-rust"],
+    ),
+    app(
         "imagemagick",
         "ImageMagick",
         "Image conversion and processing toolkit.",
@@ -129,6 +157,6 @@ mod tests {
                 .all(|i| droiddesk_security::is_safe_icon_name(i)));
         }
         assert_eq!(display_name("xfce4-terminal"), "Xfce4 Terminal");
-        assert_eq!(display_name("code"), "Code OSS");
+        assert_eq!(display_name("code"), "VS Code");
     }
 }

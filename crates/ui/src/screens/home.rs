@@ -167,6 +167,7 @@ pub fn package_task(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) 
             PackageAction::UpgradeAll => "Updating packages".into(),
             PackageAction::GoBack => format!("Going back with {}", t.name),
             PackageAction::Repair => "Repairing packages".into(),
+            PackageAction::Accelerate => "Graphics acceleration".into(),
         };
         ui.label(RichText::new(title).size(17.0));
         widgets::progress(ui, p, t.task.fraction);

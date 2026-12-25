@@ -29,11 +29,20 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF 
 IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-**Termux bootstrap, `bootstrap-aarch64.zip`**
-Release `bootstrap-2026.07.12-r1+apt.android-7`, unmodified. 79 packages under their own licenses,
-whose texts are inside at `share/doc/` and `share/LICENSES/`. `LICENSES/BOOTSTRAP.txt` lists version,
-license and source of each one.
-<https://github.com/termux/termux-packages/tree/ac0c611f678d1e9555e3d394616c3fca9995770d>
+**PRoot, `libproot.so` and `libproot-loader.so`**
+GPL-2.0-or-later, Copyright 2015 STMicroelectronics, the PRoot and Termux developers. Version 5.1.107 of
+<https://github.com/termux/proot>, compiled from the unchanged source in `vendor/proot`. License text:
+`LICENSES/GPL-2.0.txt`. Used here under version 3 together with the rest.
+
+**talloc 2.4.2, inside `libproot.so`**
+LGPL-3.0-or-later, Copyright 2004-2023 Andrew Tridgell, Stefan Metzmacher and the Samba team.
+<https://talloc.samba.org>. Source in `vendor/talloc`, license text in `LICENSES/LGPL-3.0.txt`. Whoever
+changes it can build the app again with `cargo xtask apk`.
+
+**Mesa 25.2.8, Turnip driver, `libdroiddesk_turnip.so`**
+MIT. Copyright the Mesa contributors, among them Google, Intel, Red Hat and Valve; see
+`LICENSES/MESA.txt`. `vendor/turnip/README.md` names the source and the commands. It includes the
+kernel's interface description `msm_kgsl.h` (GPL-2.0 with the exception for system calls).
 
 **Wallpaper "sunset wave"**
 Pexels photo 29612109, "Vibrant Abstract 3D Render of Ribbon-Like Structure" by Steve A Johnson,
@@ -49,14 +58,13 @@ Noto Emoji (OFL), emoji-icon-font (MIT) and Phosphor icons (MIT). TLS certificat
 
 ## Installed at run time
 
-DroidDesk lets the owner of the phone download packages directly from Termux, Termux:X11, TUR,
-Ubuntu, Kali, Debian, Mozilla and Microsoft. Each package keeps its own license. Microsoft's
-build of VS Code is not free software; its terms apply.
+DroidDesk lets the owner of the phone download packages directly from Ubuntu, Mozilla and Microsoft.
+Each package keeps its own license. Microsoft's build of VS Code is not free software; its terms apply.
 
 ## No longer bundled
 
-PRoot, talloc and libandroid-shmem were in the APK of version 1.3.1 but unused. Flutter, Dart,
-AndroidX and Kotlin libraries are no longer used either.
+The Termux bootstrap was part of the APK up to version 2.1.1. Flutter, Dart, AndroidX and Kotlin
+libraries were part of 1.3.1.
 
 ## No endorsement
 

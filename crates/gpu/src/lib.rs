@@ -15,6 +15,36 @@ pub type Env = BTreeMap<String, String>;
 /// Description of the driver inside Ubuntu.
 pub const DRIVER: &str = "/usr/local/share/droiddesk/turnip-kgsl.json";
 
+/// The driver itself. Not in a folder where other programs look for libraries.
+pub const LIBRARY: &str = "/usr/local/share/droiddesk/libvulkan_freedreno.so";
+/// What the driver needs, and the tool that tries it.
+pub const PACKAGES: &[&str] = &[
+    "libgl1-mesa-dri",
+    "libvulkan1",
+    "vulkan-tools",
+    "zlib1g",
+    "libzstd1",
+    "libexpat1",
+    "libstdc++6",
+    "libxcb1",
+    "libx11-xcb1",
+    "libxcb-xfixes0",
+    "libxcb-randr0",
+];
+
+/// Tells Vulkan where the driver is.
+pub fn description() -> String {
+    format!("{{\"file_format_version\":\"1.0.0\",\"ICD\":{{\"library_path\":\"{LIBRARY}\",\"api_version\":\"1.3.0\"}}}}\n")
+}
+
+/// Reads the answer of `vulkaninfo --summary` with only this driver.
+pub fn finds_adreno(summary: &str) -> bool {
+    summary.lines().any(|l| {
+        l.split_once('=')
+            .is_some_and(|(k, v)| k.trim() == "deviceName" && v.contains("Adreno"))
+    })
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Renderer {
     TurnipZink,
@@ -55,6 +85,9 @@ pub fn env(renderer: Renderer) -> Env {
             ("VK_ICD_FILENAMES", DRIVER),
             ("MESA_LOADER_DRIVER_OVERRIDE", "zink"),
             ("GALLIUM_DRIVER", "zink"),
+            // The chip draws, and the picture reaches the X server through memory. The direct way
+            // needs an interface that Android's kernels do not have.
+            ("MESA_VK_WSI_DEBUG", "sw"),
         ],
         Renderer::Llvmpipe => &[
             ("LIBGL_ALWAYS_SOFTWARE", "true"),
@@ -86,6 +119,16 @@ pub fn vendor_label(egl: &str) -> &'static str {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn only_a_real_chip_counts() {
+        assert!(finds_adreno(
+            "GPU0:\n\tdeviceName         = Turnip Adreno (TM) 740\n"
+        ));
+        assert!(!finds_adreno("\tdeviceName = llvmpipe (LLVM 20)\n"));
+        assert!(!finds_adreno("ERROR: no Adreno"));
+        assert!(description().contains(LIBRARY));
+    }
 
     #[test]
     fn hardware_needs_device_and_driver() {

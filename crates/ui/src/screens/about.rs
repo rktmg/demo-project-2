@@ -11,6 +11,8 @@ const NOTICES: &str = include_str!("../../../../THIRD_PARTY_NOTICES.md");
 const XLORIE: &str = include_str!("../../../../LICENSES/XLORIE.txt");
 const XLORIE_SOURCE: &str = include_str!("../../../../vendor/libXlorie/README.md");
 const PROOT: &str = include_str!("../../../../vendor/proot/README.md");
+const MESA: &str = include_str!("../../../../LICENSES/MESA.txt");
+const TURNIP: &str = include_str!("../../../../vendor/turnip/README.md");
 const GPL2: &str = include_str!("../../../../LICENSES/GPL-2.0.txt");
 const LGPL3: &str = include_str!("../../../../LICENSES/LGPL-3.0.txt");
 const CRATES: &str = include_str!("../../../../LICENSES/RUST-CRATES.txt");
@@ -60,6 +62,8 @@ pub fn show(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
             ("PRoot and talloc: source", PROOT),
             ("GNU GPL version 2 (PRoot)", GPL2),
             ("GNU LGPL version 3 (talloc)", LGPL3),
+            ("Graphics driver: source", TURNIP),
+            ("Graphics driver: licenses", MESA),
             ("Rust libraries", CRATES),
         ] {
             egui::CollapsingHeader::new(RichText::new(title).size(16.0))

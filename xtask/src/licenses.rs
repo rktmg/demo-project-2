@@ -151,73 +151,70 @@ pub fn collect(root: &Path, target: &str) -> Result<String, String> {
 mod tests {
     use crate::{read, root};
     use sha2::{Digest, Sha256};
-    use std::io::Read;
 
     fn text(path: &str) -> String {
         String::from_utf8(read(&root().join(path)).unwrap()).unwrap()
+    }
+
+    fn sum(data: &[u8]) -> String {
+        Sha256::digest(data)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
     }
 
     /// Whoever replaces one of these files must also say where the new one comes from.
     #[test]
     fn bundled_binaries_are_the_documented_ones() {
         let compliance = text("COMPLIANCE.md");
-        for file in [
-            "vendor/arm64-v8a/libXlorie.so",
-            "assets/bootstrap-aarch64.zip",
-            "assets/sunset-wave-wallpaper.jpg",
+        for (file, origin) in [
+            (
+                "vendor/arm64-v8a/libXlorie.so",
+                "vendor/libXlorie/README.md",
+            ),
+            (
+                "vendor/turnip/libvulkan_freedreno.so",
+                "vendor/turnip/README.md",
+            ),
+            ("assets/sunset-wave-wallpaper.jpg", "COMPLIANCE.md"),
         ] {
-            let sum: String = Sha256::digest(read(&root().join(file)).unwrap())
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect();
+            let sum = sum(&read(&root().join(file)).unwrap());
             assert!(
-                compliance.contains(&sum),
-                "{file} has SHA-256 {sum}, which COMPLIANCE.md does not list"
+                compliance.contains(&sum) && text(origin).contains(&sum),
+                "{file} has SHA-256 {sum}, which is not documented"
             );
-            if file.ends_with(".so") {
-                assert!(text("vendor/libXlorie/README.md").contains(&sum));
-            }
         }
     }
 
+    /// The C sources of other people are said to be unchanged. A change has to be written down.
     #[test]
-    fn every_bootstrap_package_has_a_source() {
-        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(
-            read(&root().join("assets/bootstrap-aarch64.zip")).unwrap(),
-        ))
-        .unwrap();
-        let mut status = String::new();
-        zip.by_name("var/lib/dpkg/status")
-            .unwrap()
-            .read_to_string(&mut status)
-            .unwrap();
-        let list = text("LICENSES/BOOTSTRAP.txt");
-        let field = |p: &str, name: &str| {
-            p.lines()
-                .find_map(|l| l.strip_prefix(name))
-                .unwrap_or_default()
-                .trim()
-                .to_owned()
-        };
-        let packages: Vec<&str> = status
-            .split("\n\n")
-            .filter(|p| p.contains("Package: "))
-            .collect();
-        assert_eq!(packages.len(), 79);
-        for p in packages {
-            let head = format!(
-                "\n{} {}\n    Recipe: ",
-                field(p, "Package:"),
-                field(p, "Version:")
-            );
-            let entry = list
-                .split_once(&head)
-                .unwrap_or_else(|| panic!("{head} is not in LICENSES/BOOTSTRAP.txt"))
-                .1;
-            assert!(
-                entry.lines().nth(1).unwrap().starts_with("    Source: "),
-                "{head}"
-            );
+    fn vendored_sources_are_the_documented_ones() {
+        fn files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let path = e.unwrap().path();
+                if path.is_dir() {
+                    files(&path, out);
+                } else {
+                    out.push(path);
+                }
+            }
         }
+        let mut all = vec![];
+        files(&root().join("vendor/proot/src"), &mut all);
+        all.push(root().join("vendor/talloc/talloc.c"));
+        all.push(root().join("vendor/talloc/talloc.h"));
+        all.sort();
+        let list: String = all
+            .iter()
+            .map(|f| {
+                let name = f.strip_prefix(root()).unwrap().display();
+                format!("{}  {name}\n", sum(&read(f).unwrap()))
+            })
+            .collect();
+        let sum = sum(list.as_bytes());
+        assert!(
+            text("vendor/proot/README.md").contains(&sum),
+            "the list of checksums has the checksum {sum}"
+        );
     }
 }

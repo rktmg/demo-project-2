@@ -76,6 +76,10 @@ impl AppPaths {
     pub fn launch_client(&self) -> PathBuf {
         self.native_lib.join("libdroiddesk_launch.so")
     }
+    /// Mesa's Vulkan driver for Adreno, a library for Ubuntu.
+    pub fn turnip(&self) -> PathBuf {
+        self.native_lib.join("libdroiddesk_turnip.so")
+    }
     /// Written when a desktop is installed completely. Holds its name.
     pub fn desktop_marker(&self) -> PathBuf {
         self.files.join("ubuntu/etc/droiddesk-desktop")

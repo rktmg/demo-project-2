@@ -247,6 +247,7 @@ impl Engine {
             m.release = release;
             m.renderer = renderer.label();
             m.accelerated = renderer.is_hardware();
+            m.can_accelerate = linux.can_accelerate();
             m.battery_unrestricted = battery;
             m.is_home = home;
             m.snapshots = snapshots;
@@ -542,6 +543,7 @@ impl Engine {
             PackageAction::Remove => "Preparing removal...".into(),
             PackageAction::UpgradeAll => "Checking for updates...".into(),
             PackageAction::GoBack => "Looking for the earlier version...".into(),
+            PackageAction::Accelerate => "Preparing...".into(),
             PackageAction::Repair => "Looking for incomplete packages...".into(),
         };
         m.package_task = Some(PackageTask {
@@ -692,6 +694,27 @@ impl Engine {
                 })
             });
             e.finish_package_task(result.map(|()| "All packages are complete".into()));
+        });
+    }
+
+    /// Turns drawing by the graphics chip on or off. Holds from the next start on.
+    pub fn toggle_acceleration(&self) {
+        let on = !self.model().accelerated;
+        let Some(cancel) = self.begin_package_task(PackageAction::Accelerate, "", "graphics")
+        else {
+            return;
+        };
+        self.spawn("graphics", move |e| {
+            let progress = e.package_progress();
+            let result = {
+                let _guard = lock(&e.inner.packages);
+                e.inner.linux.accelerate(on, &cancel, &progress)
+            };
+            e.finish_package_task(result.map(|()| {
+                let what = if on { "on" } else { "off" };
+                format!("Graphics acceleration is {what} from the next start of the desktop")
+            }));
+            e.refresh_now();
         });
     }
 

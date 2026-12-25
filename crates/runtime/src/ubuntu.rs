@@ -209,6 +209,52 @@ impl UbuntuRuntime {
         Database::read(&dir.join("status"), Some(dir.join("info")))
     }
 
+    /// Whether the app brings a driver for the graphics chip of this phone.
+    pub fn can_accelerate(&self) -> bool {
+        gpu::has_adreno(&self.platform.dev()) && self.paths.turnip().is_file()
+    }
+
+    /// Puts Mesa's driver for Adreno into Ubuntu, or takes it away. It is tried at once, and kept
+    /// only if it finds the chip.
+    pub fn accelerate(
+        &self,
+        on: bool,
+        cancel: &CancelToken,
+        progress: &dyn Progress,
+    ) -> Result<()> {
+        let root = self.paths.ubuntu();
+        let files = [gpu::DRIVER, gpu::LIBRARY].map(|f| root.join(f.trim_start_matches('/')));
+        let remove = || files.iter().try_for_each(|f| fsutil::remove_any(f));
+        if !on {
+            return remove();
+        }
+        if !self.can_accelerate() {
+            return Err(Error::NotReady(
+                "There is no driver for the graphics chip of this phone".into(),
+            ));
+        }
+        progress.step(0.1, "Installing graphics libraries...");
+        self.with_apt(cancel, progress, |apt| apt.install(gpu::PACKAGES, progress))?;
+        progress.step(0.9, "Trying the graphics driver...");
+        let driver = std::fs::read(self.paths.turnip()).context("read the graphics driver")?;
+        rootfs::put(&root, gpu::LIBRARY, driver, 0o644)?;
+        rootfs::put(&root, gpu::DRIVER, gpu::description(), 0o644)?;
+        let spec = self
+            .command(&["vulkaninfo", "--summary"])
+            .timeout(QUERY_LIMIT);
+        let answer = process::capture(&spec);
+        match answer {
+            Ok(text) if gpu::finds_adreno(&text) => Ok(()),
+            other => {
+                remove()?;
+                log::warn!("graphics driver: {other:?}");
+                Err(Error::NotReady(
+                    "The graphics driver does not work on this phone. Programs are drawn by the processor, as before.".into(),
+                ))
+            }
+        }
+    }
+
     fn environment(&self) -> Env {
         let mut env = match self.renderer() {
             Renderer::Llvmpipe => Env::new(),
@@ -473,6 +519,8 @@ impl UbuntuRuntime {
             let rest = SubProgress { parent: progress, start: 0.3, span: 0.65 };
             match name {
                 "nodejs" => apt.install(&["nodejs", "npm"], &rest),
+                "python3" => apt.install(&["python3", "python3-pip", "python3-venv"], &rest),
+                "cargo" => apt.install(&["cargo", "rustc"], &rest),
                 _ => apt.install(&[name], &rest),
             }
         })

@@ -5,8 +5,8 @@ Copyright (C) 2026 orailnoor and DroidDesk contributors.
 DroidDesk is free software licensed under the GNU General Public License, version 3 only. See
 [LICENSE](LICENSE).
 
-Version 2 is a rewrite in Rust of DroidDesk 1.3.1. It keeps that version's configuration files,
-artwork and behaviour.
+Since version 2 it is a rewrite in Rust of DroidDesk 1.3.1. It keeps that version's configuration
+files, artwork and behaviour. Version 3 runs Ubuntu without root.
 
 DroidDesk incorporates and builds on Termux:X11, which is licensed under GPL-3.0:
 
@@ -18,13 +18,18 @@ DroidDesk incorporates and builds on Termux:X11, which is licensed under GPL-3.0
 
 Copyright remains with the Termux:X11 contributors.
 
-DroidDesk also distributes or installs software from Termux, Termux:X11, the Termux User
-Repository, PRoot-Distro, Ubuntu, Kali and others. It remains under its own licenses. See
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and the license files of each package.
+DroidDesk starts Ubuntu with PRoot (GPL-2.0-or-later, Copyright STMicroelectronics and others), which
+uses talloc (LGPL-3.0-or-later, Copyright Andrew Tridgell and others). Both are compiled from the
+unchanged sources in `vendor/proot` and `vendor/talloc`. `vendor/turnip` holds a graphics driver of the
+Mesa project (MIT), compiled from unchanged source.
+
+DroidDesk also installs software from Ubuntu and, if the user chooses it, from Mozilla and Microsoft.
+It remains under its own licenses. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and the license
+files of each package.
 
 DroidDesk is an independent project. It is not affiliated with, sponsored by, or endorsed by
-Termux, the Termux:X11 project, TUR, Canonical, Ubuntu, Debian, Kali, or any other project whose
-software it can install. Names and marks belong to their owners and only identify compatible
-software.
+Canonical, Ubuntu, Termux, the Termux:X11 project, the PRoot developers, Mesa, or any other project
+whose software it contains or can install. Names and marks belong to their owners and only identify
+compatible software.
 
 This software is provided without warranty; see the GPL for details.

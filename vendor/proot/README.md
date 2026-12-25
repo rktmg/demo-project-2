@@ -24,3 +24,7 @@ Samba.
 `xtask/src/proot.rs` compiles them. In the app they are the files `libproot.so` and
 `libproot-loader.so`; Android unpacks only files with such names. To use a changed PRoot, change the
 source here and build the app again.
+
+A test compares the files with this checksum, which is that of the sorted list of their checksums
+(`find vendor/proot/src vendor/talloc/talloc.? -type f | LC_ALL=C sort | xargs sha256sum | sha256sum`):
+`8d796993160ad738e1ca9ec6e247eb51596860c6a27d4e6c8831d9beb0318f2b`

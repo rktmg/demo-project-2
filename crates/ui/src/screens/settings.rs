@@ -205,6 +205,19 @@ fn advanced(app: &App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Action
         {
             actions.push(Box::new(|a| a.engine.toggle_home_app()));
         }
+        if m.can_accelerate
+            && widgets::row(
+                ui,
+                p,
+                Lead::Icon(icon::LIGHTNING, WARNING),
+                "Graphics acceleration",
+                "Experimental. Turn it off if programs fail",
+                Trail::Switch(m.accelerated),
+            )
+            .clicked()
+        {
+            actions.push(Box::new(|a| a.engine.toggle_acceleration()));
+        }
         let microphone = app.engine.settings().microphone;
         if widgets::row(
             ui,

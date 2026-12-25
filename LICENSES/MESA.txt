@@ -1,0 +1,294 @@
+Mesa, https://mesa3d.org. The driver in vendor/turnip is built from these parts:
+
+Copyright holders named in src/freedreno, src/compiler, src/util, src/vulkan and src/drm-shim headers include:
+  Copyright © 2015 Intel Corporation
+  Copyright © 2014 Intel Corporation
+  Copyright © 2021 Intel Corporation
+  Copyright © 2018 Intel Corporation
+  Copyright © 2016 Bas Nieuwenhuizen
+  Copyright © 2016 Red Hat.
+  Copyright © 2020 Google, Inc.
+  Copyright © 2017 Intel Corporation
+  Copyright © 2016 Intel Corporation
+  Copyright © 2021 Valve Corporation
+  Copyright © 2021 Google, Inc.
+  Copyright © 2020 Intel Corporation
+  Copyright © 2020 Valve Corporation
+  Copyright © 2019 Intel Corporation
+  Copyright © 2014 Rob Clark <robclark@freedesktop.org>
+  Copyright © 2024 Valve Corporation
+  Copyright © 2012-2018 Rob Clark <robclark@freedesktop.org>
+  Copyright © 2024 Igalia S.L.
+  Copyright © 2023 Valve Corporation
+  Copyright © 2022 Collabora, Ltd.
+  Copyright © 2022 Collabora Ltd
+  Copyright © 2019 Google, Inc.
+  Copyright © 2015 Red Hat
+  Copyright © 2022 Konstantin Seurer
+  Copyright © 2022 Intel Corporation
+  Copyright © 2022 Google, Inc.
+  Copyright © 2020 Google LLC
+  Copyright © 2012 Rob Clark <robdclark@gmail.com>
+  Copyright © 2022 Collabora, LTD
+  Copyright © 2019 Google LLC
+  Copyright © 2018 Rob Clark <robclark@freedesktop.org>
+  Copyright © 2014 Connor Abbott
+  Copyright © 2024 Collabora, Ltd.
+  Copyright © 2019 Valve Corporation
+  Copyright © 2019 Red Hat
+  Copyright © 2018 Google, Inc.
+  Copyright © 2009 Intel Corporation
+  Copyright © 2023 Igalia S.L.
+  Copyright © 2023 Collabora, Ltd.
+  Copyright © 2022 Igalia S.L.
+  Copyright © 2021 Igalia S.L.
+  Copyright © 2020 Google, Inc
+  Copyright © 2010 Intel Corporation
+  Copyright © 2025 Igalia S.L.
+  Copyright © 2022 Friedrich Vock
+  Copyright © 2022 Collabora, Ltd
+  Copyright © 2021 Bas Nieuwenhuizen
+  Copyright © 2018 Rob Clark
+  Copyright (c) 2008 VMware, Inc.
+  Copyright (C) 2020 Google, Inc.
+  Copyright (C) 2014 Intel Corporation
+  Copyright © 2024 Google, Inc.
+  Copyright © 2022 Yonggang Luo
+  Copyright © 2022 Bas Nieuwenhuizen
+  Copyright © 2018 Advanced Micro Devices, Inc.
+  Copyright © 2017-2018 Rob Clark <robclark@freedesktop.org>
+  Copyright © 2017 Rob Clark <robdclark@gmail.com>
+  Copyright © 2015 Rob Clark <robclark@freedesktop.org>
+  Copyright (C) 2023 Roman Stratiienko (r.stratiienko@gmail.com)
+  Copyright (C) 2018-2019 Intel Corporation
+  Copyright (C) 2018 Red Hat
+  Copyright (C) 2011 Red Hat Inc.
+  Copyright (C) 1999-2007 Brian Paul
+  Copyright © 2025 Valve Corporation
+  Copyright © 2024 Intel Corporation
+  Copyright © 2024 Advanced Micro Devices, Inc.
+  Copyright © 2022 Valve Corporation
+  Copyright © 2021, Google Inc.
+  Copyright © 2020 Igalia S.L.
+  Copyright © 2019 Broadcom
+  Copyright © 2018 Rob Clark <robdclark@gmail.com>
+  Copyright © 2017 Thomas Helland
+  Copyright © 2017 Faith Ekstrand
+  Copyright © 2016 Rob Clark <robclark@freedesktop.org>
+  Copyright © 2016 Broadcom
+  Copyright © 2015 Intel
+  Copyright © 2015 Broadcom
+  Copyright © 2014-2015 Broadcom
+  Copyright © 2013 Rob Clark <robdclark@gmail.com>
+  Copyright © 2010-2011 Marcin Kościelnicki <koriakin@0x04.net>
+  Copyright © 2010 Francisco Jerez <currojerez@riseup.net>
+  Copyright (c) 2013 Rob Clark <robclark@freedesktop.org>
+  Copyright (C) 2022 Roman Stratiienko (r.stratiienko@gmail.com)
+  Copyright (C) 2014 Connor Abbott
+  Copyright (C) 2004 Roland Scheidegger
+  Copyright (C) 2003 Felix Kuehling
+  Copyright (C) 1999-2008 Brian Paul
+  Copyright © 2024 Valentine Burley
+  Copyright © 2023 Valve Corporation.
+  Copyright © 2023 Intel Corporation
+  Copyright © 2022 Advanced Micro Devices, Inc.
+  Copyright © 2021 Red Hat
+  Copyright © 2021 Google LLC
+  Copyright © 2021 Collabora, Ltd.
+  Copyright © 2021 Advanced Micro Devices, Inc.
+  Copyright © 2020 Mike Blumenkrantz
+  Copyright © 2020 Microsoft Corporation
+  Copyright © 2020 Advanced Micro Devices, Inc.
+  Copyright © 2019 Rob Clark <robclark@freedesktop.org>
+  Copyright © 2019 Igalia S.L.
+  Copyright © 2019 Google, Inc
+  Copyright © 2018-2019 Google, Inc.
+  Copyright © 2018 Valve Corporation
+  Copyright © 2018 Red Hat Inc.
+  Copyright © 2018 Red Hat
+  Copyright © 2017 Red Hat
+  Copyright © 2017 Keith Packard
+  Copyright © 2017 Google
+  Copyright © 2017 Connor Abbott
+  Copyright © 2016 Red Hat
+  Copyright © 2016 Advanced Micro Devices, Inc.
+  Copyright © 2015-2021 Intel Corporation
+  Copyright © 2015-2018 Rob Clark <robclark@freedesktop.org>
+  Copyright © 2015 Thomas Helland
+  Copyright © 2015 Connor Abbott
+  Copyright © 2013 Intel Corporation
+  Copyright © 2012 Rob Clark <robclark@freedesktop.org>
+  Copyright © 2012 Marcin Kościelnicki <koriakin@0x04.net>
+  Copyright © 2012 Collabora, Ltd.
+  Copyright © 2011 Intel Corporation
+  Copyright © 2010 Marcin Kościelnicki <koriakin@0x04.net>
+  Copyright © 2010 Luca Barbieri <luca@luca-barbieri.com>
+  Copyright © 2009-2012 Intel Corporation
+  Copyright © 2009,2012 Intel Corporation
+  Copyright © 2003 Felix Kuehling
+  Copyright © 1988-2004 Keith Packard and Bart Massey.
+  Copyright (c) 2022 Collabora Ltd.
+  Copyright (c) 2020 Valve Corporation
+  Copyright (c) 2017-2023 Hans-Kristian Arntzen
+  Copyright (c) 2017-2022 Hans-Kristian Arntzen
+  Copyright (c) 2012 - 2023 Krzysztof Gabis
+  Copyright (C) 2021-2022 Roman Stratiienko (r.stratiienko@gmail.com)
+  Copyright (C) 2021 Google, Inc.
+  Copyright (C) 2021 GlobalLogic Ukraine
+  Copyright (C) 2021 Advanced Micro Devices, Inc.
+  Copyright (C) 2020 Valve Corporation
+  Copyright (C) 2019 Alyssa Rosenzweig
+  Copyright (C) 2017 Intel Corporation
+  Copyright (C) 2011 Marek Olšák <maraeo@gmail.com>
+  Copyright (C) 1999 Wittawat Yamwong
+  Copyright © 2025 Intel Corporation
+  Copyright © 2025 Collabora, Ltd.
+  Copyright © 2025 Advanced Micro Devices, Inc.
+  Copyright © 2024 Igalia
+  Copyright © 2024 Google
+  Copyright © 2023 Intel Corporation.
+  Copyright © 2023 Google, Inc.
+  Copyright © 2023 Google LLC
+  Copyright © 2023 Collabora, Ltd
+  Copyright © 2023 Collabora Ltd.
+  Copyright © 2023 Advanced Micro Devices, Inc.
+  Copyright © 2022 Pavel Ondračka
+  Copyright © 2022 Google LLC
+  Copyright © 2022 Collabora Ltd.
+  Copyright © 2022 Collabora Ltc.
+  Copyright © 2021 Ilia Mirkin
+  Copyright © 2021 Google, Inc
+  Copyright © 2021 Google
+  Copyright © 2021 Collabora Ltd.
+  Copyright © 2020 Red Hat Inc.
+  Copyright © 2020 Julian Winkler
+  Copyright © 2020 Jonathan Marek
+  Copyright © 2020 Igalia S.L
+  Copyright © 2020 Collabora, Ltd.
+  Copyright © 2020 Collabora Ltd.
+  Copyright © 2019-2024 Google, Inc.
+  Copyright © 2019 Vasily Khoruzhick <anarsoul@gmail.com>
+  Copyright © 2019 Red Hat.
+  Copyright © 2019 Red Hat, Inc
+  Copyright © 2019 Raspberry Pi Ltd
+  Copyright © 2019 Google.
+  Copyright © 2019 Google, LLC
+  Copyright © 2019 Collabora Ltd
+  Copyright © 2019 Alyssa Rosenzweig
+  Copyright © 2018-2019 Igalia S.L.
+  Copyright © 2018, Google Inc.
+  Copyright © 2018 Jonathan Marek <jonathan@marek.ca>
+  Copyright © 2018 Broadcom
+  Copyright © 2017 Timothy Arceri
+  Copyright © 2017 Gražvydas Ignotas
+  Copyright © 2017 Google, Inc.
+  Copyright © 2017 Broadcom
+  Copyright © 2016 Collabora, Ltd.
+  Copyright © 2015-2023 Intel Corporation
+  Copyright © 2014 Valve Corporation
+  Copyright © 2014 Valentine Burley
+  Copyright © 2014 Red Hat
+  Copyright © 2014 Broadcom
+  Copyright © 2014 - 2015 Collabora, Ltd.
+  Copyright © 2013 Rob Clark <robclark@freedesktop.org>
+  Copyright © 2012-2018 Rob Clark <robdclark@gmail.com>
+  Copyright © 2012 Yaakov Selkowitz and Keith Packard
+  Copyright © 2012 Intel Corporation
+  Copyright © 2011 Marcin Kościelnicki <koriakin@0x04.net>
+  Copyright © 2010 Valve Software
+  Copyright © 2010 Martin Peres <martin.peres@ensi-bourges.fr>
+  Copyright © 2010 Marcin Slusarz <marcin.slusarz@gmail.com>
+  Copyright © 2009-2010 Mikhail Gusarov
+  Copyright © 2009 Jeremy Huddleston, Julien Cristau, and Matthieu Herrb
+  Copyright © 2007 Carl Worth
+  Copyright (c) 2023 Valve Corporation
+  Copyright (c) 2022-2023, Qualcomm Innovation Center, Inc.
+  Copyright (c) 2022 Red Hat
+  Copyright (c) 2020 Etnaviv Project
+  Copyright (c) 2018-2021, The Linux Foundation.
+  Copyright (c) 2017-2022 Advanced Micro Devices, Inc.
+  Copyright (c) 2017 Rob Clark <robdclark@gmail.com>
+  Copyright (c) 2015-2024 The Khronos Group Inc.
+  Copyright (c) 2015 Intel Corporation
+  Copyright (c) 2014-2016 The Khronos Group Inc.
+  Copyright (c) 2012-2019 Christian Rau <rauy@users.sourceforge.net>
+  Copyright (C) 2022 Yongang Luo
+  Copyright (C) 2020-2021 Collabora, Ltd.
+  Copyright (C) 2019-2021 Collabora, Ltd.
+  Copyright (C) 2019 Collabora, Ltd.
+  Copyright (C) 2019 Andreas Baierl
+  Copyright (C) 2018 Valve Corporation
+  Copyright (C) 2018 Stefan Schake <stschake@gmail.com>
+  Copyright (C) 2018 Collabora, Robert Foss <robert.foss@collabora.com>
+  Copyright (C) 2016 Linaro, Ltd., Rob Herring <robh@kernel.org>
+  Copyright (C) 2016 Intel Corporation
+  Copyright (C) 2016 Advanced Micro Devices, Inc.
+  Copyright (C) 2015-2021 Valve Corporation
+  Copyright (C) 2015-2021 LunarG, Inc.
+  Copyright (C) 2015 Broadcom
+  Copyright (C) 2014 Intel Corporation
+  Copyright (C) 2012-2016, Yann Collet.
+  Copyright (C) 2012 Rob Clark <robclark@freedesktop.org>
+  Copyright (C) 2011 LunarG, Inc.
+  Copyright (C) 2010-2011 LunarG Inc.
+  Copyright (C) 2010-2011 Chia-I Wu <olvaffe@gmail.com>
+  Copyright (C) 2009 VMware, Inc.
+  Copyright (C) 2008 VMware, Inc.
+  Copyright (C) 2006 Brian Paul
+  Copyright (C) 2005-2007 Brian Paul
+  Copyright (C) 1999-2006 Brian Paul
+
+MIT license
+
+Valid-License-Identifier: MIT
+SPDX-URL: https://spdx.org/licenses/MIT.html
+Usage-Guide:
+  To use the MIT License put the following SPDX tag/value pair into a
+  comment according to the placement guidelines in the licensing rules
+  documentation:
+    SPDX-License-Identifier: MIT
+License-Text:
+
+MIT License
+
+Copyright (c) <year> <copyright holders>
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+Files under src/util from other projects (Boost Software License 1.0)
+
+Valid-License-Identifier: BSL-1.0
+SPDX-URL: https://spdx.org/licenses/BSL-1.0.html
+Usage-Guide:
+  To use the BSL-1.0 License put the following SPDX tag/value pair into a
+  comment according to the placement guidelines in the licensing rules
+  documentation:
+    SPDX-License-Identifier: BSL-1.0
+License-Text:
+
+Boost Software License - Version 1.0 - August 17th, 2003
+
+Permission is hereby granted, free of charge, to any person or organization obtaining a copy of the software and accompanying documentation covered by this license (the "Software") to use, reproduce, display, distribute, execute, and transmit the Software, and to prepare derivative works of the Software, and to permit third-parties to whom the Software is furnished to do so, all subject to the following:
+
+The copyright notices in the Software and this entire statement, including the above license grant, this restriction and the following disclaimer, must be included in all copies of the Software, in whole or in part, and all derivative works of the Software, unless such copies or derivative works are solely in the form of machine-executable object code generated by a source language processor.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+Apache License 2.0 parts, if any: see LICENSES/RUST-CRATES.txt for the text
