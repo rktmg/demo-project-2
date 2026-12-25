@@ -5,7 +5,10 @@ use droiddesk_gpu::{self as gpu, Renderer};
 use droiddesk_process::Env;
 
 fn inherited(name: &str, default: &str) -> String {
-    std::env::var(name).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| default.into())
+    std::env::var(name)
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| default.into())
 }
 
 /// Installed location of the path hook inside the prefix.
@@ -35,7 +38,13 @@ pub fn native(paths: &AppPaths, renderer: Renderer) -> Env {
     set("TERMUX__HOME", home);
     set("TERMUX_VERSION", "DroidDesk".into());
     set("LD_LIBRARY_PATH", format!("{prefix}/lib"));
-    set("PATH", format!("{prefix}/bin:{prefix}/lib/xfce4/panel:{}", inherited("PATH", "/system/bin")));
+    set(
+        "PATH",
+        format!(
+            "{prefix}/bin:{prefix}/lib/xfce4/panel:{}",
+            inherited("PATH", "/system/bin")
+        ),
+    );
     // Android's account database names /system/bin/sh, which VTE terminals would otherwise use.
     set("SHELL", format!("{prefix}/bin/bash"));
     set("TERM", "xterm-256color".into());
@@ -43,22 +52,41 @@ pub fn native(paths: &AppPaths, renderer: Renderer) -> Env {
     set("LANG", "en_US.UTF-8".into());
     set("DISPLAY", ":0".into());
     set("XDG_RUNTIME_DIR", tmp.clone());
-    set("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={tmp}/dbus-session"));
+    set(
+        "DBUS_SESSION_BUS_ADDRESS",
+        format!("unix:path={tmp}/dbus-session"),
+    );
     set(
         "PERL5LIB",
         ["core_perl", "site_perl", "vendor_perl", ""]
-            .map(|d| format!("{prefix}/lib/perl5/{d}").trim_end_matches('/').to_owned())
+            .map(|d| {
+                format!("{prefix}/lib/perl5/{d}")
+                    .trim_end_matches('/')
+                    .to_owned()
+            })
             .join(":"),
     );
     set("PYTHONHOME", prefix.clone());
     set("PIP_CONFIG_FILE", format!("{prefix}/etc/pip.conf"));
     set("XDG_DATA_DIRS", format!("{prefix}/share"));
     // Xfce insists on seeing its compile-time SYSCONFDIR here, although access is relocated.
-    set("XDG_CONFIG_DIRS", format!("{prefix}/etc/xdg:{prefix}/etc:{TERMUX_PREFIX}/etc"));
-    set("GDK_PIXBUF_MODULEDIR", format!("{prefix}/lib/gdk-pixbuf-2.0/2.10.0/loaders"));
-    set("GDK_PIXBUF_MODULE_FILE", format!("{prefix}/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"));
+    set(
+        "XDG_CONFIG_DIRS",
+        format!("{prefix}/etc/xdg:{prefix}/etc:{TERMUX_PREFIX}/etc"),
+    );
+    set(
+        "GDK_PIXBUF_MODULEDIR",
+        format!("{prefix}/lib/gdk-pixbuf-2.0/2.10.0/loaders"),
+    );
+    set(
+        "GDK_PIXBUF_MODULE_FILE",
+        format!("{prefix}/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"),
+    );
     set("DPKG_ADMINDIR", format!("{prefix}/var/lib/dpkg"));
-    set("APT_CONFIG", format!("{prefix}/etc/apt/apt.conf.d/99-droiddesk-paths.conf"));
+    set(
+        "APT_CONFIG",
+        format!("{prefix}/etc/apt/apt.conf.d/99-droiddesk-paths.conf"),
+    );
     set("DROIDDESK_PREFIX", prefix);
     let hook = hook_path(paths);
     if hook.is_file() {
@@ -71,7 +99,10 @@ pub fn native(paths: &AppPaths, renderer: Renderer) -> Env {
 pub fn chroot(with_close_range_shim: bool) -> Env {
     let mut env = gpu::chroot_env();
     for (k, v) in [
-        ("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"),
+        (
+            "PATH",
+            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        ),
         ("HOME", "/root"),
         ("USER", "root"),
         ("LOGNAME", "root"),
@@ -112,17 +143,25 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = AppPaths::new(d.path(), "/c", "/n");
         let env = native(&p, Renderer::Llvmpipe);
-        assert!(!env.contains_key("LD_PRELOAD"), "hook is only preloaded once installed");
+        assert!(
+            !env.contains_key("LD_PRELOAD"),
+            "hook is only preloaded once installed"
+        );
         assert!(env["PATH"].starts_with(&format!("{}/usr/bin:", d.path().display())));
         assert!(env["PERL5LIB"].ends_with("/lib/perl5"));
         droiddesk_core::fsutil::write(&hook_path(&p), "x").unwrap();
-        assert_eq!(native(&p, Renderer::Llvmpipe)["LD_PRELOAD"], hook_path(&p).display().to_string());
+        assert_eq!(
+            native(&p, Renderer::Llvmpipe)["LD_PRELOAD"],
+            hook_path(&p).display().to_string()
+        );
     }
 
     #[test]
     fn chroot_environment_has_no_android_paths() {
         let env = chroot(true);
-        assert!(env.values().all(|v| !v.contains("/data/") && !v.contains("/system")));
+        assert!(env
+            .values()
+            .all(|v| !v.contains("/data/") && !v.contains("/system")));
         assert_eq!(env["LD_PRELOAD"], crate::chroot::CLOSE_RANGE_SHIM);
         assert!(!chroot(false).contains_key("LD_PRELOAD"));
     }

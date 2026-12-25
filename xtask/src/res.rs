@@ -46,8 +46,16 @@ pub struct Element {
     pub children: Vec<Element>,
 }
 
-pub fn el(name: &'static str, attributes: Vec<(&'static str, Value)>, children: Vec<Element>) -> Element {
-    Element { name, attributes, children }
+pub fn el(
+    name: &'static str,
+    attributes: Vec<(&'static str, Value)>,
+    children: Vec<Element>,
+) -> Element {
+    Element {
+        name,
+        attributes,
+        children,
+    }
 }
 
 pub fn text(s: &str) -> Value {
@@ -85,7 +93,11 @@ fn string_pool(strings: &[String]) -> Vec<u8> {
     let start = 28 + 4 * strings.len() as u32;
     let mut body = words(&offsets);
     body.extend(data);
-    chunk(0x0001, &words(&[strings.len() as u32, 0, 0, start, 0]), &body)
+    chunk(
+        0x0001,
+        &words(&[strings.len() as u32, 0, 0, start, 0]),
+        &body,
+    )
 }
 
 const NONE: u32 = u32::MAX;
@@ -108,10 +120,14 @@ impl Xml {
     /// Like `string`, but never an attribute name: those carry resource ids.
     fn plain(&mut self, s: &str) -> u32 {
         let from = ATTRIBUTES.len();
-        let at = self.strings[from..].iter().position(|x| x == s).map(|i| i + from).unwrap_or_else(|| {
-            self.strings.push(s.into());
-            self.strings.len() - 1
-        });
+        let at = self.strings[from..]
+            .iter()
+            .position(|x| x == s)
+            .map(|i| i + from)
+            .unwrap_or_else(|| {
+                self.strings.push(s.into());
+                self.strings.len() - 1
+            });
         at as u32
     }
 
@@ -130,7 +146,10 @@ impl Xml {
             if *key == "package" {
                 list.push((NONE, self.plain(key), value));
             } else {
-                assert!(ATTRIBUTES.iter().any(|a| a.0 == *key), "unknown attribute {key}");
+                assert!(
+                    ATTRIBUTES.iter().any(|a| a.0 == *key),
+                    "unknown attribute {key}"
+                );
                 list.push((ns, self.string(key), value));
             }
         }
@@ -164,13 +183,20 @@ impl Xml {
 /// Compiles a manifest.
 pub fn manifest(root: &Element) -> Vec<u8> {
     // Attribute names come first, matching the resource map by position.
-    let mut x = Xml { strings: ATTRIBUTES.iter().map(|a| a.0.to_owned()).collect(), body: vec![] };
+    let mut x = Xml {
+        strings: ATTRIBUTES.iter().map(|a| a.0.to_owned()).collect(),
+        body: vec![],
+    };
     let namespace = [x.plain("android"), x.plain(ANDROID)];
     x.node(0x0100, &words(&namespace));
     x.element(root);
     x.node(0x0101, &words(&namespace));
     let mut body = string_pool(&x.strings);
-    body.extend(chunk(0x0180, &[], &words(&ATTRIBUTES.iter().map(|a| a.1).collect::<Vec<_>>())));
+    body.extend(chunk(
+        0x0180,
+        &[],
+        &words(&ATTRIBUTES.iter().map(|a| a.1).collect::<Vec<_>>()),
+    ));
     body.extend(x.body);
     chunk(0x0003, &[], &body)
 }
@@ -221,8 +247,15 @@ mod tests {
 
     #[test]
     fn chunk_sizes_add_up() {
-        let m = manifest(&el("manifest", vec![("package", text("a.b")), ("versionCode", Value::Int(7))], vec![el("application", vec![("label", text("नमस्ते"))], vec![])]));
-        assert_eq!(u32::from_le_bytes(m[4..8].try_into().unwrap()) as usize, m.len());
+        let m = manifest(&el(
+            "manifest",
+            vec![("package", text("a.b")), ("versionCode", Value::Int(7))],
+            vec![el("application", vec![("label", text("नमस्ते"))], vec![])],
+        ));
+        assert_eq!(
+            u32::from_le_bytes(m[4..8].try_into().unwrap()) as usize,
+            m.len()
+        );
         // Every chunk inside starts where the previous one ends.
         let mut at = 8;
         let mut kinds = vec![];
@@ -231,6 +264,9 @@ mod tests {
             at += u32::from_le_bytes(m[at + 4..at + 8].try_into().unwrap()) as usize;
         }
         assert_eq!(at, m.len());
-        assert_eq!(kinds, [0x0001, 0x0180, 0x0100, 0x0102, 0x0102, 0x0103, 0x0103, 0x0101]);
+        assert_eq!(
+            kinds,
+            [0x0001, 0x0180, 0x0100, 0x0102, 0x0102, 0x0103, 0x0103, 0x0101]
+        );
     }
 }

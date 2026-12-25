@@ -28,7 +28,15 @@ impl Container {
         }
     }
     pub fn from_id(id: &str) -> Option<Self> {
-        [("ubuntu", Self::Ubuntu), ("debian", Self::Debian), ("kali", Self::Kali), ("none", Self::None)].into_iter().find(|(n, _)| *n == id).map(|(_, c)| c)
+        [
+            ("ubuntu", Self::Ubuntu),
+            ("debian", Self::Debian),
+            ("kali", Self::Kali),
+            ("none", Self::None),
+        ]
+        .into_iter()
+        .find(|(n, _)| *n == id)
+        .map(|(_, c)| c)
     }
 }
 
@@ -56,10 +64,15 @@ pub struct Termux {
 
 impl Termux {
     pub fn detect() -> Result<Self> {
-        let prefix = PathBuf::from(std::env::var_os("PREFIX").unwrap_or_else(|| TERMUX_PREFIX.into()));
-        let home = std::env::var_os("HOME").map(PathBuf::from).ok_or_else(|| Error::NotReady("HOME is not set".into()))?;
+        let prefix =
+            PathBuf::from(std::env::var_os("PREFIX").unwrap_or_else(|| TERMUX_PREFIX.into()));
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .ok_or_else(|| Error::NotReady("HOME is not set".into()))?;
         if !prefix.join("bin/apt-get").exists() {
-            return Err(Error::NotReady("this command runs inside the Termux app".into()));
+            return Err(Error::NotReady(
+                "this command runs inside the Termux app".into(),
+            ));
         }
         Ok(Self { prefix, home })
     }
@@ -74,10 +87,16 @@ impl Termux {
         self.home.join(".config/droiddesk/termux.json")
     }
     pub fn choices(&self) -> Choices {
-        std::fs::read(self.choices_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        std::fs::read(self.choices_file())
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
     }
     pub fn save(&self, c: &Choices) -> Result<()> {
-        fsutil::write(&self.choices_file(), serde_json::to_string_pretty(c).map_err(|e| Error::other(e.to_string()))?)
+        fsutil::write(
+            &self.choices_file(),
+            serde_json::to_string_pretty(c).map_err(|e| Error::other(e.to_string()))?,
+        )
     }
     /// This program, as the desktop's menu entries should call it.
     pub fn own_binary(&self) -> PathBuf {
@@ -100,7 +119,11 @@ impl Termux {
         process::capture(&self.command(program).args(args))
     }
 
-    pub fn quiet_all<'a>(&self, program: &str, args: impl IntoIterator<Item = &'a str>) -> Result<String> {
+    pub fn quiet_all<'a>(
+        &self,
+        program: &str,
+        args: impl IntoIterator<Item = &'a str>,
+    ) -> Result<String> {
         process::capture(&self.command(program).args(args))
     }
 
@@ -131,15 +154,26 @@ pub fn ask(question: &str, default: &str) -> Result<String> {
     print!("{question} [{default}]: ");
     std::io::stdout().flush().context("write")?;
     let mut line = String::new();
-    std::io::stdin().lock().read_line(&mut line).context("read answer")?;
+    std::io::stdin()
+        .lock()
+        .read_line(&mut line)
+        .context("read answer")?;
     let line = line.trim();
-    Ok(if line.is_empty() { default.to_owned() } else { line.to_owned() })
+    Ok(if line.is_empty() {
+        default.to_owned()
+    } else {
+        line.to_owned()
+    })
 }
 
 pub fn ask_yes(question: &str, default: bool) -> Result<bool> {
     let hint = if default { "Y/n" } else { "y/N" };
     let a = ask(question, hint)?;
-    Ok(if a == hint { default } else { a.to_lowercase().starts_with('y') })
+    Ok(if a == hint {
+        default
+    } else {
+        a.to_lowercase().starts_with('y')
+    })
 }
 
 /// Lets the user pick by number until the answer makes sense.

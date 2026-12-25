@@ -3,7 +3,9 @@
 //!
 //! Only what the publishers use: a detached version 4 RSA signature over a file, with SHA-256 or
 //! SHA-512. The arithmetic is done by the library that also protects the connections.
-use aws_lc_rs::signature::{RsaParameters, RsaPublicKeyComponents, RSA_PKCS1_2048_8192_SHA256, RSA_PKCS1_2048_8192_SHA512};
+use aws_lc_rs::signature::{
+    RsaParameters, RsaPublicKeyComponents, RSA_PKCS1_2048_8192_SHA256, RSA_PKCS1_2048_8192_SHA512,
+};
 use droiddesk_core::{Error, Result};
 
 /// An RSA key as `gpg --export` writes it.
@@ -20,7 +22,9 @@ pub fn ubuntu_images() -> Result<PublicKey> {
     // For tests with a server of their own. Not part of a release build.
     #[cfg(debug_assertions)]
     if let Some(file) = std::env::var_os("DROIDDESK_TEST_IMAGE_KEY") {
-        return PublicKey::parse(&std::fs::read(file).map_err(|e| Error::other(format!("test key: {e}")))?);
+        return PublicKey::parse(
+            &std::fs::read(file).map_err(|e| Error::other(format!("test key: {e}")))?,
+        );
     }
     PublicKey::parse(UBUNTU_IMAGES)
 }
@@ -37,7 +41,9 @@ fn take<'a>(data: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
 }
 
 fn number(data: &mut &[u8], bytes: usize) -> Result<usize> {
-    Ok(take(data, bytes)?.iter().fold(0, |n, b| n << 8 | usize::from(*b)))
+    Ok(take(data, bytes)?
+        .iter()
+        .fold(0, |n, b| n << 8 | usize::from(*b)))
 }
 
 /// A big number: its length in bits, then its bytes.
@@ -69,15 +75,26 @@ impl PublicKey {
     fn parse(mut data: &[u8]) -> Result<Self> {
         let (kind, mut body) = packet(&mut data)?;
         // Version 4, date, RSA.
-        if kind != 6 || number(&mut body, 1)? != 4 || number(&mut body, 4).is_err() || number(&mut body, 1)? != 1 {
+        if kind != 6
+            || number(&mut body, 1)? != 4
+            || number(&mut body, 4).is_err()
+            || number(&mut body, 1)? != 1
+        {
             return Err(damaged());
         }
-        Ok(Self { n: big(&mut body)?.into(), e: big(&mut body)?.into() })
+        Ok(Self {
+            n: big(&mut body)?.into(),
+            e: big(&mut body)?.into(),
+        })
     }
 
     /// `signature` may hold signatures by several keys; one by this key has to be good.
     pub fn check(&self, content: &[u8], signature: &[u8]) -> Result<()> {
-        let binary = if signature.starts_with(b"-----BEGIN PGP SIGNATURE-----") { dearmor(signature)? } else { signature.to_vec() };
+        let binary = if signature.starts_with(b"-----BEGIN PGP SIGNATURE-----") {
+            dearmor(signature)?
+        } else {
+            signature.to_vec()
+        };
         let mut rest = &binary[..];
         while !rest.is_empty() {
             let (kind, body) = packet(&mut rest)?;
@@ -85,7 +102,9 @@ impl PublicKey {
                 return Ok(());
             }
         }
-        Err(Error::Network("the publisher's signature does not match; the download is not used".into()))
+        Err(Error::Network(
+            "the publisher's signature does not match; the download is not used".into(),
+        ))
     }
 
     fn is_good(&self, content: &[u8], body: &[u8]) -> Result<bool> {
@@ -109,15 +128,30 @@ impl PublicKey {
         // Leading zeros are not written, but the calculation wants the key's full length.
         let mut padded = vec![0; self.n.len().checked_sub(value.len()).ok_or_else(damaged)?];
         padded.extend(value);
-        let message = [content, signed, &[4, 0xff], &(signed.len() as u32).to_be_bytes()].concat();
-        Ok(RsaPublicKeyComponents { n: &self.n, e: &self.e }.verify(hash, &message, &padded).is_ok())
+        let message = [
+            content,
+            signed,
+            &[4, 0xff],
+            &(signed.len() as u32).to_be_bytes(),
+        ]
+        .concat();
+        Ok(RsaPublicKeyComponents {
+            n: &self.n,
+            e: &self.e,
+        }
+        .verify(hash, &message, &padded)
+        .is_ok())
     }
 }
 
 /// The bytes inside the text form.
 fn dearmor(text: &[u8]) -> Result<Vec<u8>> {
     let text = std::str::from_utf8(text).map_err(|_| damaged())?;
-    let mut lines = text.lines().map(str::trim_end).skip_while(|l| !l.is_empty()).skip(1);
+    let mut lines = text
+        .lines()
+        .map(str::trim_end)
+        .skip_while(|l| !l.is_empty())
+        .skip(1);
     let mut out = vec![];
     // The checksum line begins with "=". It only finds accidents, which the signature does too.
     for line in lines.by_ref().take_while(|l| !l.starts_with(['=', '-'])) {
@@ -125,7 +159,9 @@ fn dearmor(text: &[u8]) -> Result<Vec<u8>> {
             let mut bits = 0u32;
             let mut count = 0;
             for c in group.iter().filter(|c| **c != b'=') {
-                let value = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".iter().position(|a| a == c);
+                let value = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+                    .iter()
+                    .position(|a| a == c);
                 bits = bits << 6 | value.ok_or_else(damaged)? as u32;
                 count += 1;
             }
@@ -169,9 +205,25 @@ pub mod tests {
     fn everything_else_is_refused() {
         let mut list = LIST.to_vec();
         list[0] ^= 1;
-        assert!(key().check(&list, SIGNED).unwrap_err().to_string().contains("does not match"));
-        assert!(PublicKey::parse(UBUNTU_IMAGES).unwrap().check(LIST, SIGNED).is_err(), "somebody else's key");
-        for bad in [&b""[..], b"-----BEGIN PGP SIGNATURE-----\n\n!!!!\n", b"<html>", &SIGNED[..200], &SIGNED_256[..100]] {
+        assert!(key()
+            .check(&list, SIGNED)
+            .unwrap_err()
+            .to_string()
+            .contains("does not match"));
+        assert!(
+            PublicKey::parse(UBUNTU_IMAGES)
+                .unwrap()
+                .check(LIST, SIGNED)
+                .is_err(),
+            "somebody else's key"
+        );
+        for bad in [
+            &b""[..],
+            b"-----BEGIN PGP SIGNATURE-----\n\n!!!!\n",
+            b"<html>",
+            &SIGNED[..200],
+            &SIGNED_256[..100],
+        ] {
             assert!(key().check(LIST, bad).is_err());
         }
         // No changed byte is accepted, nor does one stop the program.
@@ -199,7 +251,8 @@ pub mod tests {
         let mut hashed = vec![0x99];
         hashed.extend((body.len() as u16).to_be_bytes());
         hashed.extend(body);
-        let print = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA1_FOR_LEGACY_USE_ONLY, &hashed);
+        let print =
+            aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA1_FOR_LEGACY_USE_ONLY, &hashed);
         let hex: String = print.as_ref().iter().map(|b| format!("{b:02X}")).collect();
         assert_eq!(hex, "843938DF228D22F7B3742BC0D94AA3F0EFE21092");
     }
@@ -209,7 +262,12 @@ pub mod tests {
     #[ignore = "needs downloaded files in DROIDDESK_SIGNED"]
     fn a_real_signature() {
         let files = std::env::var("DROIDDESK_SIGNED").unwrap();
-        let [key, file, sig] = files.split(' ').map(|f| std::fs::read(f).unwrap()).collect::<Vec<_>>().try_into().unwrap();
+        let [key, file, sig] = files
+            .split(' ')
+            .map(|f| std::fs::read(f).unwrap())
+            .collect::<Vec<_>>()
+            .try_into()
+            .unwrap();
         PublicKey::parse(&key).unwrap().check(&file, &sig).unwrap();
         println!("good signature over {} bytes", file.len());
     }

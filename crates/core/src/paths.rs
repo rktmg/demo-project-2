@@ -14,8 +14,16 @@ pub struct AppPaths {
 }
 
 impl AppPaths {
-    pub fn new(files: impl Into<PathBuf>, cache: impl Into<PathBuf>, native_lib: impl Into<PathBuf>) -> Self {
-        Self { files: files.into(), cache: cache.into(), native_lib: native_lib.into() }
+    pub fn new(
+        files: impl Into<PathBuf>,
+        cache: impl Into<PathBuf>,
+        native_lib: impl Into<PathBuf>,
+    ) -> Self {
+        Self {
+            files: files.into(),
+            cache: cache.into(),
+            native_lib: native_lib.into(),
+        }
     }
 
     pub fn prefix(&self) -> PathBuf {
@@ -102,13 +110,19 @@ impl AppPaths {
         if let Some(rest) = termux_path.strip_prefix(crate::TERMUX_PREFIX) {
             return Some(join_rest(&self.prefix(), rest));
         }
-        termux_path.strip_prefix(crate::TERMUX_HOME).map(|rest| join_rest(&self.home(), rest))
+        termux_path
+            .strip_prefix(crate::TERMUX_HOME)
+            .map(|rest| join_rest(&self.home(), rest))
     }
 }
 
 fn join_rest(base: &Path, rest: &str) -> PathBuf {
     let rest = rest.trim_start_matches('/');
-    if rest.is_empty() { base.to_path_buf() } else { base.join(rest) }
+    if rest.is_empty() {
+        base.to_path_buf()
+    } else {
+        base.join(rest)
+    }
 }
 
 #[cfg(test)]
@@ -118,9 +132,18 @@ mod tests {
     #[test]
     fn relocates_termux_paths() {
         let p = AppPaths::new("/f", "/c", "/n");
-        assert_eq!(p.relocate("/data/data/com.termux/files/usr/share/x.desktop"), Some("/f/usr/share/x.desktop".into()));
-        assert_eq!(p.relocate("/data/data/com.termux/files/usr"), Some("/f/usr".into()));
-        assert_eq!(p.relocate("/data/data/com.termux/files/home/a"), Some("/f/home/a".into()));
+        assert_eq!(
+            p.relocate("/data/data/com.termux/files/usr/share/x.desktop"),
+            Some("/f/usr/share/x.desktop".into())
+        );
+        assert_eq!(
+            p.relocate("/data/data/com.termux/files/usr"),
+            Some("/f/usr".into())
+        );
+        assert_eq!(
+            p.relocate("/data/data/com.termux/files/home/a"),
+            Some("/f/home/a".into())
+        );
         assert_eq!(p.relocate("/usr/share/x"), None);
     }
 }

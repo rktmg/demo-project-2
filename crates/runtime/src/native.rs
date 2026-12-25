@@ -2,12 +2,16 @@
 //! The rootless runtime: a Termux userspace relocated into the app's private directory.
 use crate::platform::Platform;
 use crate::storage::device_space;
-use droiddesk_core::{fsutil, AppPaths, DesktopEnv, Error, IoContext, Progress, Result, SubProgress};
+use droiddesk_core::{
+    fsutil, AppPaths, DesktopEnv, Error, IoContext, Progress, Result, SubProgress,
+};
 use droiddesk_gpu as gpu;
 use droiddesk_linux::aside::State;
 use droiddesk_linux::{bootstrap, debian, defaults, env, launchers, menu_bridge, relocate, xfce};
 use droiddesk_package_manager::{space::SpaceGuard, Apt, Database, Runner};
-use droiddesk_process::{self as process, gentle, tree, PACKAGES_LIMIT, CancelToken, CommandSpec, Env, Output, Service};
+use droiddesk_process::{
+    self as process, gentle, tree, CancelToken, CommandSpec, Env, Output, Service, PACKAGES_LIMIT,
+};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -42,7 +46,12 @@ struct PrefixRunner<'a> {
 }
 
 impl PrefixRunner<'_> {
-    fn change(&self, argv: &[&str], cancelled: &dyn Fn() -> bool, seen: &dyn Fn(&[u8])) -> Result<Output> {
+    fn change(
+        &self,
+        argv: &[&str],
+        cancelled: &dyn Fn() -> bool,
+        seen: &dyn Fn(&[u8]),
+    ) -> Result<Output> {
         self.progress.log(&format!("$ {}\n", argv.join(" ")));
         gentle::run_package_tool(&self.runtime.command(argv), cancelled, &mut |d| {
             seen(d);
@@ -55,14 +64,26 @@ impl Runner for PrefixRunner<'_> {
     fn run(&self, argv: &[&str]) -> Result<Output> {
         self.cancel.check()?;
         let guard = SpaceGuard::new(device_space(&self.runtime.paths.files).ok().map(|s| s.0));
-        let output = self.change(argv, &|| self.cancel.is_cancelled() || guard.is_short(), &|d| guard.feed(d))?;
-        if guard.is_short() && !output.success() { Err(guard.error()) } else { Ok(output) }
+        let output = self.change(
+            argv,
+            &|| self.cancel.is_cancelled() || guard.is_short(),
+            &|d| guard.feed(d),
+        )?;
+        if guard.is_short() && !output.success() {
+            Err(guard.error())
+        } else {
+            Ok(output)
+        }
     }
     fn finish(&self, argv: &[&str]) -> Result<Output> {
         self.change(argv, &|| false, &|_| {})
     }
     fn query(&self, argv: &[&str]) -> Result<Output> {
-        process::run(&self.runtime.command(argv).timeout(QUERY_LIMIT), self.cancel, &mut |_| {})
+        process::run(
+            &self.runtime.command(argv).timeout(QUERY_LIMIT),
+            self.cancel,
+            &mut |_| {},
+        )
     }
     fn after_unpack(&self) {
         relocate::relocate_prefix(&self.runtime.paths);
@@ -77,7 +98,11 @@ impl Runner for PrefixRunner<'_> {
 
 impl NativeRuntime {
     pub fn new(platform: Arc<dyn Platform>) -> Self {
-        Self { paths: platform.paths(), platform, session: Mutex::new(None) }
+        Self {
+            paths: platform.paths(),
+            platform,
+            session: Mutex::new(None),
+        }
     }
 
     pub fn is_bootstrapped(&self) -> bool {
@@ -109,7 +134,9 @@ impl NativeRuntime {
 
     /// A program of the prefix with its environment.
     pub fn command(&self, argv: &[&str]) -> CommandSpec {
-        let (program, args) = argv.split_first().map_or(("true", &[][..]), |(p, a)| (*p, a));
+        let (program, args) = argv
+            .split_first()
+            .map_or(("true", &[][..]), |(p, a)| (*p, a));
         CommandSpec::new(self.paths.bin().join(program))
             .args(args.iter().copied())
             .envs(&self.env())
@@ -118,8 +145,17 @@ impl NativeRuntime {
     }
 
     /// Runs `f` with a package manager bound to this operation.
-    pub fn with_apt<T>(&self, cancel: &CancelToken, progress: &dyn Progress, f: impl FnOnce(&Apt) -> T) -> T {
-        f(&Apt::new(&PrefixRunner { runtime: self, cancel, progress }))
+    pub fn with_apt<T>(
+        &self,
+        cancel: &CancelToken,
+        progress: &dyn Progress,
+        f: impl FnOnce(&Apt) -> T,
+    ) -> T {
+        f(&Apt::new(&PrefixRunner {
+            runtime: self,
+            cancel,
+            progress,
+        }))
     }
 
     pub fn state(&self) -> Result<State> {
@@ -127,14 +163,27 @@ impl NativeRuntime {
     }
 
     pub fn ensure_bootstrap(&self, progress: &dyn Progress) -> Result<()> {
-        bootstrap::ensure(&self.paths, || self.platform.asset("bootstrap-aarch64.zip"), progress)
+        bootstrap::ensure(
+            &self.paths,
+            || self.platform.asset("bootstrap-aarch64.zip"),
+            progress,
+        )
     }
 
     // ── Installation ──
 
     /// Installs the system with `desktop`, or adds `desktop` to it and makes it the one that starts.
-    pub fn install(&self, desktop: DesktopEnv, cancel: &CancelToken, progress: &dyn Progress) -> Result<()> {
-        self.ensure_bootstrap(&SubProgress { parent: progress, start: 0.0, span: 0.08 })?;
+    pub fn install(
+        &self,
+        desktop: DesktopEnv,
+        cancel: &CancelToken,
+        progress: &dyn Progress,
+    ) -> Result<()> {
+        self.ensure_bootstrap(&SubProgress {
+            parent: progress,
+            start: 0.0,
+            span: 0.08,
+        })?;
         if self.installed_desktop() == Some(desktop) {
             progress.step(1.0, "Desktop is already installed");
             return Ok(());
@@ -146,20 +195,47 @@ impl NativeRuntime {
             progress.step(0.12, "Configuring X11 and TUR repositories...");
             self.install_repositories(apt, cancel, progress)?;
             progress.step(0.30, "Installing X11 and audio packages...");
-            apt.install(DISPLAY_PACKAGES, &SubProgress { parent: progress, start: 0.30, span: 0.10 })?;
+            apt.install(
+                DISPLAY_PACKAGES,
+                &SubProgress {
+                    parent: progress,
+                    start: 0.30,
+                    span: 0.10,
+                },
+            )?;
             progress.step(0.40, &format!("Installing {}...", desktop.label()));
-            apt.install(desktop.termux_packages(), &SubProgress { parent: progress, start: 0.40, span: 0.30 })?;
+            apt.install(
+                desktop.termux_packages(),
+                &SubProgress {
+                    parent: progress,
+                    start: 0.40,
+                    span: 0.30,
+                },
+            )?;
             progress.step(0.70, "Configuring graphics for this device...");
             self.ensure_graphics(apt, progress)?;
             progress.step(0.84, "Installing Desktop Essentials tools...");
-            apt.install(TOOL_PACKAGES, &SubProgress { parent: progress, start: 0.84, span: 0.12 })
+            apt.install(
+                TOOL_PACKAGES,
+                &SubProgress {
+                    parent: progress,
+                    start: 0.84,
+                    span: 0.12,
+                },
+            )
         })?;
         progress.step(0.96, "Finalizing native Linux environment...");
         relocate::patch_xfce(&self.paths)?;
         if desktop == DesktopEnv::Mate {
-            let (schema, wallpaper) = (self.paths.prefix().join(defaults::MATE_SCHEMA), self.write_wallpaper()?);
+            let (schema, wallpaper) = (
+                self.paths.prefix().join(defaults::MATE_SCHEMA),
+                self.write_wallpaper()?,
+            );
             fsutil::write(&schema, defaults::mate_schema(&wallpaper))?;
-            let compile = self.command(&["glib-compile-schemas", &schema.with_file_name("").display().to_string()]);
+            let compile = self.command(&[
+                "glib-compile-schemas",
+                &schema.with_file_name("").display().to_string(),
+            ]);
             if let Err(e) = process::capture(&compile.timeout(QUERY_LIMIT)) {
                 log::warn!("MATE defaults: {e}");
             }
@@ -171,25 +247,46 @@ impl NativeRuntime {
 
     /// The repository packages run `apt update` when configured, which Android's seccomp
     /// filter kills. They are unpacked, their script is neutralised, then configured.
-    fn install_repositories(&self, apt: &Apt, cancel: &CancelToken, progress: &dyn Progress) -> Result<()> {
-        let runner = PrefixRunner { runtime: self, cancel, progress };
+    fn install_repositories(
+        &self,
+        apt: &Apt,
+        cancel: &CancelToken,
+        progress: &dyn Progress,
+    ) -> Result<()> {
+        let runner = PrefixRunner {
+            runtime: self,
+            cancel,
+            progress,
+        };
         if let Err(e) = apt.repair() {
             log::warn!("{e}");
         }
-        let missing: Vec<&str> = REPOSITORIES.into_iter().filter(|p| !apt.is_installed(p)).collect();
+        let missing: Vec<&str> = REPOSITORIES
+            .into_iter()
+            .filter(|p| !apt.is_installed(p))
+            .collect();
         if !missing.is_empty() {
             apt.update()?;
             let dir = self.paths.tmp().join("repositories");
             fsutil::remove_any(&dir)?;
             std::fs::create_dir_all(&dir).context("create download directory")?;
-            let download = self.command(&["apt-get", "download"]).args(missing.iter().copied()).cwd(&dir);
-            process::run(&download, cancel, &mut |d| progress.log(&String::from_utf8_lossy(d)))?.check("apt-get download")?;
+            let download = self
+                .command(&["apt-get", "download"])
+                .args(missing.iter().copied())
+                .cwd(&dir);
+            process::run(&download, cancel, &mut |d| {
+                progress.log(&String::from_utf8_lossy(d))
+            })?
+            .check("apt-get download")?;
             let debs = files_with_extension(&dir, "deb");
             let mut unpack = vec!["dpkg", "--unpack"];
             unpack.extend(debs.iter().map(String::as_str));
             runner.run(&unpack)?.check("dpkg --unpack")?;
             for package in &missing {
-                let script = self.paths.prefix().join(format!("var/lib/dpkg/info/{package}.postinst"));
+                let script = self
+                    .paths
+                    .prefix()
+                    .join(format!("var/lib/dpkg/info/{package}.postinst"));
                 fsutil::write(&script, "#!/system/bin/sh\nexit 0\n")?;
                 fsutil::set_mode(&script, 0o755)?;
             }
@@ -200,13 +297,23 @@ impl NativeRuntime {
         }
         progress.step(0.24, "Updating native package database...");
         // `pkg` additionally picks a reachable mirror.
-        runner.run(&["pkg", "update", "-y"])?.check("pkg update").map(drop)
+        runner
+            .run(&["pkg", "update", "-y"])?
+            .check("pkg update")
+            .map(drop)
     }
 
     /// Mesa everywhere, plus Turnip on Adreno. Also repairs installations in which a newer
     /// Mesa was paired with an older C++ runtime.
     fn ensure_graphics(&self, apt: &Apt, progress: &dyn Progress) -> Result<()> {
-        apt.install(&["mesa"], &SubProgress { parent: progress, start: 0.70, span: 0.04 })?;
+        apt.install(
+            &["mesa"],
+            &SubProgress {
+                parent: progress,
+                start: 0.70,
+                span: 0.04,
+            },
+        )?;
         if gpu::needs_newer_libcxx(&self.paths.prefix()) {
             progress.step(0.74, "Updating the C++ runtime for graphics...");
             if let Err(e) = apt.upgrade(&["libc++"]) {
@@ -215,27 +322,47 @@ impl NativeRuntime {
         }
         if gpu::has_adreno(&self.platform.dev()) {
             progress.step(0.78, "Installing Adreno Turnip acceleration...");
-            apt.install(&[FREEDRENO], &SubProgress { parent: progress, start: 0.78, span: 0.06 })?;
+            apt.install(
+                &[FREEDRENO],
+                &SubProgress {
+                    parent: progress,
+                    start: 0.78,
+                    span: 0.06,
+                },
+            )?;
         }
         log::info!("graphics: {}", self.renderer().label());
         Ok(())
     }
 
     /// Installs one app-store package, including the ones that need special steps.
-    pub fn install_package(&self, name: &str, cancel: &CancelToken, progress: &dyn Progress) -> Result<()> {
+    pub fn install_package(
+        &self,
+        name: &str,
+        cancel: &CancelToken,
+        progress: &dyn Progress,
+    ) -> Result<()> {
         self.with_apt(cancel, progress, |apt| {
             progress.step(0.08, "Repairing interrupted package operations...");
             if let Err(e) = apt.repair() {
                 log::warn!("{e}");
             }
             cancel.check()?;
-            let rest = SubProgress { parent: progress, start: 0.2, span: 0.7 };
+            let rest = SubProgress {
+                parent: progress,
+                start: 0.2,
+                span: 0.7,
+            };
             match name {
                 "nodejs" | "npm" | "code-oss" => {
                     rest.step(0.0, "Preparing relocated Node.js dependency...");
                     self.install_nodejs(apt, cancel, progress)?;
                     apt.install(&["npm"], &rest)?;
-                    if name == "code-oss" { apt.install(&["code-oss"], &rest) } else { Ok(()) }
+                    if name == "code-oss" {
+                        apt.install(&["code-oss"], &rest)
+                    } else {
+                        Ok(())
+                    }
                 }
                 "debian" => self.install_debian(apt, cancel, &rest),
                 _ => apt.install(&[name], &rest),
@@ -247,46 +374,86 @@ impl NativeRuntime {
 
     /// Node's preinst runs before dpkg exposes the script, so the shebang is fixed inside the
     /// package before it is installed.
-    fn install_nodejs(&self, apt: &Apt, cancel: &CancelToken, progress: &dyn Progress) -> Result<()> {
+    fn install_nodejs(
+        &self,
+        apt: &Apt,
+        cancel: &CancelToken,
+        progress: &dyn Progress,
+    ) -> Result<()> {
         if apt.is_installed("nodejs") {
             return Ok(());
         }
         apt.install(&["c-ares"], progress)?;
-        let runner = PrefixRunner { runtime: self, cancel, progress };
+        let runner = PrefixRunner {
+            runtime: self,
+            cancel,
+            progress,
+        };
         let dir = self.paths.tmp().join("nodejs-relocated-deb");
         fsutil::remove_any(&dir)?;
         std::fs::create_dir_all(&dir).context("create work directory")?;
-        process::run(&self.command(&["apt-get", "download", "nodejs"]).cwd(&dir), cancel, &mut |d| {
-            progress.log(&String::from_utf8_lossy(d));
-        })?
+        process::run(
+            &self.command(&["apt-get", "download", "nodejs"]).cwd(&dir),
+            cancel,
+            &mut |d| {
+                progress.log(&String::from_utf8_lossy(d));
+            },
+        )?
         .check("apt-get download")?;
-        let deb = files_with_extension(&dir, "deb").pop().ok_or_else(|| Error::other("the Node.js package was not downloaded"))?;
+        let deb = files_with_extension(&dir, "deb")
+            .pop()
+            .ok_or_else(|| Error::other("the Node.js package was not downloaded"))?;
         let unpacked = dir.join("unpacked");
         let unpacked_arg = unpacked.display().to_string();
-        runner.run(&["dpkg-deb", "-R", &deb, &unpacked_arg])?.check("dpkg-deb")?;
-        for script in std::fs::read_dir(unpacked.join("DEBIAN")).context("list control files")?.flatten() {
+        runner
+            .run(&["dpkg-deb", "-R", &deb, &unpacked_arg])?
+            .check("dpkg-deb")?;
+        for script in std::fs::read_dir(unpacked.join("DEBIAN"))
+            .context("list control files")?
+            .flatten()
+        {
             let data = std::fs::read(script.path()).context("read control file")?;
             if let Some(next) = relocate::relocate_text(&data, &self.paths) {
                 fsutil::replace_contents(&script.path(), &next)?;
             }
         }
         let rebuilt = dir.join("nodejs-relocated.deb").display().to_string();
-        runner.run(&["dpkg-deb", "-b", &unpacked_arg, &rebuilt])?.check("dpkg-deb")?;
-        runner.run(&["dpkg", "--unpack", &rebuilt])?.check("dpkg --unpack")?;
+        runner
+            .run(&["dpkg-deb", "-b", &unpacked_arg, &rebuilt])?
+            .check("dpkg-deb")?;
+        runner
+            .run(&["dpkg", "--unpack", &rebuilt])?
+            .check("dpkg --unpack")?;
         runner.after_unpack();
-        runner.run(&["dpkg", "--configure", "nodejs"])?.check("dpkg --configure")?;
+        runner
+            .run(&["dpkg", "--configure", "nodejs"])?
+            .check("dpkg --configure")?;
         fsutil::remove_any(&dir)
     }
 
-    fn install_debian(&self, apt: &Apt, cancel: &CancelToken, progress: &dyn Progress) -> Result<()> {
+    fn install_debian(
+        &self,
+        apt: &Apt,
+        cancel: &CancelToken,
+        progress: &dyn Progress,
+    ) -> Result<()> {
         progress.step(0.1, "Installing lightweight PRoot runtime...");
         apt.install(&["proot", "proot-distro"], progress)?;
         debian::relocate_proot(&self.paths)?;
-        let runner = PrefixRunner { runtime: self, cancel, progress };
+        let runner = PrefixRunner {
+            runtime: self,
+            cancel,
+            progress,
+        };
         runner.query(&["proot", "--version"])?.check("proot")?;
         if debian::rootfs(&self.paths).is_none() {
             progress.step(0.35, "Downloading minimal Debian base system...");
-            debian::unpack(&self.paths, || runner.run(&["proot-distro", "install", "debian"])?.check("proot-distro").map(drop))?;
+            debian::unpack(&self.paths, || {
+                runner
+                    .run(&["proot-distro", "install", "debian"])?
+                    .check("proot-distro")
+                    .map(drop)
+            })?;
         }
         debian::clear_download_cache(&self.paths)?;
         progress.step(1.0, "Minimal Debian compatibility is ready");
@@ -294,15 +461,28 @@ impl NativeRuntime {
     }
 
     pub fn refresh_menus(&self) {
-        let dir = self.paths.prefix().join("share/applications").display().to_string();
-        let _ = process::capture(&self.command(&["update-desktop-database", &dir]).timeout(Duration::from_secs(20)));
+        let dir = self
+            .paths
+            .prefix()
+            .join("share/applications")
+            .display()
+            .to_string();
+        let _ = process::capture(
+            &self
+                .command(&["update-desktop-database", &dir])
+                .timeout(Duration::from_secs(20)),
+        );
         self.sync_debian_menu();
     }
 
     fn sync_debian_menu(&self) {
-        let Some(root) = debian::rootfs(&self.paths) else { return };
+        let Some(root) = debian::rootfs(&self.paths) else {
+            return;
+        };
         let runner = self.paths.bin().join("debian-apps").display().to_string();
-        match menu_bridge::sync(&root, &self.paths.home(), |id| format!("{runner} --run {id}")) {
+        match menu_bridge::sync(&root, &self.paths.home(), |id| {
+            format!("{runner} --run {id}")
+        }) {
             Ok(r) => log::info!("Debian menu: {} synced, {} removed", r.synced, r.removed),
             Err(e) => log::warn!("Debian menu: {e}"),
         }
@@ -320,7 +500,12 @@ impl NativeRuntime {
 
     /// Brings an installation written by an older release up to date. Needs the network only
     /// when something is actually missing; optional helpers never block the start.
-    fn repair(&self, desktop: DesktopEnv, cancel: &CancelToken, progress: &dyn Progress) -> Result<()> {
+    fn repair(
+        &self,
+        desktop: DesktopEnv,
+        cancel: &CancelToken,
+        progress: &dyn Progress,
+    ) -> Result<()> {
         self.ensure_bootstrap(&droiddesk_core::NoProgress)?;
         bootstrap::relocate_all(&self.paths)?;
         relocate::patch_xfce(&self.paths)?;
@@ -345,7 +530,12 @@ impl NativeRuntime {
         })
     }
 
-    pub fn start(&self, dock: &[String], cancel: &CancelToken, progress: &dyn Progress) -> Result<()> {
+    pub fn start(
+        &self,
+        dock: &[String],
+        cancel: &CancelToken,
+        progress: &dyn Progress,
+    ) -> Result<()> {
         if self.is_running() {
             return Ok(());
         }
@@ -367,7 +557,11 @@ impl NativeRuntime {
         self.sync_launchers(desktop, dock)?;
         self.sync_debian_menu();
         for entry in std::fs::read_dir(&tmp).into_iter().flatten().flatten() {
-            if entry.file_name().to_string_lossy().starts_with(".xfsm-ICE-") {
+            if entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".xfsm-ICE-")
+            {
                 let _ = fsutil::remove_any(&entry.path());
             }
         }
@@ -378,7 +572,9 @@ impl NativeRuntime {
         if desktop != DesktopEnv::Xfce4 {
             let resources = tmp.join("droiddesk.Xresources");
             fsutil::write(&resources, XRESOURCES)?;
-            let merge = self.command(&["xrdb", "-merge", &resources.display().to_string()]).timeout(Duration::from_secs(5));
+            let merge = self
+                .command(&["xrdb", "-merge", &resources.display().to_string()])
+                .timeout(Duration::from_secs(5));
             if let Err(e) = process::capture(&merge) {
                 log::warn!("text size: {e}");
             }
@@ -393,23 +589,43 @@ impl NativeRuntime {
         if desktop == DesktopEnv::Xfce4 {
             session = session.env("XDG_MENU_PREFIX", "xfce-");
         }
-        *self.lock() = Some(Session { environment: desktop, desktop: Service::start("desktop", &session)?, bus });
+        *self.lock() = Some(Session {
+            environment: desktop,
+            desktop: Service::start("desktop", &session)?,
+            bus,
+        });
         Ok(())
     }
 
     fn write_wallpaper(&self) -> Result<String> {
         let file = self.paths.home().join(WALLPAPER);
         let mut data = vec![];
-        std::io::Read::read_to_end(&mut self.platform.asset("sunset-wave-wallpaper.jpg")?, &mut data).context("read wallpaper")?;
+        std::io::Read::read_to_end(
+            &mut self.platform.asset("sunset-wave-wallpaper.jpg")?,
+            &mut data,
+        )
+        .context("read wallpaper")?;
         fsutil::write(&file, data)?;
         Ok(file.display().to_string())
     }
 
     pub fn sync_launchers(&self, desktop: DesktopEnv, dock: &[String]) -> Result<()> {
         let home = self.paths.home();
-        let launcher = self.paths.prefix().join("libexec/droiddesk/launch").display().to_string();
-        let session = launchers::SessionHome { host: &home, inside: &home.display().to_string(), launcher: &launcher, desktop };
-        launchers::sync(&session, &self.platform.android_apps(), dock, |p| self.platform.app_icon_png(p))
+        let launcher = self
+            .paths
+            .prefix()
+            .join("libexec/droiddesk/launch")
+            .display()
+            .to_string();
+        let session = launchers::SessionHome {
+            host: &home,
+            inside: &home.display().to_string(),
+            launcher: &launcher,
+            desktop,
+        };
+        launchers::sync(&session, &self.platform.android_apps(), dock, |p| {
+            self.platform.app_icon_png(p)
+        })
     }
 
     fn start_bus(&self) -> Result<Service> {
@@ -444,24 +660,46 @@ impl NativeRuntime {
             .arg(format!("--config-file={}", config.display()))
             .cwd(self.paths.home());
         let bus = Service::start("dbus", &spec)?;
-        let ready = process::wait_until(Duration::from_secs(3), Duration::from_millis(20), &CancelToken::new(), || {
-            socket.exists() || !bus.is_running()
-        });
-        if ready && socket.exists() && bus.is_running() { Ok(bus) } else { Err(Error::other("dbus-daemon did not create its session socket")) }
+        let ready = process::wait_until(
+            Duration::from_secs(3),
+            Duration::from_millis(20),
+            &CancelToken::new(),
+            || socket.exists() || !bus.is_running(),
+        );
+        if ready && socket.exists() && bus.is_running() {
+            Ok(bus)
+        } else {
+            Err(Error::other(
+                "dbus-daemon did not create its session socket",
+            ))
+        }
     }
 
     /// PulseAudio daemonizes and outlives sessions; a wedged one blocks every client. Always
     /// start fresh and never wait without a limit.
     fn start_audio(&self) {
-        let quick = |argv: &[&str], secs| process::capture(&self.command(argv).cwd(self.paths.home()).timeout(Duration::from_secs(secs)));
+        let quick = |argv: &[&str], secs| {
+            process::capture(
+                &self
+                    .command(argv)
+                    .cwd(self.paths.home())
+                    .timeout(Duration::from_secs(secs)),
+            )
+        };
         tree::kill_named_from(&self.paths.prefix(), &["pulseaudio"]);
         let start = ["pulseaudio", "--start", "--exit-idle-time=-1"];
         let mut with_sink = start.to_vec();
         with_sink.push("--load=module-aaudio-sink");
         let _ = quick(&with_sink, 10);
-        let ready = process::wait_until(Duration::from_secs(3), Duration::from_millis(100), &CancelToken::new(), || {
-            quick(&["pactl", "list", "short", "sinks"], 2).is_ok_and(|s| s.contains("AAudio_sink"))
-        });
+        let ready = process::wait_until(
+            Duration::from_secs(3),
+            Duration::from_millis(100),
+            &CancelToken::new(),
+            || {
+                quick(&["pactl", "list", "short", "sinks"], 2)
+                    .is_ok_and(|s| s.contains("AAudio_sink"))
+            },
+        );
         if !ready {
             tree::kill_named_from(&self.paths.prefix(), &["pulseaudio"]);
             if let Err(e) = quick(&start, 10) {
@@ -471,9 +709,14 @@ impl NativeRuntime {
     }
 
     pub fn wait_ready(&self, cancel: &CancelToken, limit: Duration) -> bool {
-        let names = self.lock().as_ref().map_or_else(DesktopEnv::default, |s| s.environment).ready_processes();
-        process::wait_until(limit, Duration::from_millis(150), cancel, || tree::all_running(names) || !self.is_running())
-            && self.is_running()
+        let names = self
+            .lock()
+            .as_ref()
+            .map_or_else(DesktopEnv::default, |s| s.environment)
+            .ready_processes();
+        process::wait_until(limit, Duration::from_millis(150), cancel, || {
+            tree::all_running(names) || !self.is_running()
+        }) && self.is_running()
     }
 
     /// Ends the desktop. An `apt` that the user started in one of its windows finishes first.
@@ -481,7 +724,9 @@ impl NativeRuntime {
         let session = self.lock().take();
         if let Some(session) = session {
             let pid = session.desktop.pid();
-            if let Err(e) = gentle::finish_package_work(&|| tree::with_descendants(pid), PACKAGES_LIMIT) {
+            if let Err(e) =
+                gentle::finish_package_work(&|| tree::with_descendants(pid), PACKAGES_LIMIT)
+            {
                 // Never by force: a package tool that is cut off damages packages.
                 *self.lock() = Some(session);
                 return Err(e);
@@ -496,7 +741,9 @@ impl NativeRuntime {
     /// (a running installation, the terminal) are not leftovers.
     fn kill_leftovers(&self) -> Result<()> {
         let find = || {
-            let ours: HashSet<i32> = tree::descendants(std::process::id() as i32).into_iter().collect();
+            let ours: HashSet<i32> = tree::descendants(std::process::id() as i32)
+                .into_iter()
+                .collect();
             tree::running_from(&self.paths.prefix(), &ours)
         };
         gentle::finish_package_work(&find, PACKAGES_LIMIT)?;

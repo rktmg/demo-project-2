@@ -49,7 +49,13 @@ mod tests {
 
     #[test]
     fn a_window_manager_is_chosen_and_nothing_locks_the_screen() {
-        let text = |desktop, name: &str| files(desktop).iter().find(|(p, _)| p.ends_with(name)).unwrap().1;
+        let text = |desktop, name: &str| {
+            files(desktop)
+                .iter()
+                .find(|(p, _)| p.ends_with(name))
+                .unwrap()
+                .1
+        };
         assert!(text(DesktopEnv::Lxqt, "session.conf").contains("\nwindow_manager=openbox\n"));
         assert!(DesktopEnv::Lxqt.debian_packages().contains(&"openbox"));
         assert!(text(DesktopEnv::Kde, "kscreenlockerrc").contains("Autolock=false"));

@@ -7,8 +7,8 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 use jni::objects::JObject;
 use jni::JNIEnv;
 use std::ffi::c_void;
-use std::sync::mpsc::{channel, sync_channel, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, sync_channel, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -28,8 +28,13 @@ unsafe impl Send for Window {}
 impl Window {
     pub fn from_surface(env: &JNIEnv, surface: &JObject) -> Result<Self> {
         // SAFETY: both pointers come from the live JNI call we are in.
-        let window = unsafe { ANativeWindow_fromSurface(env.get_raw().cast(), surface.as_raw().cast()) };
-        if window.is_null() { Err(Error::other("the surface is gone")) } else { Ok(Self(window)) }
+        let window =
+            unsafe { ANativeWindow_fromSurface(env.get_raw().cast(), surface.as_raw().cast()) };
+        if window.is_null() {
+            Err(Error::other("the surface is gone"))
+        } else {
+            Ok(Self(window))
+        }
     }
 }
 
@@ -59,7 +64,10 @@ enum Msg {
     Window(Option<(Window, (u32, u32))>, SyncSender<()>),
     Events(Vec<Event>),
     Insets(Insets),
-    Look { density: f32, dark: bool },
+    Look {
+        density: f32,
+        dark: bool,
+    },
     Back(Box<dyn FnOnce() + Send>),
     /// Describe every frame for the view of this kind from now on.
     Describe(i32),
@@ -72,18 +80,42 @@ pub struct Surface {
 }
 
 impl Surface {
-    pub fn start<S: Screen>(name: &str, density: f32, dark: bool, make: impl Fn(&egui::Context) -> S + Send + 'static) -> Self {
+    pub fn start<S: Screen>(
+        name: &str,
+        density: f32,
+        dark: bool,
+        make: impl Fn(&egui::Context) -> S + Send + 'static,
+    ) -> Self {
         let (tx, rx) = channel();
-        let spawned = std::thread::Builder::new().name(name.into()).stack_size(4 << 20).spawn(move || {
-            let ctx = egui::Context::default();
-            let screen = make(&ctx);
-            let make = Box::new(make);
-            Loop { ctx, screen, make, renderer: None, window: None, density, dark, insets: Insets::default(), start: Instant::now(), events: vec![], describe: None }.run(&rx);
-        });
+        let spawned = std::thread::Builder::new()
+            .name(name.into())
+            .stack_size(4 << 20)
+            .spawn(move || {
+                let ctx = egui::Context::default();
+                let screen = make(&ctx);
+                let make = Box::new(make);
+                Loop {
+                    ctx,
+                    screen,
+                    make,
+                    renderer: None,
+                    window: None,
+                    density,
+                    dark,
+                    insets: Insets::default(),
+                    start: Instant::now(),
+                    events: vec![],
+                    describe: None,
+                }
+                .run(&rx);
+            });
         if let Err(e) = spawned {
             log::error!("render thread: {e}");
         }
-        Self { tx: Mutex::new(tx), described: AtomicBool::new(false) }
+        Self {
+            tx: Mutex::new(tx),
+            described: AtomicBool::new(false),
+        }
     }
 
     fn send(&self, msg: Msg) {
@@ -146,11 +178,13 @@ impl<S: Screen> Loop<S> {
         let mut due: Option<Instant> = None;
         loop {
             let first = match (due, &self.window) {
-                (Some(at), Some(_)) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
-                    Ok(m) => Some(m),
-                    Err(RecvTimeoutError::Timeout) => None,
-                    Err(RecvTimeoutError::Disconnected) => return,
-                },
+                (Some(at), Some(_)) => {
+                    match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
+                        Ok(m) => Some(m),
+                        Err(RecvTimeoutError::Timeout) => None,
+                        Err(RecvTimeoutError::Disconnected) => return,
+                    }
+                }
                 _ => match rx.recv() {
                     Ok(m) => Some(m),
                     Err(_) => return,
@@ -184,7 +218,11 @@ impl<S: Screen> Loop<S> {
                 self.insets = insets;
                 if closed {
                     // Otherwise tapping the same field again would not bring the keyboard back.
-                    self.ctx.memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id) });
+                    self.ctx.memory_mut(|m| {
+                        if let Some(id) = m.focused() {
+                            m.surrender_focus(id)
+                        }
+                    });
                 }
             }
             Msg::Look { density, dark } => (self.density, self.dark) = (density, dark),
@@ -212,7 +250,9 @@ impl<S: Screen> Loop<S> {
         if self.renderer.is_none() {
             self.renderer = Some(Renderer::windowless()?);
         }
-        let Some(r) = &mut self.renderer else { return Ok(()) };
+        let Some(r) = &mut self.renderer else {
+            return Ok(());
+        };
         if self.window.as_ref().is_some_and(|w| w.0 == window.0) {
             r.set_size(size);
         } else {
@@ -237,21 +277,33 @@ impl<S: Screen> Loop<S> {
 
     /// Draws once and returns when the next frame is wanted.
     fn frame(&mut self) -> Duration {
-        let Some(renderer) = &mut self.renderer else { return Duration::MAX };
+        let Some(renderer) = &mut self.renderer else {
+            return Duration::MAX;
+        };
         let (w, h) = renderer.size();
         let mut input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32) / self.density)),
+            screen_rect: Some(egui::Rect::from_min_size(
+                Pos2::ZERO,
+                egui::vec2(w as f32, h as f32) / self.density,
+            )),
             time: Some(self.start.elapsed().as_secs_f64()),
             events: std::mem::take(&mut self.events),
             max_texture_side: Some(renderer.max_texture_side()),
             focused: true,
             ..Default::default()
         };
-        input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(self.density);
+        input
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .native_pixels_per_point = Some(self.density);
         let (screen, insets, dark) = (&mut self.screen, self.insets, self.dark);
         let mut output = self.ctx.run_ui(input, |ui| screen.update(ui, insets, dark));
         let tree = output.platform_output.accesskit_update.take();
-        let delay = output.viewport_output.get(&egui::ViewportId::ROOT).map_or(Duration::MAX, |v| v.repaint_delay);
+        let delay = output
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .map_or(Duration::MAX, |v| v.repaint_delay);
         let background = self.screen.background();
         if let Err(e) = renderer.paint(&self.ctx, output, background) {
             // Typically EGL_CONTEXT_LOST after a driver reset.
@@ -267,14 +319,20 @@ impl<S: Screen> Loop<S> {
         if let (Some(kind), Some(tree)) = (self.describe, tree) {
             crate::accessibility::update(kind, tree);
         }
-        self.screen.after(&self.ctx, self.ctx.egui_wants_keyboard_input());
+        self.screen
+            .after(&self.ctx, self.ctx.egui_wants_keyboard_input());
         delay
     }
 }
 
 /// egui events for one finger or mouse action, in points.
 pub fn pointer_events(action: i32, at: Pos2) -> Vec<Event> {
-    let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    let button = |pressed| Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
     match action {
         0 => vec![Event::PointerMoved(at), button(true)],
         1 => vec![Event::PointerMoved(at), button(false), Event::PointerGone],
@@ -302,7 +360,13 @@ pub fn key_events(code: i32, unicode: u32, down: bool) -> Vec<Event> {
         _ => None,
     };
     if let Some(key) = key {
-        return vec![Event::Key { key, physical_key: None, pressed: down, repeat: false, modifiers: Modifiers::NONE }];
+        return vec![Event::Key {
+            key,
+            physical_key: None,
+            pressed: down,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }];
     }
     match char::from_u32(unicode).filter(|c| down && !c.is_control()) {
         Some(c) => vec![Event::Text(c.to_string())],
@@ -312,8 +376,14 @@ pub fn key_events(code: i32, unicode: u32, down: bool) -> Vec<Event> {
 
 /// Text from the on-screen keyboard: `back` characters replaced by `text`.
 pub fn typed_events(back: usize, text: &str) -> Vec<Event> {
-    let tap = |code| key_events(code, 0, true).into_iter().chain(key_events(code, 0, false));
-    let mut out: Vec<Event> = (0..back).flat_map(|_| tap(droiddesk_display::keys::code::DEL)).collect();
+    let tap = |code| {
+        key_events(code, 0, true)
+            .into_iter()
+            .chain(key_events(code, 0, false))
+    };
+    let mut out: Vec<Event> = (0..back)
+        .flat_map(|_| tap(droiddesk_display::keys::code::DEL))
+        .collect();
     for (i, part) in text.split('\n').enumerate() {
         if i > 0 {
             out.extend(tap(droiddesk_display::keys::code::ENTER));

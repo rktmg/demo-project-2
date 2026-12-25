@@ -29,7 +29,10 @@ fn env(name: &CStr) -> Option<&'static [u8]> {
 }
 
 fn roots() -> Roots<'static> {
-    Roots { prefix: env(c"DROIDDESK_PREFIX").unwrap_or(DEFAULT_PREFIX), tmp: env(c"TMPDIR") }
+    Roots {
+        prefix: env(c"DROIDDESK_PREFIX").unwrap_or(DEFAULT_PREFIX),
+        tmp: env(c"TMPDIR"),
+    }
 }
 
 /// Translates `path`; the result points either to `path` or into `buf`.
@@ -39,12 +42,20 @@ fn map(path: *const c_char, buf: &mut Buffer) -> *const c_char {
     }
     // SAFETY: the caller passed this pointer to a libc function that requires a C string.
     let bytes = unsafe { CStr::from_ptr(path) }.to_bytes();
-    if rewrite::rewrite(bytes, &roots(), buf) { buf.as_ptr() } else { path }
+    if rewrite::rewrite(bytes, &roots(), buf) {
+        buf.as_ptr()
+    } else {
+        path
+    }
 }
 
 /// Relative names below an explicit directory descriptor are not ours to touch.
 fn map_at(dir: c_int, path: *const c_char, buf: &mut Buffer) -> *const c_char {
-    if dir == AT_FDCWD { map(path, buf) } else { path }
+    if dir == AT_FDCWD {
+        map(path, buf)
+    } else {
+        path
+    }
 }
 
 fn map_target(path: *const c_char, buf: &mut Buffer) -> *const c_char {
@@ -53,7 +64,11 @@ fn map_target(path: *const c_char, buf: &mut Buffer) -> *const c_char {
     }
     // SAFETY: see `map`.
     let bytes = unsafe { CStr::from_ptr(path) }.to_bytes();
-    if rewrite::rewrite_link_target(bytes, &roots(), buf) { buf.as_ptr() } else { path }
+    if rewrite::rewrite_link_target(bytes, &roots(), buf) {
+        buf.as_ptr()
+    } else {
+        path
+    }
 }
 
 /// Lazily resolved next definition of a symbol.
@@ -66,7 +81,11 @@ struct Next {
 
 impl Next {
     const fn new(name: &'static CStr, fallback: Option<&'static CStr>) -> Self {
-        Self { name, fallback, ptr: AtomicPtr::new(std::ptr::null_mut()) }
+        Self {
+            name,
+            fallback,
+            ptr: AtomicPtr::new(std::ptr::null_mut()),
+        }
     }
     fn get(&self) -> *mut c_void {
         let known = self.ptr.load(Ordering::Acquire);
@@ -194,7 +213,11 @@ forward_open! {
 /// # Safety
 /// Same contract as connect(2).
 #[no_mangle]
-pub unsafe extern "C" fn connect(fd: c_int, addr: *const libc::sockaddr, len: libc::socklen_t) -> c_int {
+pub unsafe extern "C" fn connect(
+    fd: c_int,
+    addr: *const libc::sockaddr,
+    len: libc::socklen_t,
+) -> c_int {
     static NEXT: Next = Next::new(c"connect", None);
     let next: unsafe extern "C" fn(c_int, *const libc::sockaddr, libc::socklen_t) -> c_int =
         // SAFETY: libc's connect has this signature.
@@ -203,7 +226,9 @@ pub unsafe extern "C" fn connect(fd: c_int, addr: *const libc::sockaddr, len: li
     let offset = std::mem::offset_of!(libc::sockaddr_un, sun_path);
     let size = (len as usize).min(std::mem::size_of::<libc::sockaddr_un>());
     // SAFETY: the kernel would read the same `len` bytes; the family field is checked first.
-    let is_path = !addr.is_null() && size > offset && unsafe { (*addr).sa_family } == libc::AF_UNIX as libc::sa_family_t;
+    let is_path = !addr.is_null()
+        && size > offset
+        && unsafe { (*addr).sa_family } == libc::AF_UNIX as libc::sa_family_t;
     if is_path {
         // SAFETY: `size` bytes are readable at `addr` and fit into `un`; zeroed memory is a
         // valid sockaddr_un, so it is initialised either way.
@@ -212,8 +237,13 @@ pub unsafe extern "C" fn connect(fd: c_int, addr: *const libc::sockaddr, len: li
             un.assume_init_mut()
         };
         let path: Vec64 = Vec64::from_chars(&un.sun_path[..size - offset]);
-        for known in [&b"/data/data/com.termux/files/usr/tmp/.X11-unix/X"[..], b"/tmp/.X11-unix/X"] {
-            let Some(display) = path.as_bytes().strip_prefix(known) else { continue };
+        for known in [
+            &b"/data/data/com.termux/files/usr/tmp/.X11-unix/X"[..],
+            b"/tmp/.X11-unix/X",
+        ] {
+            let Some(display) = path.as_bytes().strip_prefix(known) else {
+                continue;
+            };
             let roots = roots();
             let mut out = [0u8; 108];
             let dir = roots.tmp.unwrap_or(roots.prefix);
@@ -231,7 +261,13 @@ pub unsafe extern "C" fn connect(fd: c_int, addr: *const libc::sockaddr, len: li
                 *to = from as c_char;
             }
             // SAFETY: `un` is a fully initialised address of this length.
-            return unsafe { next(fd, std::ptr::from_ref(un).cast(), (offset + at + 1) as libc::socklen_t) };
+            return unsafe {
+                next(
+                    fd,
+                    std::ptr::from_ref(un).cast(),
+                    (offset + at + 1) as libc::socklen_t,
+                )
+            };
         }
     }
     // SAFETY: unchanged caller arguments.
@@ -245,7 +281,10 @@ struct Vec64 {
 }
 impl Vec64 {
     fn from_chars(chars: &[c_char]) -> Self {
-        let mut out = Self { data: [0; 108], len: 0 };
+        let mut out = Self {
+            data: [0; 108],
+            len: 0,
+        };
         for c in chars.iter().take_while(|c| **c != 0).take(108) {
             // `c_char` is signed on x86 and unsigned on ARM.
             #[allow(clippy::unnecessary_cast)]

@@ -21,7 +21,10 @@ pub struct Buffer {
 
 impl Buffer {
     pub const fn new() -> Self {
-        Self { data: [0; MAX_PATH], len: 0 }
+        Self {
+            data: [0; MAX_PATH],
+            len: 0,
+        }
     }
     fn set(&mut self, parts: &[&[u8]]) -> bool {
         self.len = 0;
@@ -58,7 +61,9 @@ fn below<'p>(path: &'p [u8], prefix: &[u8]) -> Option<&'p [u8]> {
 }
 
 fn parent(path: &[u8]) -> &[u8] {
-    path.iter().rposition(|c| *c == b'/').map_or(path, |i| &path[..i])
+    path.iter()
+        .rposition(|c| *c == b'/')
+        .map_or(path, |i| &path[..i])
 }
 
 /// Writes the translated path into `out`; false when `path` can be used unchanged.
@@ -85,7 +90,14 @@ pub fn rewrite(path: &[u8], roots: &Roots, out: &mut Buffer) -> bool {
     if let (Some(rest), Some(tmp)) = (path.strip_prefix(b"/tmp/"), roots.tmp) {
         return out.set(&[tmp, b"/", rest]);
     }
-    for dir in [&b"/usr/"[..], b"/bin/", b"/lib/", b"/etc/", b"/var/", b"/tmp/"] {
+    for dir in [
+        &b"/usr/"[..],
+        b"/bin/",
+        b"/lib/",
+        b"/etc/",
+        b"/var/",
+        b"/tmp/",
+    ] {
         if path.starts_with(dir) {
             // `/usr/bin/x` is `$PREFIX/bin/x`; the others keep their directory name.
             let rest = if dir == b"/usr/" { &path[4..] } else { path };
@@ -104,25 +116,44 @@ pub fn rewrite_link_target(target: &[u8], roots: &Roots, out: &mut Buffer) -> bo
 mod tests {
     use super::*;
 
-    const ROOTS: Roots = Roots { prefix: b"/data/user/0/app/files/usr", tmp: Some(b"/data/user/0/app/files/tmp") };
+    const ROOTS: Roots = Roots {
+        prefix: b"/data/user/0/app/files/usr",
+        tmp: Some(b"/data/user/0/app/files/tmp"),
+    };
 
     fn map(path: &str) -> Option<String> {
         let mut b = Buffer::new();
-        rewrite(path.as_bytes(), &ROOTS, &mut b).then(|| String::from_utf8(b.as_bytes().to_vec()).unwrap())
+        rewrite(path.as_bytes(), &ROOTS, &mut b)
+            .then(|| String::from_utf8(b.as_bytes().to_vec()).unwrap())
     }
 
     #[test]
     fn translations() {
         for (from, to) in [
-            ("/data/data/com.termux/files/usr/lib/x.so", "/data/user/0/app/files/usr/lib/x.so"),
-            ("/data/data/com.termux/files/usr", "/data/user/0/app/files/usr"),
-            ("/data/data/com.termux/files/home/.bashrc", "/data/user/0/app/files/home/.bashrc"),
+            (
+                "/data/data/com.termux/files/usr/lib/x.so",
+                "/data/user/0/app/files/usr/lib/x.so",
+            ),
+            (
+                "/data/data/com.termux/files/usr",
+                "/data/user/0/app/files/usr",
+            ),
+            (
+                "/data/data/com.termux/files/home/.bashrc",
+                "/data/user/0/app/files/home/.bashrc",
+            ),
             ("/data/data/com.termux/files", "/data/user/0/app/files/usr"),
             ("/data/data/com.termux", "/data/user/0/app/files/usr"),
-            ("/tmp/.X11-unix/X0", "/data/user/0/app/files/tmp/.X11-unix/X0"),
+            (
+                "/tmp/.X11-unix/X0",
+                "/data/user/0/app/files/tmp/.X11-unix/X0",
+            ),
             ("/usr/bin/env", "/data/user/0/app/files/usr/bin/env"),
             ("/bin/sh", "/data/user/0/app/files/usr/bin/sh"),
-            ("/etc/resolv.conf", "/data/user/0/app/files/usr/etc/resolv.conf"),
+            (
+                "/etc/resolv.conf",
+                "/data/user/0/app/files/usr/etc/resolv.conf",
+            ),
             ("/var/lib/dpkg", "/data/user/0/app/files/usr/var/lib/dpkg"),
         ] {
             assert_eq!(map(from).as_deref(), Some(to), "{from}");
@@ -131,7 +162,19 @@ mod tests {
 
     #[test]
     fn everything_else_is_untouched() {
-        for path in ["/data/data/com.termux.x11/files", "/data/data/com.termux/files/usrlocal/../x", "/system/bin/sh", "/proc/self/maps", "./data/data/com.termux/files/usr/etc", "data/data/com.termux/files/usr/etc", "/usr", "/tmp", "relative", "", "/data/user/0/app/files/usr/bin"] {
+        for path in [
+            "/data/data/com.termux.x11/files",
+            "/data/data/com.termux/files/usrlocal/../x",
+            "/system/bin/sh",
+            "/proc/self/maps",
+            "./data/data/com.termux/files/usr/etc",
+            "data/data/com.termux/files/usr/etc",
+            "/usr",
+            "/tmp",
+            "relative",
+            "",
+            "/data/user/0/app/files/usr/bin",
+        ] {
             let got = map(path);
             if path.contains("usrlocal") {
                 assert_eq!(got.as_deref(), Some("/data/user/0/app/files/usr"));
@@ -154,6 +197,10 @@ mod tests {
         let mut b = Buffer::new();
         assert!(!rewrite_link_target(b"/usr/bin/x", &ROOTS, &mut b));
         assert!(!rewrite_link_target(b"libz.so.1", &ROOTS, &mut b));
-        assert!(rewrite_link_target(b"/data/data/com.termux/files/usr/bin/x", &ROOTS, &mut b));
+        assert!(rewrite_link_target(
+            b"/data/data/com.termux/files/usr/bin/x",
+            &ROOTS,
+            &mut b
+        ));
     }
 }

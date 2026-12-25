@@ -12,7 +12,12 @@ struct Logcat;
 impl log::Log for Logcat {
     fn enabled(&self, metadata: &log::Metadata) -> bool {
         // Libraries are chatty at debug level; our own session output is wanted.
-        metadata.level() <= if metadata.target().starts_with("droiddesk") { log::Level::Debug } else { log::Level::Warn }
+        metadata.level()
+            <= if metadata.target().starts_with("droiddesk") {
+                log::Level::Debug
+            } else {
+                log::Level::Warn
+            }
     }
     fn log(&self, record: &log::Record) {
         if !self.enabled(record.metadata()) {

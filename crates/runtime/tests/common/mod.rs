@@ -17,14 +17,22 @@ pub struct HostPlatform {
 
 impl Platform for HostPlatform {
     fn paths(&self) -> AppPaths {
-        AppPaths::new(self.base.join("app/files"), self.base.join("app/cache"), self.base.join("lib"))
+        AppPaths::new(
+            self.base.join("app/files"),
+            self.base.join("app/cache"),
+            self.base.join("lib"),
+        )
     }
     fn dev(&self) -> PathBuf {
         "/nonexistent".into()
     }
     fn asset(&self, name: &str) -> Result<Box<dyn ReadSeek>> {
-        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets").join(name);
-        Ok(Box::new(std::fs::File::open(&file).context(format!("open {}", file.display()))?))
+        let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets")
+            .join(name);
+        Ok(Box::new(
+            std::fs::File::open(&file).context(format!("open {}", file.display()))?,
+        ))
     }
     fn version(&self) -> String {
         "99.0.0".into()
@@ -33,7 +41,10 @@ impl Platform for HostPlatform {
         DeviceInfo::default()
     }
     fn android_apps(&self) -> Vec<AndroidApp> {
-        vec![AndroidApp { package: "com.android.chrome".into(), label: "Chrome".into() }]
+        vec![AndroidApp {
+            package: "com.android.chrome".into(),
+            label: "Chrome".into(),
+        }]
     }
     fn app_icon_png(&self, _: &str) -> Option<Vec<u8>> {
         None
@@ -70,7 +81,10 @@ impl Platform for HostPlatform {
 
 /// `DROIDDESK_SLOW` multiplies every time limit, for emulated processors.
 pub fn slow() -> u64 {
-    std::env::var("DROIDDESK_SLOW").ok().and_then(|v| v.parse().ok()).unwrap_or(1)
+    std::env::var("DROIDDESK_SLOW")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1)
 }
 
 pub fn emulated() -> bool {
@@ -87,15 +101,30 @@ pub fn wait(engine: &Engine, what: &str, secs: u64, mut done: impl FnMut(&Model)
                 println!("[{:>5.1}s] {what}", start.elapsed().as_secs_f32());
                 return;
             }
-            let status = m.setup.as_ref().map(|t| t.status.clone()).or(m.package_task.as_ref().map(|p| p.task.status.clone()));
+            let status = m
+                .setup
+                .as_ref()
+                .map(|t| t.status.clone())
+                .or(m.package_task.as_ref().map(|p| p.task.status.clone()));
             if let Some(s) = status.filter(|s| *s != shown) {
                 println!("[{:>5.1}s]   {s}", start.elapsed().as_secs_f32());
                 shown = s;
             }
             if let Some(e) = &m.setup_error {
-                panic!("{e}\n{}", m.setup.as_ref().map(|t| t.log.as_str().to_owned()).unwrap_or_default());
+                panic!(
+                    "{e}\n{}",
+                    m.setup
+                        .as_ref()
+                        .map(|t| t.log.as_str().to_owned())
+                        .unwrap_or_default()
+                );
             }
-            assert!(start.elapsed().as_secs() < secs * slow(), "timed out: {what}; notice {:?}; terminal {:?}", m.notice, droiddesk_core::text::tail(m.terminal.log.as_str(), 600));
+            assert!(
+                start.elapsed().as_secs() < secs * slow(),
+                "timed out: {what}; notice {:?}; terminal {:?}",
+                m.notice,
+                droiddesk_core::text::tail(m.terminal.log.as_str(), 600)
+            );
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -104,17 +133,36 @@ pub fn wait(engine: &Engine, what: &str, secs: u64, mut done: impl FnMut(&Model)
 pub fn inside(base: &Path, script: &str) -> String {
     let files = base.join("app/files");
     let helper = base.join("lib/libdroiddesk_helper.so");
-    let line = format!("{} root {} {} exec bash -c {}", helper.display(), files.display(), base.join("lib").display(), shell_quote(script));
-    let out = std::process::Command::new("su").args(["-c", &line]).output().unwrap();
+    let line = format!(
+        "{} root {} {} exec bash -c {}",
+        helper.display(),
+        files.display(),
+        base.join("lib").display(),
+        shell_quote(script)
+    );
+    let out = std::process::Command::new("su")
+        .args(["-c", &line])
+        .output()
+        .unwrap();
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
 /// Folder prepared as described in `docs/TESTING.md`, and an engine that found its `su`.
 pub fn start() -> (PathBuf, Engine, Arc<Mutex<Vec<String>>>) {
     let base = PathBuf::from(std::env::var("DROIDDESK_E2E").expect("DROIDDESK_E2E"));
-    assert_ne!(droiddesk_security::own_uid(), 0, "the app never runs as root; neither should this test");
+    assert_ne!(
+        droiddesk_security::own_uid(),
+        0,
+        "the app never runs as root; neither should this test"
+    );
     let launched = Arc::new(Mutex::new(vec![]));
-    let engine = Engine::new(Arc::new(HostPlatform { base: base.clone(), launched: launched.clone() }), Http::new());
+    let engine = Engine::new(
+        Arc::new(HostPlatform {
+            base: base.clone(),
+            launched: launched.clone(),
+        }),
+        Http::new(),
+    );
     engine.launch(false);
     wait(&engine, "root probed", 20, |m| m.root == Some(true));
     (base, engine, launched)

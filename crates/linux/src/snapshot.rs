@@ -46,7 +46,12 @@ fn info(path: &Path) -> Option<SnapshotInfo> {
     Some(SnapshotInfo {
         name: path.file_name()?.to_str()?.to_owned(),
         size: meta.len(),
-        created: meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs(),
+        created: meta
+            .modified()
+            .ok()?
+            .duration_since(UNIX_EPOCH)
+            .ok()?
+            .as_secs(),
     })
 }
 
@@ -56,7 +61,11 @@ pub fn list(dir: &Path) -> Vec<SnapshotInfo> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|e| e.file_name().to_str().is_some_and(security::is_snapshot_name))
+        .filter(|e| {
+            e.file_name()
+                .to_str()
+                .is_some_and(security::is_snapshot_name)
+        })
         .filter_map(|e| info(&e.path()))
         .collect();
     all.sort_by(|a, b| b.name.cmp(&a.name));
@@ -76,7 +85,9 @@ pub fn delete(dir: &Path, name: &str) -> Result<()> {
     fsutil::remove_any(&checked(dir, name)?)
 }
 
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 
 /// Civil date from days since 1970 (Howard Hinnant's algorithm).
 fn civil(days: i64) -> (i64, u32, u32) {
@@ -95,20 +106,41 @@ fn civil(days: i64) -> (i64, u32, u32) {
 pub fn stamp(secs: u64) -> String {
     let (y, m, d) = civil((secs / 86_400) as i64);
     let t = secs % 86_400;
-    format!("{y:04}{m:02}{d:02}-{:02}{:02}{:02}", t / 3600, t / 60 % 60, t % 60)
+    format!(
+        "{y:04}{m:02}{d:02}-{:02}{:02}{:02}",
+        t / 3600,
+        t / 60 % 60,
+        t % 60
+    )
 }
 
 /// "24 Dec 2026, 13:56 UTC"
 pub fn display_date(secs: u64) -> String {
     let (y, m, d) = civil((secs / 86_400) as i64);
     let month = MONTHS[m as usize - 1];
-    format!("{d} {month} {y}, {:02}:{:02} UTC", secs % 86_400 / 3600, secs / 60 % 60)
+    format!(
+        "{d} {month} {y}, {:02}:{:02} UTC",
+        secs % 86_400 / 3600,
+        secs / 60 % 60
+    )
 }
 
 /// "24 Dec 2026, 13:56 UTC" from `20261224-135600`.
 pub fn display_stamp(stamp: &str) -> String {
-    let n = |at: std::ops::Range<usize>| stamp.get(at).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
-    format!("{} {} {}, {:02}:{:02} UTC", n(6..8), MONTHS[n(4..6).clamp(1, 12) - 1], n(0..4), n(9..11), n(11..13))
+    let n = |at: std::ops::Range<usize>| {
+        stamp
+            .get(at)
+            .and_then(|s| s.parse::<usize>().ok())
+            .unwrap_or(0)
+    };
+    format!(
+        "{} {} {}, {:02}:{:02} UTC",
+        n(6..8),
+        MONTHS[n(4..6).clamp(1, 12) - 1],
+        n(0..4),
+        n(9..11),
+        n(11..13)
+    )
 }
 
 // ── Writing ──
@@ -130,10 +162,19 @@ impl<W: Write> Write for Hashing<W> {
     }
 }
 
-pub fn create(dir: &Path, home: &Path, mode: RuntimeMode, packages: &[String]) -> Result<SnapshotInfo> {
+pub fn create(
+    dir: &Path,
+    home: &Path,
+    mode: RuntimeMode,
+    packages: &[String],
+) -> Result<SnapshotInfo> {
     fs::create_dir_all(dir).context("create snapshot directory")?;
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-    let path = (now.as_secs()..).map(|t| dir.join(format!("DroidDesk-{}.tar.gz", stamp(t)))).find(|p| !fsutil::lexists(p));
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let path = (now.as_secs()..)
+        .map(|t| dir.join(format!("DroidDesk-{}.tar.gz", stamp(t))))
+        .find(|p| !fsutil::lexists(p));
     let path = path.ok_or_else(|| Error::other("no free name"))?;
     let partial = dir.join("snapshot.part");
     let result = write_archive(&partial, home, mode, packages, now.as_millis())
@@ -160,7 +201,9 @@ impl<W: Write> Writer<W> {
         let mut h = tar::Header::new_gnu();
         h.set_size(content.len() as u64);
         h.set_mode(0o644);
-        self.tar.append_data(&mut h, name, content.as_bytes()).context("write snapshot")?;
+        self.tar
+            .append_data(&mut h, name, content.as_bytes())
+            .context("write snapshot")?;
         self.entries += 1;
         Ok(())
     }
@@ -172,13 +215,19 @@ impl<W: Write> Writer<W> {
             long.set_entry_type(tar::EntryType::GNULongLink);
             long.set_size(target.len() as u64 + 1);
             long.set_mode(0o644);
-            long.as_gnu_mut().ok_or_else(|| Error::other("header"))?.name[..13].copy_from_slice(b"././@LongLink");
+            long.as_gnu_mut()
+                .ok_or_else(|| Error::other("header"))?
+                .name[..13]
+                .copy_from_slice(b"././@LongLink");
             long.set_cksum();
             let data = target.as_bytes().chain(&[0u8][..]);
             self.tar.append(&long, data).context("write snapshot")?;
         }
-        h.set_link_name_literal(&target.as_bytes()[..target.len().min(100)]).context("write snapshot")?;
-        self.tar.append_data(h, Path::new(name), std::io::empty()).context("write snapshot")
+        h.set_link_name_literal(&target.as_bytes()[..target.len().min(100)])
+            .context("write snapshot")?;
+        self.tar
+            .append_data(h, Path::new(name), std::io::empty())
+            .context("write snapshot")
     }
 
     fn add(&mut self, path: &Path, name: &OsStr) -> Result<()> {
@@ -210,10 +259,14 @@ impl<W: Write> Writer<W> {
             self.link(&mut h, name, target.as_os_str())?;
         } else if kind.is_dir() {
             h.set_entry_type(tar::EntryType::Directory);
-            self.tar.append_data(&mut h, Path::new(name), std::io::empty()).context(what())?;
+            self.tar
+                .append_data(&mut h, Path::new(name), std::io::empty())
+                .context(what())?;
         } else if kind.is_fifo() {
             h.set_entry_type(tar::EntryType::Fifo);
-            self.tar.append_data(&mut h, Path::new(name), std::io::empty()).context(what())?;
+            self.tar
+                .append_data(&mut h, Path::new(name), std::io::empty())
+                .context(what())?;
         } else if kind.is_file() {
             let mut file = match fs::File::open(path) {
                 Err(e) if gone(&e) => return Ok(()),
@@ -225,13 +278,20 @@ impl<W: Write> Writer<W> {
                 let mut data = Vec::with_capacity(size as usize);
                 file.read_to_end(&mut data).context(what())?;
                 h.set_size(data.len() as u64);
-                self.tar.append_data(&mut h, Path::new(name), &data[..]).context(what())?;
+                self.tar
+                    .append_data(&mut h, Path::new(name), &data[..])
+                    .context(what())?;
             } else {
                 h.set_size(size);
                 let mut left = (&mut file).take(size);
-                self.tar.append_data(&mut h, Path::new(name), &mut left).context(what())?;
+                self.tar
+                    .append_data(&mut h, Path::new(name), &mut left)
+                    .context(what())?;
                 if left.limit() > 0 {
-                    return Err(Error::other(format!("{} changed while it was saved. Stop the desktop and try again", path.display())));
+                    return Err(Error::other(format!(
+                        "{} changed while it was saved. Stop the desktop and try again",
+                        path.display()
+                    )));
                 }
             }
             if meta.nlink() > 1 {
@@ -247,14 +307,39 @@ impl<W: Write> Writer<W> {
     }
 }
 
-fn write_archive(path: &Path, home: &Path, mode: RuntimeMode, packages: &[String], millis: u128) -> Result<()> {
+fn write_archive(
+    path: &Path,
+    home: &Path,
+    mode: RuntimeMode,
+    packages: &[String],
+    millis: u128,
+) -> Result<()> {
     let _ = fs::remove_file(path);
     let file = fs::File::create(path).context(format!("create {}", path.display()))?;
-    let out = Hashing { inner: std::io::BufWriter::with_capacity(256 * 1024, file), hash: security::Hasher::new() };
+    let out = Hashing {
+        inner: std::io::BufWriter::with_capacity(256 * 1024, file),
+        hash: security::Hasher::new(),
+    };
     let gz = flate2::write::GzEncoder::new(out, flate2::Compression::fast());
-    let mut w = Writer { tar: tar::Builder::new(gz), entries: 0, links: HashMap::new() };
-    w.text("snapshot.properties", &format!("version=2\nmode={}\ncreated={millis}\n", mode.snapshot_name()))?;
-    w.text("packages.txt", &packages.iter().map(|p| format!("{p}\n")).collect::<String>())?;
+    let mut w = Writer {
+        tar: tar::Builder::new(gz),
+        entries: 0,
+        links: HashMap::new(),
+    };
+    w.text(
+        "snapshot.properties",
+        &format!(
+            "version=2\nmode={}\ncreated={millis}\n",
+            mode.snapshot_name()
+        ),
+    )?;
+    w.text(
+        "packages.txt",
+        &packages
+            .iter()
+            .map(|p| format!("{p}\n"))
+            .collect::<String>(),
+    )?;
     w.add(home, OsStr::new(HOME))?;
     let mut stack = vec![(home.to_path_buf(), OsString::from(HOME))];
     while let Some((dir, prefix)) = stack.pop() {
@@ -276,9 +361,17 @@ fn write_archive(path: &Path, home: &Path, mode: RuntimeMode, packages: &[String
     let entries = w.entries;
     let gz = w.tar.into_inner().context("finish snapshot")?;
     let mut out = gz.finish().context("finish snapshot")?;
-    let footer = Footer { entries, sum: out.hash.clone().finish() }.line();
-    out.write_all(footer.as_bytes()).context("finish snapshot")?;
-    let file = out.inner.into_inner().map_err(|e| Error::io("finish snapshot", e.into_error()))?;
+    let footer = Footer {
+        entries,
+        sum: out.hash.clone().finish(),
+    }
+    .line();
+    out.write_all(footer.as_bytes())
+        .context("finish snapshot")?;
+    let file = out
+        .inner
+        .into_inner()
+        .map_err(|e| Error::io("finish snapshot", e.into_error()))?;
     file.sync_all().context("finish snapshot")
 }
 
@@ -298,28 +391,45 @@ impl Footer {
         format!("{}{:012} sha256={}\n", Self::START, self.entries, self.sum)
     }
     fn parse(line: &str) -> Option<Self> {
-        let (entries, sum) = line.strip_prefix(Self::START)?.strip_suffix('\n')?.split_once(" sha256=")?;
-        Some(Self { entries: entries.parse().ok()?, sum: sum.to_owned() })
+        let (entries, sum) = line
+            .strip_prefix(Self::START)?
+            .strip_suffix('\n')?
+            .split_once(" sha256=")?;
+        Some(Self {
+            entries: entries.parse().ok()?,
+            sum: sum.to_owned(),
+        })
     }
 }
 
 fn damaged(why: &str) -> Error {
-    Error::Invalid(format!("this snapshot is damaged ({why}); nothing was changed"))
+    Error::Invalid(format!(
+        "this snapshot is damaged ({why}); nothing was changed"
+    ))
 }
 
 /// Compares the file with its checksum. Returns the number of entries that belong in it.
 fn checksum(path: &Path) -> Result<u64> {
     let mut file = fs::File::open(path).context(format!("open {}", path.display()))?;
     let size = file.metadata().context("stat snapshot")?.len();
-    let end = size.checked_sub(Footer::LEN as u64).ok_or_else(|| damaged("too short"))?;
+    let end = size
+        .checked_sub(Footer::LEN as u64)
+        .ok_or_else(|| damaged("too short"))?;
     file.seek(SeekFrom::Start(end)).context("read snapshot")?;
     let mut last = String::new();
-    (&mut file).take(Footer::LEN as u64).read_to_string(&mut last).map_err(|_| damaged("no checksum"))?;
+    (&mut file)
+        .take(Footer::LEN as u64)
+        .read_to_string(&mut last)
+        .map_err(|_| damaged("no checksum"))?;
     let footer = Footer::parse(&last).ok_or_else(|| damaged("no checksum"))?;
     file.seek(SeekFrom::Start(0)).context("read snapshot")?;
     let mut hash = security::Hasher::new();
     std::io::copy(&mut file.take(end), &mut hash).context("read snapshot")?;
-    if hash.finish() != footer.sum { Err(damaged("wrong checksum")) } else { Ok(footer.entries) }
+    if hash.finish() != footer.sum {
+        Err(damaged("wrong checksum"))
+    } else {
+        Ok(footer.entries)
+    }
 }
 
 /// Reads the complete snapshot and changes nothing.
@@ -332,12 +442,18 @@ fn verify(path: &Path) -> Result<()> {
         std::io::copy(&mut entry, &mut std::io::sink()).map_err(|_| damaged("unreadable"))?;
         seen += 1;
     }
-    if seen == expected { Ok(()) } else { Err(damaged("incomplete")) }
+    if seen == expected {
+        Ok(())
+    } else {
+        Err(damaged("incomplete"))
+    }
 }
 
 fn open_tar(path: &Path) -> Result<tar::Archive<impl Read>> {
     let file = fs::File::open(path).context(format!("open {}", path.display()))?;
-    Ok(tar::Archive::new(flate2::bufread::GzDecoder::new(BufReader::with_capacity(256 * 1024, file))))
+    Ok(tar::Archive::new(flate2::bufread::GzDecoder::new(
+        BufReader::with_capacity(256 * 1024, file),
+    )))
 }
 
 // ── Restoring ──
@@ -347,10 +463,20 @@ const KEPT: &str = ".droiddesk-home-";
 
 /// Files that were in use before a snapshot was restored, newest first: name and time stamp.
 pub fn kept_homes(home: &Path) -> Vec<(String, String)> {
-    let names = home.parent().and_then(|p| fs::read_dir(p).ok()).into_iter().flatten().flatten();
+    let names = home
+        .parent()
+        .and_then(|p| fs::read_dir(p).ok())
+        .into_iter()
+        .flatten()
+        .flatten();
     let mut all: Vec<_> = names
         .filter_map(|e| e.file_name().into_string().ok())
-        .filter_map(|n| n.strip_prefix(KEPT).filter(|s| security::is_stamp(s)).map(str::to_owned).map(|s| (n, s)))
+        .filter_map(|n| {
+            n.strip_prefix(KEPT)
+                .filter(|s| security::is_stamp(s))
+                .map(str::to_owned)
+                .map(|s| (n, s))
+        })
         .collect();
     all.sort_by(|a, b| b.1.cmp(&a.1));
     all
@@ -365,9 +491,16 @@ fn kept_path(home: &Path, name: &str) -> Result<PathBuf> {
 
 /// Puts `new` in the place of `home` and keeps what was there.
 fn exchange(home: &Path, new: &Path) -> Result<()> {
-    let parent = home.parent().ok_or_else(|| Error::other("home has no parent"))?;
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-    let kept = (now..).map(|t| home.with_file_name(format!("{KEPT}{}", stamp(t)))).find(|p| !fsutil::lexists(p));
+    let parent = home
+        .parent()
+        .ok_or_else(|| Error::other("home has no parent"))?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let kept = (now..)
+        .map(|t| home.with_file_name(format!("{KEPT}{}", stamp(t))))
+        .find(|p| !fsutil::lexists(p));
     let kept = kept.ok_or_else(|| Error::other("no free name"))?;
     let had = fsutil::lexists(home);
     if had {
@@ -388,8 +521,11 @@ pub fn recover_home(home: &Path) -> Result<()> {
         return Ok(());
     }
     // The second name is the one that versions up to 2.1.0 used.
-    let old = Some(".droiddesk-before-restore".to_owned()).filter(|n| home.with_file_name(n).is_dir());
-    let Some(name) = kept_homes(home).into_iter().next().map(|(n, _)| n).or(old) else { return Ok(()) };
+    let old =
+        Some(".droiddesk-before-restore".to_owned()).filter(|n| home.with_file_name(n).is_dir());
+    let Some(name) = kept_homes(home).into_iter().next().map(|(n, _)| n).or(old) else {
+        return Ok(());
+    };
     log::warn!("putting {name} back after an interrupted restore");
     fs::rename(home.with_file_name(name), home).context("put the home directory back")
 }
@@ -444,7 +580,9 @@ fn check_mode(properties: &str, mode: RuntimeMode) -> Result<()> {
     if properties.lines().find_map(|l| l.strip_prefix("mode=")) == Some(mode.snapshot_name()) {
         Ok(())
     } else {
-        Err(Error::Invalid("This snapshot belongs to a different Linux runtime mode".into()))
+        Err(Error::Invalid(
+            "This snapshot belongs to a different Linux runtime mode".into(),
+        ))
     }
 }
 
@@ -462,9 +600,16 @@ impl Attributes {
 }
 
 fn set_mtime(path: &Path, seconds: i64) -> Result<()> {
-    let time = Timespec { tv_sec: seconds, tv_nsec: 0 };
-    let times = Timestamps { last_access: time, last_modification: time };
-    utimensat(CWD, path, &times, AtFlags::SYMLINK_NOFOLLOW).map_err(|e| Error::io(format!("set time of {}", path.display()), e.into()))
+    let time = Timespec {
+        tv_sec: seconds,
+        tv_nsec: 0,
+    };
+    let times = Timestamps {
+        last_access: time,
+        last_modification: time,
+    };
+    utimensat(CWD, path, &times, AtFlags::SYMLINK_NOFOLLOW)
+        .map_err(|e| Error::io(format!("set time of {}", path.display()), e.into()))
 }
 
 fn unpack(archive: &Path, staging: &Path, mode: RuntimeMode) -> Result<Vec<String>> {
@@ -479,7 +624,10 @@ fn unpack(archive: &Path, staging: &Path, mode: RuntimeMode) -> Result<Vec<Strin
         let name = entry.path().context("entry name")?.into_owned();
         let mut text = |limit| -> Result<String> {
             let mut s = String::new();
-            (&mut entry).take(limit).read_to_string(&mut s).context("read snapshot")?;
+            (&mut entry)
+                .take(limit)
+                .read_to_string(&mut s)
+                .context("read snapshot")?;
             Ok(s)
         };
         if name == Path::new("snapshot.properties") {
@@ -499,16 +647,26 @@ fn unpack(archive: &Path, staging: &Path, mode: RuntimeMode) -> Result<Vec<Strin
         let what = || format!("restore {}", out.display());
         let (perm, mtime, kind) = {
             let h = entry.header();
-            (h.mode().context(what())? & 0o7777, h.mtime().context(what())? as i64, h.entry_type())
+            (
+                h.mode().context(what())? & 0o7777,
+                h.mtime().context(what())? as i64,
+                h.entry_type(),
+            )
         };
         let target = entry.link_name().context(what())?.map(|t| t.into_owned());
         let target = || target.clone().ok_or_else(|| damaged("link without target"));
         match kind {
             tar::EntryType::Directory => {
                 fs::create_dir(&out).context(what())?;
-                folders.push(Attributes { path: out.clone(), mode: perm, mtime });
+                folders.push(Attributes {
+                    path: out.clone(),
+                    mode: perm,
+                    mtime,
+                });
             }
-            tar::EntryType::Symlink => std::os::unix::fs::symlink(target()?, &out).context(what())?,
+            tar::EntryType::Symlink => {
+                std::os::unix::fs::symlink(target()?, &out).context(what())?
+            }
             tar::EntryType::Link => {
                 let first = place(staging, &target()?)?;
                 // Android forbids second names in the storage of an app.
@@ -519,7 +677,8 @@ fn unpack(archive: &Path, staging: &Path, mode: RuntimeMode) -> Result<Vec<Strin
                 continue;
             }
             tar::EntryType::Fifo => {
-                rustix::fs::mknodat(CWD, &out, FileType::Fifo, Mode::from_raw_mode(perm), 0).map_err(|e| Error::io(what(), e.into()))?;
+                rustix::fs::mknodat(CWD, &out, FileType::Fifo, Mode::from_raw_mode(perm), 0)
+                    .map_err(|e| Error::io(what(), e.into()))?;
             }
             tar::EntryType::Regular => {
                 let mut file = fs::File::create_new(&out).context(what())?;
@@ -530,14 +689,22 @@ fn unpack(archive: &Path, staging: &Path, mode: RuntimeMode) -> Result<Vec<Strin
         }
         if privileged {
             let h = entry.header();
-            let owner = (h.uid().context(what())? as u32, h.gid().context(what())? as u32);
+            let owner = (
+                h.uid().context(what())? as u32,
+                h.gid().context(what())? as u32,
+            );
             std::os::unix::fs::lchown(&out, Some(owner.0), Some(owner.1)).context(what())?;
         }
         match kind {
             tar::EntryType::Directory => {}
             tar::EntryType::Symlink => set_mtime(&out, mtime)?,
             // After the owner, whose change clears set-uid bits.
-            _ => Attributes { path: out.clone(), mode: perm, mtime }.apply()?,
+            _ => Attributes {
+                path: out.clone(),
+                mode: perm,
+                mtime,
+            }
+            .apply()?,
         }
     }
     if !staging.is_dir() {
@@ -568,7 +735,11 @@ fn unpack_old(archive: &Path, target: &Path, mode: RuntimeMode) -> Result<Vec<St
     let mut zip = zip::ZipArchive::new(BufReader::new(file)).map_err(zip_err)?;
     let mut read_text = |name: &str| -> Result<String> {
         let mut text = String::new();
-        zip.by_name(name).map_err(zip_err)?.take(8 << 20).read_to_string(&mut text).context("read snapshot")?;
+        zip.by_name(name)
+            .map_err(zip_err)?
+            .take(8 << 20)
+            .read_to_string(&mut text)
+            .context("read snapshot")?;
         Ok(text)
     };
     let properties = read_text("snapshot.properties")?;
@@ -578,7 +749,15 @@ fn unpack_old(archive: &Path, target: &Path, mode: RuntimeMode) -> Result<Vec<St
     let mut folders = vec![];
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(zip_err)?;
-        let Some(relative) = entry.name().map_err(zip_err)?.strip_prefix("home/").filter(|r| !r.is_empty()).map(str::to_owned) else { continue };
+        let Some(relative) = entry
+            .name()
+            .map_err(zip_err)?
+            .strip_prefix("home/")
+            .filter(|r| !r.is_empty())
+            .map(str::to_owned)
+        else {
+            continue;
+        };
         let out = security::safe_join(target, &relative)?;
         if entry.is_symlink() {
             let mut link = String::new();
@@ -606,7 +785,10 @@ fn unpack_old(archive: &Path, target: &Path, mode: RuntimeMode) -> Result<Vec<St
     for (path, link) in links {
         fsutil::replace_symlink(Path::new(&link), &path)?;
     }
-    folders.iter().rev().try_for_each(|(dir, bits)| fsutil::set_mode(dir, *bits))?;
+    folders
+        .iter()
+        .rev()
+        .try_for_each(|(dir, bits)| fsutil::set_mode(dir, *bits))?;
     Ok(packages.lines().map(str::to_owned).collect())
 }
 
@@ -640,7 +822,15 @@ mod tests {
             };
             let mode = if m.is_symlink() { 0 } else { m.mode() };
             let links = if m.is_dir() { 0 } else { m.nlink() };
-            out.insert(path.strip_prefix(home).unwrap().into(), format!("{mode:o} {}:{} {} links {links} {content}", m.uid(), m.gid(), m.mtime()));
+            out.insert(
+                path.strip_prefix(home).unwrap().into(),
+                format!(
+                    "{mode:o} {}:{} {} links {links} {content}",
+                    m.uid(),
+                    m.gid(),
+                    m.mtime()
+                ),
+            );
             if m.is_dir() {
                 stack.extend(fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
             }
@@ -651,11 +841,20 @@ mod tests {
     #[test]
     fn round_trip() {
         let (_d, snaps, home) = setup();
-        let snap = create(&snaps, &home, RuntimeMode::Native, &["vlc".into(), "gimp".into()]).unwrap();
+        let snap = create(
+            &snaps,
+            &home,
+            RuntimeMode::Native,
+            &["vlc".into(), "gimp".into()],
+        )
+        .unwrap();
         assert_eq!(list(&snaps), std::slice::from_ref(&snap));
         fs::write(home.join("docs/a.txt"), "changed").unwrap();
         fs::write(home.join("later"), "x").unwrap();
-        assert_eq!(restore(&snaps, &snap.name, &home, RuntimeMode::Native).unwrap(), ["gimp", "vlc"]);
+        assert_eq!(
+            restore(&snaps, &snap.name, &home, RuntimeMode::Native).unwrap(),
+            ["gimp", "vlc"]
+        );
         assert_eq!(fs::read_to_string(home.join("link")).unwrap(), "one");
         assert!(!home.join("later").exists() && home.join("empty").is_dir());
         assert!(fsutil::is_executable(&home.join("run.sh")));
@@ -675,22 +874,48 @@ mod tests {
         let long = home.join("d".repeat(120)).join("e".repeat(200));
         fsutil::write(&long, "deep").unwrap();
         fs::hard_link(&long, home.join("second-name")).unwrap();
-        for (link, target) in [("abs", "/etc//hosts/"), ("dangling", "../../x/./y"), ("self", "self"), ("long", &"t/".repeat(150))] {
+        for (link, target) in [
+            ("abs", "/etc//hosts/"),
+            ("dangling", "../../x/./y"),
+            ("self", "self"),
+            ("long", &"t/".repeat(150)),
+        ] {
             std::os::unix::fs::symlink(target, home.join(link)).unwrap();
         }
         std::os::unix::fs::symlink(OsStr::from_bytes(b"caf\xe9"), home.join("raw")).unwrap();
         fsutil::write(&home.join(".ssh/id"), "secret").unwrap();
         fsutil::write(&home.join("read-only/file"), "x").unwrap();
-        rustix::fs::mknodat(CWD, home.join("pipe"), FileType::Fifo, Mode::from_raw_mode(0o600), 0).unwrap();
+        rustix::fs::mknodat(
+            CWD,
+            home.join("pipe"),
+            FileType::Fifo,
+            Mode::from_raw_mode(0o600),
+            0,
+        )
+        .unwrap();
         let _socket = std::os::unix::net::UnixListener::bind(home.join("socket")).unwrap();
-        for (path, mode) in [(".ssh/id", 0o600), (".ssh", 0o700), ("docs", 0o2775), ("run.sh", 0o4751), ("read-only/file", 0o400), ("read-only", 0o500), ("", 0o710)] {
+        for (path, mode) in [
+            (".ssh/id", 0o600),
+            (".ssh", 0o700),
+            ("docs", 0o2775),
+            ("run.sh", 0o4751),
+            ("read-only/file", 0o400),
+            ("read-only", 0o500),
+            ("", 0o710),
+        ] {
             fsutil::set_mode(&home.join(path), mode).unwrap();
         }
         if security::own_uid() == 0 {
             std::os::unix::fs::lchown(&latin1, Some(1000), Some(1001)).unwrap();
             std::os::unix::fs::lchown(home.join("raw"), Some(1002), Some(1003)).unwrap();
         }
-        for (path, t) in [(".ssh/id", 1_000_000_000), ("run.sh", 0), ("empty", 1_234_567_890), ("link", 1_111_111_111), ("read-only", 1_222_222_222)] {
+        for (path, t) in [
+            (".ssh/id", 1_000_000_000),
+            ("run.sh", 0),
+            ("empty", 1_234_567_890),
+            ("link", 1_111_111_111),
+            ("read-only", 1_222_222_222),
+        ] {
             set_mtime(&home.join(path), t).unwrap();
         }
         let mut before = describe(&home);
@@ -703,7 +928,11 @@ mod tests {
         let after = describe(&home);
         for (name, was) in &before {
             // The time of the home folder itself changed with the socket.
-            assert!(name.is_empty() || after.get(name) == Some(was), "{name:?}: {was} became {:?}", after.get(name));
+            assert!(
+                name.is_empty() || after.get(name) == Some(was),
+                "{name:?}: {was} became {:?}",
+                after.get(name)
+            );
         }
         assert_eq!(after.len(), before.len());
         assert_eq!(fs::metadata(&home).unwrap().mode() & 0o7777, 0o710);
@@ -725,11 +954,18 @@ mod tests {
         let kept = kept_homes(&home);
         assert_eq!(kept.len(), 1);
         for bad in ["home", "snapshots", "", "../home", ".droiddesk-home-x"] {
-            assert!(delete_kept_home(&home, bad).is_err() && put_home_back(&home, bad).is_err(), "{bad}");
+            assert!(
+                delete_kept_home(&home, bad).is_err() && put_home_back(&home, bad).is_err(),
+                "{bad}"
+            );
         }
         delete_kept_home(&home, &kept[0].0).unwrap();
         assert!(kept_homes(&home).is_empty() && home.join("later").exists());
-        assert_eq!(fs::read_dir(d.path()).unwrap().count(), 2, "only home and snapshots are left");
+        assert_eq!(
+            fs::read_dir(d.path()).unwrap().count(),
+            2,
+            "only home and snapshots are left"
+        );
     }
 
     #[test]
@@ -741,7 +977,11 @@ mod tests {
         recover_home(&home).unwrap();
         assert!(home.join("run.sh").exists());
         // Between the two renames.
-        fs::rename(&home, home.with_file_name(".droiddesk-home-20261225-010203")).unwrap();
+        fs::rename(
+            &home,
+            home.with_file_name(".droiddesk-home-20261225-010203"),
+        )
+        .unwrap();
         recover_home(&home).unwrap();
         assert!(home.join("run.sh").exists() && kept_homes(&home).is_empty());
         fs::rename(&home, home.with_file_name(".droiddesk-before-restore")).unwrap();
@@ -765,12 +1005,22 @@ mod tests {
             let mut bad = good.clone();
             bad[at] ^= 0x20;
             fs::write(&file, &bad).unwrap();
-            assert!(restore(&snaps, &snap.name, &home, RuntimeMode::Native).is_err(), "byte {at}");
+            assert!(
+                restore(&snaps, &snap.name, &home, RuntimeMode::Native).is_err(),
+                "byte {at}"
+            );
             fs::write(&file, &good[..at]).unwrap();
-            assert!(restore(&snaps, &snap.name, &home, RuntimeMode::Native).is_err(), "length {at}");
+            assert!(
+                restore(&snaps, &snap.name, &home, RuntimeMode::Native).is_err(),
+                "length {at}"
+            );
         }
         assert_eq!(describe(&home), before);
-        assert_eq!(fs::read_dir(d.path()).unwrap().count(), 2, "nothing is left behind");
+        assert_eq!(
+            fs::read_dir(d.path()).unwrap().count(),
+            2,
+            "nothing is left behind"
+        );
         assert!(restore(&snaps, "../../etc", &home, RuntimeMode::Native).is_err());
         fs::write(&file, &good).unwrap();
         restore(&snaps, &snap.name, &home, RuntimeMode::Native).unwrap();
@@ -798,13 +1048,26 @@ mod tests {
             (h, data.to_vec())
         };
         use tar::EntryType as T;
-        let first = || vec![entry(T::Regular, b"snapshot.properties", "", b"version=2\nmode=native\n"), entry(T::Directory, b"home/", "", b"")];
+        let first = || {
+            vec![
+                entry(
+                    T::Regular,
+                    b"snapshot.properties",
+                    "",
+                    b"version=2\nmode=native\n",
+                ),
+                entry(T::Directory, b"home/", "", b""),
+            ]
+        };
         let link = outside.to_str().unwrap();
         for bad in [
             vec![entry(T::Regular, b"home/../../evil", "", b"x")],
             vec![entry(T::Regular, b"/evil", "", b"x")],
             vec![entry(T::Regular, b"other", "", b"x")],
-            vec![entry(T::Symlink, b"home/a", link, b""), entry(T::Regular, b"home/a/evil", "", b"x")],
+            vec![
+                entry(T::Symlink, b"home/a", link, b""),
+                entry(T::Regular, b"home/a/evil", "", b"x"),
+            ],
             vec![entry(T::Link, b"home/a", "home/../../outside", b"")],
             vec![entry(T::Block, b"home/a", "", b"")],
         ] {
@@ -817,10 +1080,20 @@ mod tests {
             let mut gz = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
             gz.write_all(&tar.into_inner().unwrap()).unwrap();
             let mut data = gz.finish().unwrap();
-            let footer = Footer { entries, sum: security::sha256_hex(&data) }.line();
+            let footer = Footer {
+                entries,
+                sum: security::sha256_hex(&data),
+            }
+            .line();
             data.extend(footer.as_bytes());
             fs::write(snaps.join("DroidDesk-20261225-010203.tar.gz"), data).unwrap();
-            assert!(restore(&snaps, "DroidDesk-20261225-010203.tar.gz", &home, RuntimeMode::Native).is_err());
+            assert!(restore(
+                &snaps,
+                "DroidDesk-20261225-010203.tar.gz",
+                &home,
+                RuntimeMode::Native
+            )
+            .is_err());
         }
         assert_eq!(describe(&home), before);
         assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
@@ -831,13 +1104,21 @@ mod tests {
         if security::own_uid() == 0 {
             // Root may read everything; a home that is missing is the case left to test.
             let d = tempfile::tempdir().unwrap();
-            assert!(create(&d.path().join("s"), &d.path().join("none"), RuntimeMode::Native, &[]).is_err());
+            assert!(create(
+                &d.path().join("s"),
+                &d.path().join("none"),
+                RuntimeMode::Native,
+                &[]
+            )
+            .is_err());
             assert_eq!(fs::read_dir(d.path().join("s")).unwrap().count(), 0);
             return;
         }
         let (_d, snaps, home) = setup();
         fsutil::set_mode(&home.join("run.sh"), 0).unwrap();
-        let error = create(&snaps, &home, RuntimeMode::Native, &[]).unwrap_err().to_string();
+        let error = create(&snaps, &home, RuntimeMode::Native, &[])
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("run.sh"), "{error}");
         assert_eq!(fs::read_dir(&snaps).unwrap().count(), 0);
     }
@@ -850,13 +1131,20 @@ mod tests {
         let name = "DroidDesk-20260801-101112.zip";
         let write = |crc: bool| {
             let mut zip = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
-            let plain = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-            for (n, text) in [("snapshot.properties", "version=1\nmode=native\ncreated=1\n"), ("packages.txt", "vlc\nbad;name\n"), ("home/old/a.txt", "from 1.3.1")] {
+            let plain = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            for (n, text) in [
+                ("snapshot.properties", "version=1\nmode=native\ncreated=1\n"),
+                ("packages.txt", "vlc\nbad;name\n"),
+                ("home/old/a.txt", "from 1.3.1"),
+            ] {
                 zip.start_file(n, plain).unwrap();
                 zip.write_all(text.as_bytes()).unwrap();
             }
-            zip.add_directory("home/.ssh/", plain.unix_permissions(0o700)).unwrap();
-            zip.start_file("home/.ssh/id", plain.unix_permissions(0o600)).unwrap();
+            zip.add_directory("home/.ssh/", plain.unix_permissions(0o700))
+                .unwrap();
+            zip.start_file("home/.ssh/id", plain.unix_permissions(0o600))
+                .unwrap();
             zip.write_all(b"secret").unwrap();
             zip.add_symlink("home/link", "old/a.txt", plain).unwrap();
             let mut data = zip.finish().unwrap().into_inner();
@@ -868,16 +1156,28 @@ mod tests {
         };
         write(false);
         let before = describe(&home);
-        assert!(restore(&snaps, name, &home, RuntimeMode::Native).unwrap_err().to_string().contains("restore"));
+        assert!(restore(&snaps, name, &home, RuntimeMode::Native)
+            .unwrap_err()
+            .to_string()
+            .contains("restore"));
         assert_eq!(describe(&home), before);
         write(true);
         assert_eq!(list(&snaps)[0].name, name);
         fsutil::set_mode(&home, 0o711).unwrap();
-        assert_eq!(restore(&snaps, name, &home, RuntimeMode::Native).unwrap(), ["vlc"]);
+        assert_eq!(
+            restore(&snaps, name, &home, RuntimeMode::Native).unwrap(),
+            ["vlc"]
+        );
         assert_eq!(fs::read_to_string(home.join("link")).unwrap(), "from 1.3.1");
         let mode = |p: &str| fs::metadata(home.join(p)).unwrap().mode() & 0o7777;
-        assert_eq!((mode(".ssh"), mode(".ssh/id"), mode("")), (0o700, 0o600, 0o711));
-        assert!(home.with_file_name(&kept_homes(&home)[0].0).join("run.sh").exists());
+        assert_eq!(
+            (mode(".ssh"), mode(".ssh/id"), mode("")),
+            (0o700, 0o600, 0o711)
+        );
+        assert!(home
+            .with_file_name(&kept_homes(&home)[0].0)
+            .join("run.sh")
+            .exists());
     }
 
     #[test]
@@ -885,7 +1185,13 @@ mod tests {
         assert_eq!(stamp(0), "19700101-000000");
         assert_eq!(stamp(1_709_210_096), "20240229-123456");
         assert_eq!(display_date(1_709_210_096), "29 Feb 2024, 12:34 UTC");
-        assert_eq!(display_stamp(&stamp(1_709_210_096)), display_date(1_709_210_096));
-        assert!(security::is_snapshot_name(&format!("DroidDesk-{}.tar.gz", stamp(1_800_000_000))));
+        assert_eq!(
+            display_stamp(&stamp(1_709_210_096)),
+            display_date(1_709_210_096)
+        );
+        assert!(security::is_snapshot_name(&format!(
+            "DroidDesk-{}.tar.gz",
+            stamp(1_800_000_000)
+        )));
     }
 }

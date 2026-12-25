@@ -5,7 +5,9 @@ use droiddesk_core::{fsutil, AppPaths, DesktopEnv, Error, IoContext, Result, Run
 use droiddesk_linux::aside::{self, State};
 use droiddesk_linux::{chroot, env, rootfs, snapshot};
 use droiddesk_process::gentle::{self, PackageLock};
-use droiddesk_process::{capture, tree, PACKAGES_LIMIT, wait_until, CancelToken, CommandSpec, Service};
+use droiddesk_process::{
+    capture, tree, wait_until, CancelToken, CommandSpec, Service, PACKAGES_LIMIT,
+};
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::MetadataExt;
@@ -19,7 +21,9 @@ const FALLBACK_SCREEN: (u16, u16) = (1280, 1024);
 
 pub fn run(args: &[String]) -> Result<i32> {
     let [files, native_lib, command, rest @ ..] = args else {
-        return Err(Error::Invalid("usage: root <files> <native-lib> <command> [args]".into()));
+        return Err(Error::Invalid(
+            "usage: root <files> <native-lib> <command> [args]".into(),
+        ));
     };
     if droiddesk_security::own_uid() != 0 {
         return Err(Error::NotReady("root access was not granted".into()));
@@ -38,7 +42,10 @@ pub fn run(args: &[String]) -> Result<i32> {
             refuse_while_packages_change(&paths)?;
             stop(&paths)?;
             let app = fs::metadata(&paths.files).context("stat app files")?.uid();
-            println!("{}", rootfs::repair_owners(Path::new(archive), &root, app, &droiddesk_core::NoProgress)?);
+            println!(
+                "{}",
+                rootfs::repair_owners(Path::new(archive), &root, app, &droiddesk_core::NoProgress)?
+            );
             Ok(0)
         }
         ("configure", []) => rootfs::configure(&root, &paths).map(|_| 0),
@@ -64,35 +71,59 @@ pub fn run(args: &[String]) -> Result<i32> {
             stop(&paths)?;
             aside::put_back(&paths.files, name, RuntimeMode::Chroot).map(|_| 0)
         }
-        ("delete-aside", [name]) => aside::delete(&paths.files, name, RuntimeMode::Chroot).map(|_| 0),
+        ("delete-aside", [name]) => {
+            aside::delete(&paths.files, name, RuntimeMode::Chroot).map(|_| 0)
+        }
         ("exec", [program, args @ ..]) => {
             snapshot::recover_home(&root.join("root"))?;
             rootfs::refresh_dns(&root)?;
             chroot::enter(&root, &paths.x11_socket_dir(), live_session(&paths))?;
             let env = env::chroot(Path::new(chroot::CLOSE_RANGE_SHIM).exists());
-            Err(replace(CommandSpec::new(program).args(args.iter().cloned()).envs(&env)))
+            Err(replace(
+                CommandSpec::new(program)
+                    .args(args.iter().cloned())
+                    .envs(&env),
+            ))
         }
         ("shell", [id, line]) => shell(&paths, id, line),
         ("session-state", []) => {
-            println!("{}", if session_state(&paths)? { "running" } else { "none" });
+            println!(
+                "{}",
+                if session_state(&paths)? {
+                    "running"
+                } else {
+                    "none"
+                }
+            );
             Ok(0)
         }
         ("package", [id, program, args @ ..]) => package(&paths, id, program, args),
         ("session", [desktop]) => session(&paths, DesktopEnv::from_id(desktop).unwrap_or_default()),
         ("wait-ready", [desktop, seconds]) => {
-            let names = DesktopEnv::from_id(desktop).unwrap_or_default().ready_processes();
+            let names = DesktopEnv::from_id(desktop)
+                .unwrap_or_default()
+                .ready_processes();
             let limit = Duration::from_secs(seconds.parse().unwrap_or(45));
             // An ended session counts as decided, so the caller does not sit out the limit.
             let mut seen = false;
-            wait_until(limit, Duration::from_millis(150), &CancelToken::new(), || {
-                let live = live_session(&paths).is_some();
-                seen |= live;
-                tree::all_running(names) || (seen && !live)
-            });
-            Ok(i32::from(!(tree::all_running(names) && live_session(&paths).is_some())))
+            wait_until(
+                limit,
+                Duration::from_millis(150),
+                &CancelToken::new(),
+                || {
+                    let live = live_session(&paths).is_some();
+                    seen |= live;
+                    tree::all_running(names) || (seen && !live)
+                },
+            );
+            Ok(i32::from(
+                !(tree::all_running(names) && live_session(&paths).is_some()),
+            ))
         }
         ("stop", []) => stop(&paths).map(|_| 0),
-        ("marker", [desktop]) => fsutil::write(&paths.chroot_desktop_marker(), format!("{desktop}\n")).map(|_| 0),
+        ("marker", [desktop]) => {
+            fsutil::write(&paths.chroot_desktop_marker(), format!("{desktop}\n")).map(|_| 0)
+        }
         ("put", [source, target]) => put(&root, Path::new(source), target).map(|_| 0),
         ("pull", [staging, files @ ..]) => {
             for file in files {
@@ -103,13 +134,19 @@ pub fn run(args: &[String]) -> Result<i32> {
             }
             Ok(0)
         }
-        ("push", [staging, files @ ..]) => {
-            files.iter().try_for_each(|file| put(&root, &Path::new(staging).join(file), file)).map(|_| 0)
-        }
+        ("push", [staging, files @ ..]) => files
+            .iter()
+            .try_for_each(|file| put(&root, &Path::new(staging).join(file), file))
+            .map(|_| 0),
         ("snapshot", [packages]) => {
             let list = fs::read_to_string(packages).context("read package list")?;
             let list: Vec<String> = list.lines().map(str::to_owned).collect();
-            let info = snapshot::create(&paths.snapshots(), &root.join("root"), RuntimeMode::Chroot, &list)?;
+            let info = snapshot::create(
+                &paths.snapshots(),
+                &root.join("root"),
+                RuntimeMode::Chroot,
+                &list,
+            )?;
             give_to_app(&paths, &paths.snapshots())?;
             give_to_app(&paths, &paths.snapshots().join(&info.name))?;
             Ok(0)
@@ -117,7 +154,12 @@ pub fn run(args: &[String]) -> Result<i32> {
         ("restore", [name]) => {
             refuse_while_packages_change(&paths)?;
             stop(&paths)?;
-            for package in snapshot::restore(&paths.snapshots(), name, &root.join("root"), RuntimeMode::Chroot)? {
+            for package in snapshot::restore(
+                &paths.snapshots(),
+                name,
+                &root.join("root"),
+                RuntimeMode::Chroot,
+            )? {
                 println!("{package}");
             }
             Ok(0)
@@ -130,7 +172,14 @@ pub fn run(args: &[String]) -> Result<i32> {
         ("delete-home", [name]) => snapshot::delete_kept_home(&root.join("root"), name).map(|_| 0),
         ("release-home-role", [user]) if user.bytes().all(|c| c.is_ascii_digit()) => Err(replace(
             CommandSpec::new("/system/bin/cmd")
-                .args(["role", "remove-role-holder", "--user", user.as_str(), "android.app.role.HOME", droiddesk_core::APP_ID])
+                .args([
+                    "role",
+                    "remove-role-holder",
+                    "--user",
+                    user.as_str(),
+                    "android.app.role.HOME",
+                    droiddesk_core::APP_ID,
+                ])
                 .env("PATH", "/system/bin"),
         )),
         _ => Err(Error::Invalid(format!("unknown command: {command}"))),
@@ -139,13 +188,18 @@ pub fn run(args: &[String]) -> Result<i32> {
 
 fn replace(spec: CommandSpec) -> Error {
     use std::os::unix::process::CommandExt;
-    let e = std::process::Command::new(&spec.program).args(&spec.args).env_clear().envs(&spec.env).exec();
+    let e = std::process::Command::new(&spec.program)
+        .args(&spec.args)
+        .env_clear()
+        .envs(&spec.env)
+        .exec();
     Error::io(format!("start {}", spec.program.display()), e)
 }
 
 fn give_to_app(paths: &AppPaths, path: &Path) -> Result<()> {
     let owner = fs::metadata(&paths.files).context("stat app files")?;
-    std::os::unix::fs::lchown(path, Some(owner.uid()), Some(owner.gid())).context("change snapshot owner")
+    std::os::unix::fs::lchown(path, Some(owner.uid()), Some(owner.gid()))
+        .context("change snapshot owner")
 }
 
 /// Copies a file or directory staged by the app into the root filesystem, owned by root.
@@ -185,8 +239,14 @@ fn pull(root: &Path, relative: &str, target: &Path) -> Result<bool> {
 
 /// Pid of the running session, verified to really live in our root filesystem.
 fn live_session(paths: &AppPaths) -> Option<i32> {
-    let pid = fs::read_to_string(paths.session_pid_file()).ok()?.trim().parse().ok()?;
-    tree::running_in_root(&paths.rootfs()).contains(&pid).then_some(pid)
+    let pid = fs::read_to_string(paths.session_pid_file())
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    tree::running_in_root(&paths.rootfs())
+        .contains(&pid)
+        .then_some(pid)
 }
 
 /// Whether a session runs that can be shown. Android may have ended the app since it was started.
@@ -198,7 +258,12 @@ fn session_state(paths: &AppPaths) -> Result<bool> {
         }
         return Ok(false);
     }
-    if droiddesk_x11::screen_size(&droiddesk_x11::display_socket(paths), Duration::from_secs(5)).is_ok() {
+    if droiddesk_x11::screen_size(
+        &droiddesk_x11::display_socket(paths),
+        Duration::from_secs(5),
+    )
+    .is_ok()
+    {
         return Ok(true);
     }
     // Every window is gone with the display. What is left of the session is of no use.
@@ -213,7 +278,11 @@ fn wish_to_cancel(paths: &AppPaths, id: &str) -> Result<impl Fn() -> bool> {
         return Err(Error::Invalid(format!("bad operation: {id}")));
     }
     let tmp = fs::File::open(paths.tmp()).context("open temporary folder")?;
-    let file = paths.cancel_file(id).file_name().unwrap_or_default().to_owned();
+    let file = paths
+        .cancel_file(id)
+        .file_name()
+        .unwrap_or_default()
+        .to_owned();
     Ok(move || rustix::fs::statat(&tmp, &file, rustix::fs::AtFlags::SYMLINK_NOFOLLOW).is_ok())
 }
 
@@ -225,7 +294,12 @@ fn shell(paths: &AppPaths, id: &str, line: &str) -> Result<i32> {
     rootfs::refresh_dns(&root)?;
     chroot::enter(&root, &paths.x11_socket_dir(), live_session(paths))?;
     let env = env::chroot(Path::new(chroot::CLOSE_RANGE_SHIM).exists());
-    let mut child = std::process::Command::new("bash").args(["-c", line]).env_clear().envs(&env).spawn().context("start the shell")?;
+    let mut child = std::process::Command::new("bash")
+        .args(["-c", line])
+        .env_clear()
+        .envs(&env)
+        .spawn()
+        .context("start the shell")?;
     let pid = child.id() as i32;
     loop {
         if let Some(status) = child.try_wait().context("wait for the shell")? {
@@ -251,8 +325,16 @@ fn package(paths: &AppPaths, id: &str, program: &str, args: &[String]) -> Result
     let _ = rustix::process::setsid();
     let cancelled = wish_to_cancel(paths, id)?;
     // If the app is gone, nobody reads this. The work goes on.
-    let say = |data: &[u8]| drop(std::io::stdout().write_all(data).and_then(|_| std::io::stdout().flush()));
-    let lock = PackageLock::wait(&paths.package_lock(), &cancelled, &mut || say(b"Waiting for the previous package operation...\n"))?;
+    let say = |data: &[u8]| {
+        drop(
+            std::io::stdout()
+                .write_all(data)
+                .and_then(|_| std::io::stdout().flush()),
+        )
+    };
+    let lock = PackageLock::wait(&paths.package_lock(), &cancelled, &mut || {
+        say(b"Waiting for the previous package operation...\n")
+    })?;
     let Some(_lock) = lock else { return Ok(130) };
     snapshot::recover_home(&root.join("root"))?;
     rootfs::refresh_dns(&root)?;
@@ -261,20 +343,30 @@ fn package(paths: &AppPaths, id: &str, program: &str, args: &[String]) -> Result
     // apt's helpers must not talk to the session's display or bus while installing.
     env.remove("DISPLAY");
     env.remove("DBUS_SESSION_BUS_ADDRESS");
-    let output = gentle::run_package_tool(&CommandSpec::new(program).args(args.iter().cloned()).envs(&env), &cancelled, &mut |d| say(d))?;
+    let output = gentle::run_package_tool(
+        &CommandSpec::new(program)
+            .args(args.iter().cloned())
+            .envs(&env),
+        &cancelled,
+        &mut |d| say(d),
+    )?;
     Ok(output.status.code().unwrap_or(128))
 }
 
 /// The package operation that the helper supervises now, with everything that it started.
 fn supervised(paths: &AppPaths) -> Vec<i32> {
-    PackageLock::holder(&paths.package_lock()).map(tree::with_descendants).unwrap_or_default()
+    PackageLock::holder(&paths.package_lock())
+        .map(tree::with_descendants)
+        .unwrap_or_default()
 }
 
 fn refuse_while_packages_change(paths: &AppPaths) -> Result<()> {
     if PackageLock::holder(&paths.package_lock()).is_none() {
         Ok(())
     } else {
-        Err(Error::NotReady("Packages are being changed right now. Try again when that is done.".into()))
+        Err(Error::NotReady(
+            "Packages are being changed right now. Try again when that is done.".into(),
+        ))
     }
 }
 
@@ -284,7 +376,10 @@ fn stop(paths: &AppPaths) -> Result<()> {
     let root = paths.rootfs();
     let running = || {
         let ours = supervised(paths);
-        tree::running_in_root(&root).into_iter().filter(|p| !ours.contains(p)).collect::<Vec<_>>()
+        tree::running_in_root(&root)
+            .into_iter()
+            .filter(|p| !ours.contains(p))
+            .collect::<Vec<_>>()
     };
     gentle::finish_package_work(&running, PACKAGES_LIMIT)?;
     tree::terminate(&running(), Duration::from_secs(2));
@@ -318,12 +413,24 @@ fn session(paths: &AppPaths, desktop: DesktopEnv) -> Result<i32> {
     drop(pid);
 
     let env = env::chroot(true);
-    let tool = |name: &str| CommandSpec::new(name).envs(&env).timeout(Duration::from_secs(5));
+    let tool = |name: &str| {
+        CommandSpec::new(name)
+            .envs(&env)
+            .timeout(Duration::from_secs(5))
+    };
     let size = std::cell::Cell::new(None);
-    let ready = wait_until(Duration::from_secs(5), Duration::from_millis(100), &CancelToken::new(), || {
-        size.set(droiddesk_x11::screen_size(Path::new("/tmp/.X11-unix/X0"), Duration::from_secs(1)).ok());
-        size.get().is_some_and(|s| s != FALLBACK_SCREEN)
-    });
+    let ready = wait_until(
+        Duration::from_secs(5),
+        Duration::from_millis(100),
+        &CancelToken::new(),
+        || {
+            size.set(
+                droiddesk_x11::screen_size(Path::new("/tmp/.X11-unix/X0"), Duration::from_secs(1))
+                    .ok(),
+            );
+            size.get().is_some_and(|s| s != FALLBACK_SCREEN)
+        },
+    );
     println!("X server ready: {ready}, screen {:?}", size.get());
 
     fsutil::write(Path::new("/root/.Xresources"), XRESOURCES)?;
@@ -347,7 +454,12 @@ fn session(paths: &AppPaths, desktop: DesktopEnv) -> Result<i32> {
             .arg(format!("--address={}", env["DBUS_SESSION_BUS_ADDRESS"]))
             .envs(&env),
     )?;
-    if !wait_until(Duration::from_secs(3), Duration::from_millis(20), &CancelToken::new(), || Path::new("/tmp/dbus-session").exists()) {
+    if !wait_until(
+        Duration::from_secs(3),
+        Duration::from_millis(20),
+        &CancelToken::new(),
+        || Path::new("/tmp/dbus-session").exists(),
+    ) {
         return Err(Error::other("dbus-daemon did not create its socket"));
     }
     println!("Starting {} on DISPLAY=:0", desktop.label());
@@ -364,7 +476,11 @@ fn session(paths: &AppPaths, desktop: DesktopEnv) -> Result<i32> {
         let _ = capture(&refresh);
     });
     let status = child.wait().context("wait for the desktop")?;
-    println!("{} ended: {}", desktop.label(), droiddesk_process::describe(status));
+    println!(
+        "{} ended: {}",
+        desktop.label(),
+        droiddesk_process::describe(status)
+    );
     bus.stop();
     Ok(status.code().unwrap_or(1))
 }

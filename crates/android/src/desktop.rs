@@ -4,12 +4,17 @@
 //! Everything here runs on Android's main thread unless noted. Calls into libXlorie can call
 //! back into `resetIme` at once, so no lock is ever held across them.
 use crate::entry;
-use crate::jvm::{self, call, call_bool, call_float, call_int, call_obj, class, context, err, jstr, lock, logged, new, post, static_call, string, with, LORIE_VIEW};
+use crate::jvm::{
+    self, call, call_bool, call_float, call_int, call_obj, class, context, err, jstr, lock, logged,
+    new, post, static_call, string, with, LORIE_VIEW,
+};
 use crate::platform::own_intent;
 use crate::surface::{Screen, Surface};
 use droiddesk_config::InputMode;
 use droiddesk_core::{Error, Result};
-use droiddesk_display::gesture::{self, Action, Finger, Gestures, Phase, TouchEvent, TouchPhase, Tuning};
+use droiddesk_display::gesture::{
+    self, Action, Finger, Gestures, Phase, TouchEvent, TouchPhase, Tuning,
+};
 use droiddesk_display::keys::{ExtraKeys, KeyAction, KeyInput, KeyResult, Keyboard};
 use droiddesk_display::{desktop_size, pt, Viewport};
 use droiddesk_glue::{KIND_OVERLAY, VIEW};
@@ -99,9 +104,14 @@ pub fn repaint() {
 
 /// Closes the activity. Any thread.
 pub fn finish() {
-    let Some(activity) = lock(&DESK).as_ref().map(|d| d.activity.clone()) else { return };
+    let Some(activity) = lock(&DESK).as_ref().map(|d| d.activity.clone()) else {
+        return;
+    };
     post(0, move |env| {
-        logged("close desktop", call(env, activity.as_obj(), "finishAndRemoveTask", "()V", &[]));
+        logged(
+            "close desktop",
+            call(env, activity.as_obj(), "finishAndRemoveTask", "()V", &[]),
+        );
     });
 }
 
@@ -121,8 +131,11 @@ impl Screen for OverlayScreen {
         let ctx = &ui.ctx().clone();
         let s = self.engine.settings();
         // The dock grows with the desktop scale; it is given in X11 pixels.
-        let dock = (droiddesk_linux::xfce::DOCK_SIZE_PX * s.display_scale / 100) as f32 / ctx.pixels_per_point();
-        self.actions = self.overlay.update(ctx, &self.engine, insets, dock, s.input_mode, dark);
+        let dock = (droiddesk_linux::xfce::DOCK_SIZE_PX * s.display_scale / 100) as f32
+            / ctx.pixels_per_point();
+        self.actions = self
+            .overlay
+            .update(ctx, &self.engine, insets, dock, s.input_mode, dark);
         *lock(&SOLID) = self.overlay.solid().to_vec();
     }
     fn after(&mut self, _: &egui::Context, _: bool) {
@@ -166,27 +179,79 @@ pub fn set_keyboard_open(open: bool) {
 pub fn create(env: &mut JNIEnv, activity: &JObject) -> Result<()> {
     let engine = entry::start_engine(env)?;
     // FEATURE_NO_TITLE
-    call_bool(env, activity, "requestWindowFeature", "(I)Z", &[JValue::Int(1)])?;
+    call_bool(
+        env,
+        activity,
+        "requestWindowFeature",
+        "(I)Z",
+        &[JValue::Int(1)],
+    )?;
     let window = call_obj(env, activity, "getWindow", "()Landroid/view/Window;", &[])?;
     // FLAG_KEEP_SCREEN_ON
     call(env, &window, "addFlags", "(I)V", &[JValue::Int(0x80)])?;
 
-    let frame = new(env, "android/widget/FrameLayout", "(Landroid/content/Context;)V", &[activity.into()])?;
-    call(env, &frame, "setBackgroundColor", "(I)V", &[JValue::Int(0xFF00_0000u32 as i32)])?;
+    let frame = new(
+        env,
+        "android/widget/FrameLayout",
+        "(Landroid/content/Context;)V",
+        &[activity.into()],
+    )?;
+    call(
+        env,
+        &frame,
+        "setBackgroundColor",
+        "(I)V",
+        &[JValue::Int(0xFF00_0000u32 as i32)],
+    )?;
 
     let x11 = x11_view(env)?;
-    let parent = call_obj(env, x11.as_obj(), "getParent", "()Landroid/view/ViewParent;", &[])?;
+    let parent = call_obj(
+        env,
+        x11.as_obj(),
+        "getParent",
+        "()Landroid/view/ViewParent;",
+        &[],
+    )?;
     if !parent.is_null() {
-        call(env, &parent, "removeView", "(Landroid/view/View;)V", &[x11.as_obj().into()])?;
+        call(
+            env,
+            &parent,
+            "removeView",
+            "(Landroid/view/View;)V",
+            &[x11.as_obj().into()],
+        )?;
     }
     add_view(env, &frame, x11.as_obj())?;
 
-    let view = new(env, VIEW, "(Landroid/content/Context;I)V", &[activity.into(), JValue::Int(KIND_OVERLAY)])?;
-    call(env, &view, "setZOrderMediaOverlay", "(Z)V", &[JValue::Bool(1)])?;
-    let holder = call_obj(env, &view, "getHolder", "()Landroid/view/SurfaceHolder;", &[])?;
+    let view = new(
+        env,
+        VIEW,
+        "(Landroid/content/Context;I)V",
+        &[activity.into(), JValue::Int(KIND_OVERLAY)],
+    )?;
+    call(
+        env,
+        &view,
+        "setZOrderMediaOverlay",
+        "(Z)V",
+        &[JValue::Bool(1)],
+    )?;
+    let holder = call_obj(
+        env,
+        &view,
+        "getHolder",
+        "()Landroid/view/SurfaceHolder;",
+        &[],
+    )?;
     // PixelFormat.TRANSLUCENT
     call(env, &holder, "setFormat", "(I)V", &[JValue::Int(-3)])?;
-    call(env, &holder, "addCallback", "(Landroid/view/SurfaceHolder$Callback;)V", &[(&view).into()])?;
+    call(
+        env,
+        &holder,
+        "addCallback",
+        "(Landroid/view/SurfaceHolder$Callback;)V",
+        &[(&view).into()],
+    )?;
     add_view(env, &frame, &view)?;
 
     let (density, dark) = entry::look(env, activity);
@@ -194,16 +259,41 @@ pub fn create(env: &mut JNIEnv, activity: &JObject) -> Result<()> {
     let overlay = Arc::new(Surface::start("overlay", density, dark, move |ctx| {
         let overlay = Overlay::new(ctx);
         *EXTRA.write().unwrap_or_else(PoisonError::into_inner) = Some(overlay.extra.clone());
-        OverlayScreen { overlay, engine: screen_engine.clone(), actions: vec![] }
+        OverlayScreen {
+            overlay,
+            engine: screen_engine.clone(),
+            actions: vec![],
+        }
     }));
-    let old = lock(&DESK).replace(Desk { activity: env.new_global_ref(activity).map_err(err)?, view: env.new_global_ref(&view).map_err(err)?, overlay });
+    let old = lock(&DESK).replace(Desk {
+        activity: env.new_global_ref(activity).map_err(err)?,
+        view: env.new_global_ref(&view).map_err(err)?,
+        overlay,
+    });
     drop(old);
-    call(env, activity, "setContentView", "(Landroid/view/View;)V", &[(&frame).into()])?;
+    call(
+        env,
+        activity,
+        "setContentView",
+        "(Landroid/view/View;)V",
+        &[(&frame).into()],
+    )?;
     immersive(env, activity)
 }
 
 fn add_view(env: &mut JNIEnv, frame: &JObject, view: &JObject) -> Result<()> {
-    call(env, frame, "addView", "(Landroid/view/View;II)V", &[view.into(), JValue::Int(MATCH_PARENT), JValue::Int(MATCH_PARENT)]).map(drop)
+    call(
+        env,
+        frame,
+        "addView",
+        "(Landroid/view/View;II)V",
+        &[
+            view.into(),
+            JValue::Int(MATCH_PARENT),
+            JValue::Int(MATCH_PARENT),
+        ],
+    )
+    .map(drop)
 }
 
 /// libXlorie's view, made on first use.
@@ -212,7 +302,12 @@ fn x11_view(env: &mut JNIEnv) -> Result<GlobalRef> {
         return Ok(v);
     }
     // The application context: the view outlives every activity.
-    let view = new(env, LORIE_VIEW, "(Landroid/content/Context;)V", &[context().into()])?;
+    let view = new(
+        env,
+        LORIE_VIEW,
+        "(Landroid/content/Context;)V",
+        &[context().into()],
+    )?;
     call(env, &view, "nativeInit", "()V", &[])?;
     // GL_LINEAR
     call(env, &view, "setFiltering", "(I)V", &[JValue::Int(0x2601)])?;
@@ -221,12 +316,30 @@ fn x11_view(env: &mut JNIEnv) -> Result<GlobalRef> {
     }
     if jvm::sdk() >= 26 {
         // No blue focus frame around the desktop.
-        call(env, &view, "setDefaultFocusHighlightEnabled", "(Z)V", &[JValue::Bool(0)])?;
+        call(
+            env,
+            &view,
+            "setDefaultFocusHighlightEnabled",
+            "(Z)V",
+            &[JValue::Bool(0)],
+        )?;
     }
     // What Linux programs show cannot be described; at least say what this is.
     crate::accessibility::describe_view(env, &view, "Linux desktop")?;
-    let holder = call_obj(env, &view, "getHolder", "()Landroid/view/SurfaceHolder;", &[])?;
-    call(env, &holder, "addCallback", "(Landroid/view/SurfaceHolder$Callback;)V", &[(&view).into()])?;
+    let holder = call_obj(
+        env,
+        &view,
+        "getHolder",
+        "()Landroid/view/SurfaceHolder;",
+        &[],
+    )?;
+    call(
+        env,
+        &holder,
+        "addCallback",
+        "(Landroid/view/SurfaceHolder$Callback;)V",
+        &[(&view).into()],
+    )?;
     let view = env.new_global_ref(view).map_err(err)?;
     *lock(&LORIE) = Some(view.clone());
     Ok(view)
@@ -237,13 +350,22 @@ fn immersive(env: &mut JNIEnv, activity: &JObject) -> Result<()> {
     entry::transparent_bars(env, &window)?;
     let decor = call_obj(env, &window, "getDecorView", "()Landroid/view/View;", &[])?;
     // IMMERSIVE_STICKY | FULLSCREEN | HIDE_NAVIGATION | LAYOUT_FULLSCREEN | LAYOUT_HIDE_NAVIGATION | LAYOUT_STABLE
-    call(env, &decor, "setSystemUiVisibility", "(I)V", &[JValue::Int(0x1000 | 0x4 | 0x2 | 0x400 | 0x200 | 0x100)]).map(drop)
+    call(
+        env,
+        &decor,
+        "setSystemUiVisibility",
+        "(I)V",
+        &[JValue::Int(0x1000 | 0x4 | 0x2 | 0x400 | 0x200 | 0x100)],
+    )
+    .map(drop)
 }
 
 pub fn resume(env: &mut JNIEnv, activity: &JObject) -> Result<()> {
     immersive(env, activity)?;
     // The session may have been stopped from the notification while this screen was hidden.
-    if SERVER.load(Ordering::Relaxed) != 0 && entry::engine().is_some_and(|e| e.model().session == SessionState::Stopped) {
+    if SERVER.load(Ordering::Relaxed) != 0
+        && entry::engine().is_some_and(|e| e.model().session == SessionState::Stopped)
+    {
         connect();
     }
     repaint();
@@ -265,11 +387,23 @@ pub fn focus_changed(env: &mut JNIEnv, activity: &JObject, focused: bool) -> Res
     let clipboard = jvm::system_service(env, "clipboard")?;
     let listener = "(Landroid/content/ClipboardManager$OnPrimaryClipChangedListener;)V";
     // Never registered twice: removing an unknown listener does nothing.
-    call(env, &clipboard, "removePrimaryClipChangedListener", listener, &[view.as_obj().into()])?;
+    call(
+        env,
+        &clipboard,
+        "removePrimaryClipChangedListener",
+        listener,
+        &[view.as_obj().into()],
+    )?;
     if focused {
         immersive(env, activity)?;
         call_bool(env, view.as_obj(), "requestFocus", "()Z", &[])?;
-        call(env, &clipboard, "addPrimaryClipChangedListener", listener, &[view.as_obj().into()])?;
+        call(
+            env,
+            &clipboard,
+            "addPrimaryClipChangedListener",
+            listener,
+            &[view.as_obj().into()],
+        )?;
         clipboard_changed(env)?;
     }
     Ok(())
@@ -277,7 +411,10 @@ pub fn focus_changed(env: &mut JNIEnv, activity: &JObject, focused: bool) -> Res
 
 pub fn destroy(env: &mut JNIEnv, activity: &JObject) {
     let mut desk = lock(&DESK);
-    let ours = desk.as_ref().is_some_and(|d| env.is_same_object(d.activity.as_obj(), activity).unwrap_or(false));
+    let ours = desk.as_ref().is_some_and(|d| {
+        env.is_same_object(d.activity.as_obj(), activity)
+            .unwrap_or(false)
+    });
     if ours {
         *desk = None;
         lock(&SOLID).clear();
@@ -299,9 +436,20 @@ pub fn x11_surface_created(env: &mut JNIEnv, holder: &JObject) -> Result<()> {
     call(env, holder, "setFormat", "(I)V", &[JValue::Int(5)]).map(drop)
 }
 
-pub fn x11_surface_changed(env: &mut JNIEnv, view: &JObject, holder: &JObject, size: (u32, u32)) -> Result<()> {
+pub fn x11_surface_changed(
+    env: &mut JNIEnv,
+    view: &JObject,
+    holder: &JObject,
+    size: (u32, u32),
+) -> Result<()> {
     let surface = call_obj(env, holder, "getSurface", "()Landroid/view/Surface;", &[])?;
-    call(env, view, "surfaceChanged", "(Landroid/view/Surface;)V", &[(&surface).into()])?;
+    call(
+        env,
+        view,
+        "surfaceChanged",
+        "(Landroid/view/Surface;)V",
+        &[(&surface).into()],
+    )?;
     with_input(|i| i.surface = size);
     send_geometry(env, view)?;
     if SERVER.load(Ordering::Relaxed) == 0 || !x11_connected(env) {
@@ -313,11 +461,20 @@ pub fn x11_surface_changed(env: &mut JNIEnv, view: &JObject, holder: &JObject, s
 }
 
 pub fn x11_surface_destroyed(env: &mut JNIEnv, view: &JObject) -> Result<()> {
-    call(env, view, "surfaceChanged", "(Landroid/view/Surface;)V", &[(&JObject::null()).into()]).map(drop)
+    call(
+        env,
+        view,
+        "surfaceChanged",
+        "(Landroid/view/Surface;)V",
+        &[(&JObject::null()).into()],
+    )
+    .map(drop)
 }
 
 fn x11_connected(env: &mut JNIEnv) -> bool {
-    static_call(env, LORIE_VIEW, "connected", "()Z", &[]).and_then(|v| v.z().map_err(err)).unwrap_or(false)
+    static_call(env, LORIE_VIEW, "connected", "()Z", &[])
+        .and_then(|v| v.z().map_err(err))
+        .unwrap_or(false)
 }
 
 /// Tells renderer and server how large the desktop is and where it is drawn.
@@ -336,16 +493,43 @@ fn send_geometry(env: &mut JNIEnv, view: &JObject) -> Result<()> {
         return Ok(());
     };
     let int = |v: u32| JValue::Int(v as i32);
-    static_call(env, LORIE_VIEW, "setViewport", "(IIIIII)V", &[int(0), int(0), int(surface.0), int(surface.1), int(desktop.0), int(desktop.1)])?;
+    static_call(
+        env,
+        LORIE_VIEW,
+        "setViewport",
+        "(IIIIII)V",
+        &[
+            int(0),
+            int(0),
+            int(surface.0),
+            int(surface.1),
+            int(desktop.0),
+            int(desktop.1),
+        ],
+    )?;
     let display = call_obj(env, view, "getDisplay", "()Landroid/view/Display;", &[])?;
     let (rate, name) = if display.is_null() {
         (30.0, "builtin")
     } else {
         let id = call_int(env, &display, "getDisplayId", &[]);
-        (call_float(env, &display, "getRefreshRate", &[]), if id == 0 { "builtin" } else { "external" })
+        (
+            call_float(env, &display, "getRefreshRate", &[]),
+            if id == 0 { "builtin" } else { "external" },
+        )
     };
     let name = jstr(env, name)?;
-    static_call(env, LORIE_VIEW, "sendWindowChange", "(IIILjava/lang/String;)V", &[int(desktop.0), int(desktop.1), JValue::Int(rate as i32), (&name).into()])?;
+    static_call(
+        env,
+        LORIE_VIEW,
+        "sendWindowChange",
+        "(IIILjava/lang/String;)V",
+        &[
+            int(desktop.0),
+            int(desktop.1),
+            JValue::Int(rate as i32),
+            (&name).into(),
+        ],
+    )?;
     log::info!("surface {surface:?}, desktop {desktop:?}");
     Ok(())
 }
@@ -357,7 +541,14 @@ fn connect() {
     }
     let service = with(|env| {
         let i = own_intent(env, "X11ServerService")?;
-        call(env, context(), "startService", "(Landroid/content/Intent;)Landroid/content/ComponentName;", &[(&i).into()]).map(drop)
+        call(
+            env,
+            context(),
+            "startService",
+            "(Landroid/content/Intent;)Landroid/content/ComponentName;",
+            &[(&i).into()],
+        )
+        .map(drop)
     });
     if let Err(e) = service {
         CONNECTING.store(false, Ordering::SeqCst);
@@ -379,13 +570,33 @@ fn connect() {
 fn attach(env: &mut JNIEnv, connection: droiddesk_x11::control::Connection) -> Result<()> {
     let view = lorie().ok_or_else(|| Error::other("the desktop was closed"))?;
     if !x11_connected(env) || SERVER.load(Ordering::Relaxed) != connection.server_pid {
-        let fd = connection.fds.into_iter().next().ok_or_else(|| Error::other("no X11 connection"))?;
-        log::info!("connected to X server {} through descriptor {}", connection.server_pid, fd.as_raw_fd());
+        let fd = connection
+            .fds
+            .into_iter()
+            .next()
+            .ok_or_else(|| Error::other("no X11 connection"))?;
+        log::info!(
+            "connected to X server {} through descriptor {}",
+            connection.server_pid,
+            fd.as_raw_fd()
+        );
         // libXlorie owns and closes the descriptor from here on.
-        static_call(env, LORIE_VIEW, "connect", "(I)V", &[JValue::Int(fd.into_raw_fd())])?;
+        static_call(
+            env,
+            LORIE_VIEW,
+            "connect",
+            "(I)V",
+            &[JValue::Int(fd.into_raw_fd())],
+        )?;
         SERVER.store(connection.server_pid, Ordering::Relaxed);
         with_input(|i| i.stylus = false);
-        static_call(env, LORIE_VIEW, "setClipboardSyncEnabled", "(ZZ)V", &[JValue::Bool(1), JValue::Bool(1)])?;
+        static_call(
+            env,
+            LORIE_VIEW,
+            "setClipboardSyncEnabled",
+            "(ZZ)V",
+            &[JValue::Bool(1), JValue::Bool(1)],
+        )?;
     }
     send_geometry(env, view.as_obj())?;
     logged("clipboard", clipboard_changed(env));
@@ -410,9 +621,15 @@ pub fn disconnected() {
     SERVER.store(0, Ordering::Relaxed);
     if let Some(engine) = entry::engine() {
         // After "Stop" this is expected. Otherwise every Linux window is gone with it.
-        let expected = matches!(engine.model().session, SessionState::Stopping | SessionState::Stopped);
+        let expected = matches!(
+            engine.model().session,
+            SessionState::Stopping | SessionState::Stopped
+        );
         if !expected {
-            engine.notify(Tone::Error, "The display server stopped. Open the desktop to start again.");
+            engine.notify(
+                Tone::Error,
+                "The display server stopped. Open the desktop to start again.",
+            );
             engine.stop_session();
         }
     }
@@ -424,12 +641,29 @@ fn send(env: &mut JNIEnv, actions: &[Action]) {
     let Some(view) = lorie() else { return };
     let view = view.as_obj();
     let mouse = |env: &mut JNIEnv, x: f32, y: f32, button: i32, down: bool, relative: bool| {
-        call(env, view, "sendMouseEvent", "(FFIZZ)V", &[JValue::Float(x), JValue::Float(y), JValue::Int(button), JValue::Bool(down.into()), JValue::Bool(relative.into())]).map(drop)
+        call(
+            env,
+            view,
+            "sendMouseEvent",
+            "(FFIZZ)V",
+            &[
+                JValue::Float(x),
+                JValue::Float(y),
+                JValue::Int(button),
+                JValue::Bool(down.into()),
+                JValue::Bool(relative.into()),
+            ],
+        )
+        .map(drop)
     };
     for a in actions {
         let result = match *a {
             Action::Move { x, y, relative } => mouse(env, x, y, 0, false, relative),
-            Action::Button { button, down, relative } => mouse(env, 0.0, 0.0, button as i32, down, relative),
+            Action::Button {
+                button,
+                down,
+                relative,
+            } => mouse(env, 0.0, 0.0, button as i32, down, relative),
             Action::Wheel { dx, dy } => mouse(env, dx, dy, 4, false, true),
             Action::Touch { phase, id, x, y } => {
                 let phase = match phase {
@@ -437,7 +671,19 @@ fn send(env: &mut JNIEnv, actions: &[Action]) {
                     TouchPhase::Update => 19,
                     TouchPhase::End => 20,
                 };
-                call(env, view, "sendTouchEvent", "(IIII)V", &[JValue::Int(phase), JValue::Int(id), JValue::Int(x), JValue::Int(y)]).map(drop)
+                call(
+                    env,
+                    view,
+                    "sendTouchEvent",
+                    "(IIII)V",
+                    &[
+                        JValue::Int(phase),
+                        JValue::Int(id),
+                        JValue::Int(x),
+                        JValue::Int(y),
+                    ],
+                )
+                .map(drop)
             }
             Action::ToggleKeyboard => {
                 show_keyboard(env, !KEYBOARD_OPEN.load(Ordering::Relaxed));
@@ -460,12 +706,18 @@ pub fn send_keys(keys: &[KeyAction]) {
     }
     let queue = QUEUE.get_or_init(|| {
         let (tx, rx) = channel::<Vec<KeyAction>>();
-        let thread = std::thread::Builder::new().name("keys".into()).spawn(move || {
-            for keys in rx {
-                logged("key", jvm::with(|env| type_keys(env, &keys)));
-            }
-        });
-        logged("key thread", thread.map_err(|e| Error::other(e.to_string()))).map(|_| Mutex::new(tx))
+        let thread = std::thread::Builder::new()
+            .name("keys".into())
+            .spawn(move || {
+                for keys in rx {
+                    logged("key", jvm::with(|env| type_keys(env, &keys)));
+                }
+            });
+        logged(
+            "key thread",
+            thread.map_err(|e| Error::other(e.to_string())),
+        )
+        .map(|_| Mutex::new(tx))
     });
     if let Some(q) = queue {
         let _ = lock(q).send(keys.to_vec());
@@ -480,11 +732,28 @@ fn type_keys(env: &mut JNIEnv, keys: &[KeyAction]) -> Result<()> {
             // libXlorie indexes a table of 304 entries with the key code, unchecked.
             KeyAction::Key { code, .. } if !(0..304).contains(code) => {}
             KeyAction::Key { scan, code, down } => {
-                call(env, view.as_obj(), "sendKeyEvent", "(IIZI)Z", &[JValue::Int(*scan), JValue::Int(*code), JValue::Bool((*down).into()), JValue::Int(0)])?;
+                call(
+                    env,
+                    view.as_obj(),
+                    "sendKeyEvent",
+                    "(IIZI)Z",
+                    &[
+                        JValue::Int(*scan),
+                        JValue::Int(*code),
+                        JValue::Bool((*down).into()),
+                        JValue::Int(0),
+                    ],
+                )?;
             }
             KeyAction::Text(text) => {
                 let bytes = env.byte_array_from_slice(text.as_bytes()).map_err(err)?;
-                call(env, view.as_obj(), "sendTextEvent", "([B)V", &[(&*bytes).into()])?;
+                call(
+                    env,
+                    view.as_obj(),
+                    "sendTextEvent",
+                    "([B)V",
+                    &[(&*bytes).into()],
+                )?;
                 env.delete_local_ref(bytes).map_err(err)?;
             }
         }
@@ -497,7 +766,11 @@ pub fn typed(back: usize, text: &str) {
     use droiddesk_display::keys::code::DEL;
     let mut keys = vec![];
     for _ in 0..back {
-        keys.extend([true, false].map(|down| KeyAction::Key { scan: 0, code: DEL, down }));
+        keys.extend([true, false].map(|down| KeyAction::Key {
+            scan: 0,
+            code: DEL,
+            down,
+        }));
     }
     let extra = EXTRA.read().unwrap_or_else(PoisonError::into_inner).clone();
     if let Some(extra) = extra {
@@ -511,7 +784,13 @@ pub fn typed(back: usize, text: &str) {
 
 /// One press and release, then one-shot modifiers let go.
 pub fn tap_key(code: i32) {
-    let mut keys: Vec<_> = [true, false].map(|down| KeyAction::Key { scan: 0, code, down }).into();
+    let mut keys: Vec<_> = [true, false]
+        .map(|down| KeyAction::Key {
+            scan: 0,
+            code,
+            down,
+        })
+        .into();
     let extra = EXTRA.read().unwrap_or_else(PoisonError::into_inner).clone();
     if let Some(extra) = extra {
         keys.extend(lock(&extra).typed());
@@ -548,7 +827,10 @@ pub fn motion(env: &mut JNIEnv, event: &JObject) -> bool {
         return true;
     }
     // Samsung DeX reports touchpad fingers as a mouse source; those are gestures.
-    let fingers_on_dex = tool == 1 && source & SOURCE_MOUSE == SOURCE_MOUSE && source & SOURCE_TOUCHPAD != SOURCE_TOUCHPAD && action < 7;
+    let fingers_on_dex = tool == 1
+        && source & SOURCE_MOUSE == SOURCE_MOUSE
+        && source & SOURCE_TOUCHPAD != SOURCE_TOUCHPAD
+        && action < 7;
     if tool == TOOL_MOUSE || (source & SOURCE_MOUSE == SOURCE_MOUSE && !fingers_on_dex) {
         mouse(env, event, action);
         return true;
@@ -566,11 +848,23 @@ pub fn motion(env: &mut JNIEnv, event: &JObject) -> bool {
     let fingers: Vec<Finger> = (0..count)
         .map(|i| Finger {
             id: call_int(env, event, "getPointerId", &[JValue::Int(i)]),
-            at: pt(call_float(env, event, "getX", &[JValue::Int(i)]), call_float(env, event, "getY", &[JValue::Int(i)])),
+            at: pt(
+                call_float(env, event, "getX", &[JValue::Int(i)]),
+                call_float(env, event, "getY", &[JValue::Int(i)]),
+            ),
         })
         .collect();
-    let time_ms = call(env, event, "getEventTime", "()J", &[]).and_then(|v| v.j().map_err(err)).unwrap_or(0) as u64;
-    let actions = with_input(|i| i.gestures.touch(&TouchEvent { phase, index: index as usize, fingers: &fingers, time_ms }));
+    let time_ms = call(env, event, "getEventTime", "()J", &[])
+        .and_then(|v| v.j().map_err(err))
+        .unwrap_or(0) as u64;
+    let actions = with_input(|i| {
+        i.gestures.touch(&TouchEvent {
+            phase,
+            index: index as usize,
+            fingers: &fingers,
+            time_ms,
+        })
+    });
     send(env, &actions);
     schedule_tick(time_ms);
     true
@@ -601,17 +895,24 @@ fn schedule_tick(now: u64) {
 }
 
 fn mouse(env: &mut JNIEnv, event: &JObject, action: i32) {
-    let axis = |env: &mut JNIEnv, axis: i32| call_float(env, event, "getAxisValue", &[JValue::Int(axis)]);
+    let axis =
+        |env: &mut JNIEnv, axis: i32| call_float(env, event, "getAxisValue", &[JValue::Int(axis)]);
     // ACTION_SCROLL
     if action == 8 {
         let (v, h) = (axis(env, 9), axis(env, 10));
         return send(env, &[gesture::mouse_wheel(h, v)]);
     }
-    let at = pt(call_float(env, event, "getX", &[]), call_float(env, event, "getY", &[]));
+    let at = pt(
+        call_float(env, event, "getX", &[]),
+        call_float(env, event, "getY", &[]),
+    );
     let now = call_int(env, event, "getButtonState", &[]);
     let actions = with_input(|i| {
         let mut out = i.gestures.mouse_move(at);
-        out.extend(gesture::mouse_buttons(std::mem::replace(&mut i.buttons, now), now));
+        out.extend(gesture::mouse_buttons(
+            std::mem::replace(&mut i.buttons, now),
+            now,
+        ));
         out
     });
     send(env, &actions);
@@ -621,27 +922,49 @@ fn stylus(env: &mut JNIEnv, event: &JObject, index: i32, tool: i32) {
     let Some(view) = lorie() else { return };
     if !with_input(|i| std::mem::replace(&mut i.stylus, true)) {
         // The server creates its pen device on demand.
-        logged("stylus", static_call(env, LORIE_VIEW, "requestStylusEnabled", "(Z)V", &[JValue::Bool(1)]));
+        logged(
+            "stylus",
+            static_call(
+                env,
+                LORIE_VIEW,
+                "requestStylusEnabled",
+                "(Z)V",
+                &[JValue::Bool(1)],
+            ),
+        );
     }
     let i = [JValue::Int(index)];
-    let at = pt(call_float(env, event, "getX", &i), call_float(env, event, "getY", &i));
+    let at = pt(
+        call_float(env, event, "getX", &i),
+        call_float(env, event, "getY", &i),
+    );
     let pressure = call_float(env, event, "getPressure", &[]).clamp(0.0, 1.0);
-    let axis = |env: &mut JNIEnv, axis: i32| call_float(env, event, "getAxisValue", &[JValue::Int(axis)]);
+    let axis =
+        |env: &mut JNIEnv, axis: i32| call_float(env, event, "getAxisValue", &[JValue::Int(axis)]);
     let (orientation, tilt) = (axis(env, 8), axis(env, 25));
     let (tilt_x, tilt_y) = gesture::stylus_tilt(orientation, tilt);
     let buttons = gesture::stylus_buttons(pressure, call_int(env, event, "getButtonState", &[]));
     let p = with_input(|i| i.viewport.to_desktop(at));
-    logged("stylus", call(env, view.as_obj(), "sendStylusEvent", "(FFIIIIIZZ)V", &[
-        JValue::Float(p.x),
-        JValue::Float(p.y),
-        JValue::Int((pressure * 65535.0) as i32),
-        JValue::Int(tilt_x),
-        JValue::Int(tilt_y),
-        JValue::Int(orientation.to_degrees() as i32),
-        JValue::Int(buttons),
-        JValue::Bool((tool == TOOL_ERASER).into()),
-        JValue::Bool(0),
-    ]));
+    logged(
+        "stylus",
+        call(
+            env,
+            view.as_obj(),
+            "sendStylusEvent",
+            "(FFIIIIIZZ)V",
+            &[
+                JValue::Float(p.x),
+                JValue::Float(p.y),
+                JValue::Int((pressure * 65535.0) as i32),
+                JValue::Int(tilt_x),
+                JValue::Int(tilt_y),
+                JValue::Int(orientation.to_degrees() as i32),
+                JValue::Int(buttons),
+                JValue::Bool((tool == TOOL_ERASER).into()),
+                JValue::Bool(0),
+            ],
+        ),
+    );
 }
 
 // ── Keyboard and clipboard ──
@@ -666,16 +989,32 @@ pub fn reset_ime() {
 pub fn clipboard_changed(env: &mut JNIEnv) -> Result<()> {
     let Some(view) = lorie() else { return Ok(()) };
     let clipboard = jvm::system_service(env, "clipboard")?;
-    let description = call_obj(env, &clipboard, "getPrimaryClipDescription", "()Landroid/content/ClipDescription;", &[])?;
+    let description = call_obj(
+        env,
+        &clipboard,
+        "getPrimaryClipDescription",
+        "()Landroid/content/ClipDescription;",
+        &[],
+    )?;
     if description.is_null() {
         return Ok(());
     }
     let text = ["text/plain", "text/html"].into_iter().any(|mime| {
         jstr(env, mime)
-            .and_then(|m| call_bool(env, &description, "hasMimeType", "(Ljava/lang/String;)Z", &[(&m).into()]))
+            .and_then(|m| {
+                call_bool(
+                    env,
+                    &description,
+                    "hasMimeType",
+                    "(Ljava/lang/String;)Z",
+                    &[(&m).into()],
+                )
+            })
             .unwrap_or(false)
     });
-    let time = call(env, &description, "getTimestamp", "()J", &[])?.j().map_err(err)?;
+    let time = call(env, &description, "getTimestamp", "()J", &[])?
+        .j()
+        .map_err(err)?;
     if CLIP_OURS.load(Ordering::Relaxed) {
         return Ok(());
     }
@@ -693,18 +1032,35 @@ pub fn clipboard_from_linux(env: &mut JNIEnv, text: &JObject) -> Result<()> {
     CLIP_OURS.store(false, Ordering::Relaxed);
     set?;
     let clipboard = jvm::system_service(env, "clipboard")?;
-    let description = call_obj(env, &clipboard, "getPrimaryClipDescription", "()Landroid/content/ClipDescription;", &[])?;
+    let description = call_obj(
+        env,
+        &clipboard,
+        "getPrimaryClipDescription",
+        "()Landroid/content/ClipDescription;",
+        &[],
+    )?;
     if !description.is_null() {
-        *lock(&CLIP_SEEN) = call(env, &description, "getTimestamp", "()J", &[])?.j().map_err(err)?;
+        *lock(&CLIP_SEEN) = call(env, &description, "getTimestamp", "()J", &[])?
+            .j()
+            .map_err(err)?;
     }
     Ok(())
 }
 
 /// A Linux program pastes. The server waits for an answer, so there always is one.
 pub fn clipboard_to_linux(env: &mut JNIEnv, view: &JObject) -> Result<()> {
-    let text = entry::clipboard_text(env).unwrap_or_default().unwrap_or_default();
+    let text = entry::clipboard_text(env)
+        .unwrap_or_default()
+        .unwrap_or_default();
     let bytes = env.byte_array_from_slice(text.as_bytes()).map_err(err)?;
-    call(env, view, "sendClipboardEvent", "([B)V", &[(&*bytes).into()]).map(drop)
+    call(
+        env,
+        view,
+        "sendClipboardEvent",
+        "([B)V",
+        &[(&*bytes).into()],
+    )
+    .map(drop)
 }
 
 /// Reads a `CharSequence`.

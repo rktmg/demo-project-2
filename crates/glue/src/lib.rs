@@ -82,22 +82,52 @@ pub struct Class {
 }
 
 const fn native(name: &'static str, sig: &'static str) -> Method {
-    Method { name, sig, access: PUBLIC, body: Body::Native }
+    Method {
+        name,
+        sig,
+        access: PUBLIC,
+        body: Body::Native,
+    }
 }
 const fn hook(name: &'static str, sig: &'static str) -> Method {
-    Method { name, sig, access: PROTECTED, body: Body::Native }
+    Method {
+        name,
+        sig,
+        access: PROTECTED,
+        body: Body::Native,
+    }
 }
 const fn xlorie(name: &'static str, sig: &'static str) -> Method {
-    Method { name, sig, access: PUBLIC, body: Body::Xlorie }
+    Method {
+        name,
+        sig,
+        access: PUBLIC,
+        body: Body::Xlorie,
+    }
 }
 const fn xlorie_static(name: &'static str, sig: &'static str) -> Method {
-    Method { name, sig, access: PUBLIC | STATIC, body: Body::Xlorie }
+    Method {
+        name,
+        sig,
+        access: PUBLIC | STATIC,
+        body: Body::Xlorie,
+    }
 }
 const fn zero(name: &'static str, sig: &'static str) -> Method {
-    Method { name, sig, access: PUBLIC, body: Body::Zero }
+    Method {
+        name,
+        sig,
+        access: PUBLIC,
+        body: Body::Zero,
+    }
 }
 const fn new(sig: &'static str, how: Super) -> Method {
-    Method { name: "<init>", sig, access: PUBLIC, body: Body::Construct(how) }
+    Method {
+        name: "<init>",
+        sig,
+        access: PUBLIC,
+        body: Body::Construct(how),
+    }
 }
 
 const OWN: Option<&str> = Some("droiddesk");
@@ -116,7 +146,10 @@ pub const CLASSES: &[Class] = &[
     Class {
         name: VIEW,
         parent: SURFACE_VIEW,
-        interfaces: &["android/view/SurfaceHolder$Callback", "android/content/ClipboardManager$OnPrimaryClipChangedListener"],
+        interfaces: &[
+            "android/view/SurfaceHolder$Callback",
+            "android/content/ClipboardManager$OnPrimaryClipChangedListener",
+        ],
         field: Some(("kind", "I")),
         library: OWN,
         singleton: false,
@@ -131,11 +164,20 @@ pub const CLASSES: &[Class] = &[
             native("onKeyDown", "(ILandroid/view/KeyEvent;)Z"),
             native("onKeyUp", "(ILandroid/view/KeyEvent;)Z"),
             native("onCheckIsTextEditor", "()Z"),
-            native("onCreateInputConnection", "(Landroid/view/inputmethod/EditorInfo;)Landroid/view/inputmethod/InputConnection;"),
-            native("onApplyWindowInsets", "(Landroid/view/WindowInsets;)Landroid/view/WindowInsets;"),
+            native(
+                "onCreateInputConnection",
+                "(Landroid/view/inputmethod/EditorInfo;)Landroid/view/inputmethod/InputConnection;",
+            ),
+            native(
+                "onApplyWindowInsets",
+                "(Landroid/view/WindowInsets;)Landroid/view/WindowInsets;",
+            ),
             native("onPrimaryClipChanged", "()V"),
             native("onHoverEvent", "(Landroid/view/MotionEvent;)Z"),
-            native("getAccessibilityNodeProvider", "()Landroid/view/accessibility/AccessibilityNodeProvider;"),
+            native(
+                "getAccessibilityNodeProvider",
+                "()Landroid/view/accessibility/AccessibilityNodeProvider;",
+            ),
             // Looked up by libXlorie on LorieView, which inherits them.
             native("resetIme", "()V"),
             native("setClipboardText", "(Ljava/lang/String;)V"),
@@ -177,8 +219,14 @@ pub const CLASSES: &[Class] = &[
         singleton: false,
         methods: &[
             new("(I)V", Super::Nothing),
-            native("createAccessibilityNodeInfo", "(I)Landroid/view/accessibility/AccessibilityNodeInfo;"),
-            native("findFocus", "(I)Landroid/view/accessibility/AccessibilityNodeInfo;"),
+            native(
+                "createAccessibilityNodeInfo",
+                "(I)Landroid/view/accessibility/AccessibilityNodeInfo;",
+            ),
+            native(
+                "findFocus",
+                "(I)Landroid/view/accessibility/AccessibilityNodeInfo;",
+            ),
             native("performAction", "(IILandroid/os/Bundle;)Z"),
         ],
     },
@@ -195,7 +243,10 @@ pub const CLASSES: &[Class] = &[
             hook("onNewIntent", "(Landroid/content/Intent;)V"),
             hook("onResume", "()V"),
             hook("onDestroy", "()V"),
-            native("onConfigurationChanged", "(Landroid/content/res/Configuration;)V"),
+            native(
+                "onConfigurationChanged",
+                "(Landroid/content/res/Configuration;)V",
+            ),
             native("onBackPressed", "()V"),
         ],
     },
@@ -212,7 +263,10 @@ pub const CLASSES: &[Class] = &[
             hook("onResume", "()V"),
             hook("onPause", "()V"),
             hook("onDestroy", "()V"),
-            native("onConfigurationChanged", "(Landroid/content/res/Configuration;)V"),
+            native(
+                "onConfigurationChanged",
+                "(Landroid/content/res/Configuration;)V",
+            ),
             native("onWindowFocusChanged", "(Z)V"),
         ],
     },
@@ -256,7 +310,12 @@ pub const CLASSES: &[Class] = &[
         singleton: true,
         methods: &[
             new("()V", Super::Nothing),
-            Method { name: "getInstance", sig: "()Lcom/termux/x11/MainActivity;", access: PUBLIC | STATIC, body: Body::Instance },
+            Method {
+                name: "getInstance",
+                sig: "()Lcom/termux/x11/MainActivity;",
+                access: PUBLIC | STATIC,
+                body: Body::Instance,
+            },
             native("clientConnectedStateChanged", "()V"),
         ],
     },
@@ -270,7 +329,12 @@ pub const CLASSES: &[Class] = &[
         methods: &[
             new("(Landroid/content/Context;)V", Super::FirstAnd(KIND_X11)),
             // Reports the visible part when zoomed; DroidDesk always shows the whole desktop.
-            Method { name: "setRendererViewport", sig: "(IIIIFFFF)V", access: PUBLIC | STATIC, body: Body::Zero },
+            Method {
+                name: "setRendererViewport",
+                sig: "(IIIIFFFF)V",
+                access: PUBLIC | STATIC,
+                body: Body::Zero,
+            },
             xlorie("nativeInit", "()V"),
             xlorie("surfaceChanged", "(Landroid/view/Surface;)V"),
             xlorie_static("setViewport", "(IIIIII)V"),

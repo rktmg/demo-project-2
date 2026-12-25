@@ -33,7 +33,11 @@ impl CancelToken {
         self.0.load(Ordering::SeqCst)
     }
     pub fn check(&self) -> Result<()> {
-        if self.is_cancelled() { Err(Error::Cancelled) } else { Ok(()) }
+        if self.is_cancelled() {
+            Err(Error::Cancelled)
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -53,7 +57,14 @@ pub struct CommandSpec {
 
 impl CommandSpec {
     pub fn new(program: impl Into<PathBuf>) -> Self {
-        Self { program: program.into(), args: vec![], env: Env::new(), cwd: None, timeout: None, cancel_file: None }
+        Self {
+            program: program.into(),
+            args: vec![],
+            env: Env::new(),
+            cwd: None,
+            timeout: None,
+            cancel_file: None,
+        }
     }
     pub fn arg(mut self, arg: impl Into<String>) -> Self {
         self.args.push(arg.into());
@@ -68,7 +79,8 @@ impl CommandSpec {
         self
     }
     pub fn envs(mut self, env: &Env) -> Self {
-        self.env.extend(env.iter().map(|(k, v)| (k.clone(), v.clone())));
+        self.env
+            .extend(env.iter().map(|(k, v)| (k.clone(), v.clone())));
         self
     }
     pub fn cwd(mut self, dir: impl Into<PathBuf>) -> Self {
@@ -84,7 +96,10 @@ impl CommandSpec {
         self
     }
     pub fn name(&self) -> String {
-        self.program.file_name().map_or_else(|| self.program.display().to_string(), |n| n.to_string_lossy().into_owned())
+        self.program.file_name().map_or_else(
+            || self.program.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        )
     }
 
     fn command(&self) -> Command {
@@ -105,7 +120,9 @@ impl CommandSpec {
         let err = writer.try_clone().context("dup pipe")?;
         let mut cmd = self.command();
         cmd.stdin(stdin).stdout(writer).stderr(err);
-        let child = cmd.spawn().context(format!("start {}", self.program.display()))?;
+        let child = cmd
+            .spawn()
+            .context(format!("start {}", self.program.display()))?;
         // `cmd` still owns the write end; dropping it lets the reader see EOF.
         drop(cmd);
         Ok((child, reader.into()))
@@ -132,7 +149,11 @@ impl Output {
         if self.success() {
             Ok(self.text)
         } else {
-            Err(Error::Command { program: program.into(), status: self.status.code(), output: self.text })
+            Err(Error::Command {
+                program: program.into(),
+                status: self.status.code(),
+                output: self.text,
+            })
         }
     }
 }
@@ -148,7 +169,9 @@ impl StdinHandle {
     /// Sends one line; false when nothing is listening any more.
     pub fn send_line(&self, line: &str) -> bool {
         let mut slot = self.slot();
-        let ok = slot.as_mut().is_some_and(|s| writeln!(s, "{line}").and_then(|_| s.flush()).is_ok());
+        let ok = slot
+            .as_mut()
+            .is_some_and(|s| writeln!(s, "{line}").and_then(|_| s.flush()).is_ok());
         if !ok {
             *slot = None;
         }
@@ -164,7 +187,11 @@ impl StdinHandle {
 
 /// Runs to completion, streaming merged output. Cancelling or timing out kills the whole tree,
 /// except that a package tool in it finishes first.
-pub fn run(spec: &CommandSpec, cancel: &CancelToken, on_output: &mut dyn FnMut(&[u8])) -> Result<Output> {
+pub fn run(
+    spec: &CommandSpec,
+    cancel: &CancelToken,
+    on_output: &mut dyn FnMut(&[u8]),
+) -> Result<Output> {
     run_inner(spec, cancel, None, on_output)
 }
 
@@ -185,7 +212,11 @@ fn run_inner(
     on_output: &mut dyn FnMut(&[u8]),
 ) -> Result<Output> {
     cancel.check()?;
-    let stdin = if handle.is_some() { Stdio::piped() } else { Stdio::null() };
+    let stdin = if handle.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    };
     let (mut child, reader) = spec.spawn_merged(stdin)?;
     if let Some(handle) = handle {
         *handle.slot() = child.stdin.take();
@@ -232,7 +263,10 @@ fn run_inner(
             }
         }
         if deadline.is_some_and(|d| Instant::now() >= d) {
-            break Err(Error::other(format!("{} did not finish in time", spec.name())));
+            break Err(Error::other(format!(
+                "{} did not finish in time",
+                spec.name()
+            )));
         }
     };
     if let Some(handle) = handle {
@@ -245,7 +279,8 @@ fn run_inner(
     }
     if result.is_err() {
         let pid = child.id() as i32;
-        if let Err(e) = gentle::finish_package_work(&|| tree::with_descendants(pid), PACKAGES_LIMIT) {
+        if let Err(e) = gentle::finish_package_work(&|| tree::with_descendants(pid), PACKAGES_LIMIT)
+        {
             log::error!("{}: {e}", spec.name());
             return Err(e);
         }
@@ -254,7 +289,10 @@ fn run_inner(
     }
     let status = result?;
     log::debug!("{} finished: {status}", spec.name());
-    Ok(Output { status, text: String::from_utf8_lossy(&kept).into_owned() })
+    Ok(Output {
+        status,
+        text: String::from_utf8_lossy(&kept).into_owned(),
+    })
 }
 
 fn read_in_background(mut reader: std::fs::File) -> mpsc::Receiver<Vec<u8>> {
@@ -320,21 +358,36 @@ impl Service {
                 if n == 0 {
                     break;
                 }
-                for line in String::from_utf8_lossy(&buf[..n]).lines().filter(|l| !l.trim().is_empty()) {
+                for line in String::from_utf8_lossy(&buf[..n])
+                    .lines()
+                    .filter(|l| !l.trim().is_empty())
+                {
                     log::debug!("{tag}: {line}");
                 }
             }
         });
         log::info!("{name} started (pid {})", child.id());
-        Ok(Self { name: name.to_owned(), child: Mutex::new(child) })
+        Ok(Self {
+            name: name.to_owned(),
+            child: Mutex::new(child),
+        })
     }
 
     pub fn pid(&self) -> i32 {
-        self.child.lock().unwrap_or_else(PoisonError::into_inner).id() as i32
+        self.child
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .id() as i32
     }
 
     pub fn is_running(&self) -> bool {
-        matches!(self.child.lock().unwrap_or_else(PoisonError::into_inner).try_wait(), Ok(None))
+        matches!(
+            self.child
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .try_wait(),
+            Ok(None)
+        )
     }
 
     /// Terminates the service with all of its descendants and reaps it.
@@ -356,7 +409,12 @@ impl Drop for Service {
 }
 
 /// Polls `ready` until it returns true or `limit` passes.
-pub fn wait_until(limit: Duration, interval: Duration, cancel: &CancelToken, mut ready: impl FnMut() -> bool) -> bool {
+pub fn wait_until(
+    limit: Duration,
+    interval: Duration,
+    cancel: &CancelToken,
+    mut ready: impl FnMut() -> bool,
+) -> bool {
     let deadline = Instant::now() + limit;
     loop {
         if ready() {
@@ -389,17 +447,30 @@ mod tests {
     use super::*;
 
     fn sh(script: &str) -> CommandSpec {
-        CommandSpec::new("/bin/sh").args(["-c", script]).env("PATH", "/usr/bin:/bin")
+        CommandSpec::new("/bin/sh")
+            .args(["-c", script])
+            .env("PATH", "/usr/bin:/bin")
     }
 
     #[test]
     fn merges_streams_and_reports_status() {
         let mut seen = Vec::new();
-        let out = run(&sh("echo out; echo err >&2; exit 3"), &CancelToken::new(), &mut |d| seen.extend_from_slice(d)).unwrap();
+        let out = run(
+            &sh("echo out; echo err >&2; exit 3"),
+            &CancelToken::new(),
+            &mut |d| seen.extend_from_slice(d),
+        )
+        .unwrap();
         assert_eq!(out.text, "out\nerr\n");
         assert_eq!(seen, b"out\nerr\n");
         let err = out.check("sh").unwrap_err();
-        assert!(matches!(err, Error::Command { status: Some(3), .. }));
+        assert!(matches!(
+            err,
+            Error::Command {
+                status: Some(3),
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -413,7 +484,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let pidfile = dir.path().join("pid");
         // The grandchild changes its session, so killing the process group alone is not enough.
-        let spec = sh(&format!("setsid sleep 60 & echo $! > {}; wait", pidfile.display()));
+        let spec = sh(&format!(
+            "setsid sleep 60 & echo $! > {}; wait",
+            pidfile.display()
+        ));
         let token = CancelToken::new();
         let canceller = token.clone();
         let pf = pidfile.clone();
@@ -428,15 +502,28 @@ mod tests {
         assert!(run(&spec, &token, &mut |_| {}).unwrap_err().is_cancelled());
         t.join().unwrap();
         assert!(start.elapsed() < Duration::from_secs(10));
-        let pid: i32 = std::fs::read_to_string(&pidfile).unwrap().trim().parse().unwrap();
-        assert!(wait_until(Duration::from_secs(2), Duration::from_millis(20), &CancelToken::new(), || !tree::is_alive(pid)));
+        let pid: i32 = std::fs::read_to_string(&pidfile)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!(wait_until(
+            Duration::from_secs(2),
+            Duration::from_millis(20),
+            &CancelToken::new(),
+            || !tree::is_alive(pid)
+        ));
     }
 
     #[test]
     fn a_supervisor_is_asked_instead_of_killed() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("cancel");
-        let spec = sh(&format!("while ! [ -e {} ]; do sleep 0.05; done; echo cleaned up", file.display())).cancel_file(&file);
+        let spec = sh(&format!(
+            "while ! [ -e {} ]; do sleep 0.05; done; echo cleaned up",
+            file.display()
+        ))
+        .cancel_file(&file);
         let token = CancelToken::new();
         let mut seen = vec![];
         let t = token.clone();
@@ -444,7 +531,9 @@ mod tests {
             std::thread::sleep(Duration::from_millis(200));
             t.cancel();
         });
-        assert!(run(&spec, &token, &mut |d| seen.extend_from_slice(d)).unwrap_err().is_cancelled());
+        assert!(run(&spec, &token, &mut |d| seen.extend_from_slice(d))
+            .unwrap_err()
+            .is_cancelled());
         assert_eq!(seen, b"cleaned up\n");
         assert!(!file.exists());
     }
@@ -452,7 +541,12 @@ mod tests {
     #[test]
     fn timeout_is_enforced() {
         let start = Instant::now();
-        let err = run(&sh("sleep 30").timeout(Duration::from_millis(200)), &CancelToken::new(), &mut |_| {}).unwrap_err();
+        let err = run(
+            &sh("sleep 30").timeout(Duration::from_millis(200)),
+            &CancelToken::new(),
+            &mut |_| {},
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("in time"));
         assert!(start.elapsed() < Duration::from_secs(5));
     }
@@ -460,7 +554,12 @@ mod tests {
     #[test]
     fn a_daemon_holding_the_pipe_does_not_block() {
         let start = Instant::now();
-        let out = run(&sh("sleep 5 & echo started"), &CancelToken::new(), &mut |_| {}).unwrap();
+        let out = run(
+            &sh("sleep 5 & echo started"),
+            &CancelToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
         assert_eq!(out.text, "started\n");
         assert!(start.elapsed() < Duration::from_secs(3));
     }
@@ -475,7 +574,13 @@ mod tests {
             }
             assert!(sender.send_line("yes"));
         });
-        let out = run_interactive(&sh("read a; echo got:$a"), &CancelToken::new(), &handle, &mut |_| {}).unwrap();
+        let out = run_interactive(
+            &sh("read a; echo got:$a"),
+            &CancelToken::new(),
+            &handle,
+            &mut |_| {},
+        )
+        .unwrap();
         t.join().unwrap();
         assert_eq!(out.text, "got:yes\n");
         assert!(!handle.send_line("late"));
@@ -499,6 +604,11 @@ mod tests {
 
     #[test]
     fn missing_program_is_an_error() {
-        assert!(run(&CommandSpec::new("/nonexistent/x"), &CancelToken::new(), &mut |_| {}).is_err());
+        assert!(run(
+            &CommandSpec::new("/nonexistent/x"),
+            &CancelToken::new(),
+            &mut |_| {}
+        )
+        .is_err());
     }
 }

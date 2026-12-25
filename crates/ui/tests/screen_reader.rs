@@ -10,7 +10,14 @@ use droiddesk_package_manager::{Package, Upgrade};
 use droiddesk_runtime::model::{SessionState, Task, Tone};
 use egui::accesskit::{Action, ActionRequest, Live, Node, NodeId, Role, Toggled, TreeId};
 
-const CONTROLS: [Role; 6] = [Role::Button, Role::CheckBox, Role::RadioButton, Role::Tab, Role::Switch, Role::TextInput];
+const CONTROLS: [Role; 6] = [
+    Role::Button,
+    Role::CheckBox,
+    Role::RadioButton,
+    Role::Tab,
+    Role::Switch,
+    Role::TextInput,
+];
 
 fn new() -> Rig {
     let mut rig = Rig::new();
@@ -26,19 +33,40 @@ fn new() -> Rig {
 
 /// What AccessKit passes to Android: the value of plain text, the label of everything else.
 fn label(n: &Node) -> String {
-    if n.role() == Role::Label { n.value() } else { n.label() }.unwrap_or_default().to_owned()
+    if n.role() == Role::Label {
+        n.value()
+    } else {
+        n.label()
+    }
+    .unwrap_or_default()
+    .to_owned()
 }
 
 fn find(rig: &Rig, name: &str) -> (NodeId, Node) {
-    let all = || rig.spoken.iter().map(|(_, n)| format!("{:?} {:?}", n.role(), label(n))).collect::<Vec<_>>().join("\n");
-    rig.spoken.iter().find(|(_, n)| label(n) == name).unwrap_or_else(|| panic!("nothing is called {name:?}:\n{}", all())).clone()
+    let all = || {
+        rig.spoken
+            .iter()
+            .map(|(_, n)| format!("{:?} {:?}", n.role(), label(n)))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    rig.spoken
+        .iter()
+        .find(|(_, n)| label(n) == name)
+        .unwrap_or_else(|| panic!("nothing is called {name:?}:\n{}", all()))
+        .clone()
 }
 
 /// Double tap in TalkBack.
 fn activate(rig: &mut Rig, name: &str) {
     let (id, node) = find(rig, name);
     assert!(node.supports_action(Action::Click), "{name}");
-    rig.frame(vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Action::Click, target_tree: TreeId::ROOT, target_node: id, data: None })]);
+    rig.frame(vec![egui::Event::AccessKitActionRequest(ActionRequest {
+        action: Action::Click,
+        target_tree: TreeId::ROOT,
+        target_node: id,
+        data: None,
+    })]);
     rig.settle();
 }
 
@@ -48,20 +76,32 @@ fn check(rig: &Rig, screen: &str) {
     let mut names = vec![];
     for (_, n) in &rig.spoken {
         let text = label(n);
-        assert!(!text.chars().any(|c| ('\u{e000}'..='\u{f8ff}').contains(&c)), "{screen}: an icon would be spoken: {n:?}");
+        assert!(
+            !text.chars().any(|c| ('\u{e000}'..='\u{f8ff}').contains(&c)),
+            "{screen}: an icon would be spoken: {n:?}"
+        );
         if matches!(n.role(), Role::Label | Role::Heading | Role::Image) {
             assert!(!text.trim().is_empty(), "{screen}: something silent: {n:?}");
         }
         if CONTROLS.contains(&n.role()) || n.supports_action(Action::Click) {
-            assert!(!text.trim().is_empty(), "{screen}: a control without a name: {n:?}");
+            assert!(
+                !text.trim().is_empty(),
+                "{screen}: a control without a name: {n:?}"
+            );
             assert!(n.bounds().is_some(), "{screen}: {text} has no place");
             if n.role() == Role::Button {
-                assert!(!names.contains(&text), "{screen}: two buttons are called {text:?}");
+                assert!(
+                    !names.contains(&text),
+                    "{screen}: two buttons are called {text:?}"
+                );
                 names.push(text);
             }
         }
     }
-    assert!(rig.spoken.iter().any(|(_, n)| n.role() == Role::Heading), "{screen} has no heading");
+    assert!(
+        rig.spoken.iter().any(|(_, n)| n.role() == Role::Heading),
+        "{screen} has no heading"
+    );
 }
 
 fn installed(rig: &mut Rig) {
@@ -70,8 +110,18 @@ fn installed(rig: &mut Rig) {
         m.desktop = Some(DesktopEnv::Xfce4);
         m.root = Some(false);
         m.android_apps = droiddesk_runtime::Platform::android_apps(&*rig.phone);
-        m.snapshots = [1_798_107_300, 1_798_207_300].map(|t| SnapshotInfo { name: format!("s{t}.zip"), size: 1 << 20, created: t }).into();
-        m.store.upgrades = vec![Upgrade { name: "htop".into(), installed: "3.3".into(), available: "3.4".into() }];
+        m.snapshots = [1_798_107_300, 1_798_207_300]
+            .map(|t| SnapshotInfo {
+                name: format!("s{t}.zip"),
+                size: 1 << 20,
+                created: t,
+            })
+            .into();
+        m.store.upgrades = vec![Upgrade {
+            name: "htop".into(),
+            installed: "3.3".into(),
+            available: "3.4".into(),
+        }];
         m.store.upgrades_checked = true;
     }
     rig.settle();
@@ -95,8 +145,15 @@ fn every_screen_follows_the_rules() {
     rig.settle();
     check(&rig, "installing");
     let (_, bar) = find(&rig, "Progress");
-    assert_eq!((bar.role(), bar.numeric_value(), bar.max_numeric_value()), (Role::ProgressIndicator, Some(46.0), Some(100.0)));
-    assert_eq!(find(&rig, "Installing XFCE desktop packages...").1.live(), Some(Live::Polite), "progress is announced");
+    assert_eq!(
+        (bar.role(), bar.numeric_value(), bar.max_numeric_value()),
+        (Role::ProgressIndicator, Some(46.0), Some(100.0))
+    );
+    assert_eq!(
+        find(&rig, "Installing XFCE desktop packages...").1.live(),
+        Some(Live::Polite),
+        "progress is announced"
+    );
     rig.engine.model().setup_error = Some("No space left".into());
     rig.settle();
     check(&rig, "failed");
@@ -111,7 +168,10 @@ fn every_screen_follows_the_rules() {
     rig.engine.model().session = SessionState::Running;
     rig.settle();
     check(&rig, "home");
-    for page in ["Desktop Tools, Search, dock apps and backups", "Storage, Space used by Linux and clean-up"] {
+    for page in [
+        "Desktop Tools, Search, dock apps and backups",
+        "Storage, Space used by Linux and clean-up",
+    ] {
         activate(&mut rig, page);
         rig.wait("measured", |r| !r.engine.model().measuring_storage);
         rig.settle();
@@ -130,7 +190,14 @@ fn every_screen_follows_the_rules() {
     activate(&mut rig, "Installed");
     std::thread::sleep(std::time::Duration::from_millis(300));
     rig.engine.model().store.installed = ["gimp", "vlc"]
-        .map(|n| Package { name: n.into(), version: "3.0".into(), section: "graphics".into(), installed: true, gui: true, ..Default::default() })
+        .map(|n| Package {
+            name: n.into(),
+            version: "3.0".into(),
+            section: "graphics".into(),
+            installed: true,
+            gui: true,
+            ..Default::default()
+        })
         .into();
     rig.settle();
     check(&rig, "installed");
@@ -149,16 +216,26 @@ fn states_are_spoken_and_can_be_changed() {
     assert_eq!(find(&rig, "Home").1.is_selected(), Some(false));
     let auto = "Open automatically, Start the desktop when DroidDesk opens";
     let (_, n) = find(&rig, auto);
-    assert_eq!((n.role(), n.toggled()), (Role::Switch, Some(Toggled::False)));
+    assert_eq!(
+        (n.role(), n.toggled()),
+        (Role::Switch, Some(Toggled::False))
+    );
     activate(&mut rig, auto);
     assert_eq!(find(&rig, auto).1.toggled(), Some(Toggled::True));
     assert!(rig.engine.settings().auto_start_desktop);
     let (_, n) = find(&rig, "150%");
-    assert_eq!((n.role(), n.toggled()), (Role::RadioButton, Some(Toggled::True)));
+    assert_eq!(
+        (n.role(), n.toggled()),
+        (Role::RadioButton, Some(Toggled::True))
+    );
     activate(&mut rig, "200%");
     assert_eq!(rig.engine.settings().display_scale, 200);
     // Information is not a button.
-    let info = rig.spoken.iter().find(|(_, n)| label(n).starts_with("System, Android")).unwrap();
+    let info = rig
+        .spoken
+        .iter()
+        .find(|(_, n)| label(n).starts_with("System, Android"))
+        .unwrap();
     assert!(!info.1.supports_action(Action::Click));
 }
 
@@ -166,7 +243,8 @@ fn states_are_spoken_and_can_be_changed() {
 fn messages_are_announced() {
     let mut rig = new();
     installed(&mut rig);
-    rig.engine.notify(Tone::Error, "The desktop could not start");
+    rig.engine
+        .notify(Tone::Error, "The desktop could not start");
     rig.settle();
     let (_, n) = find(&rig, "The desktop could not start");
     assert_eq!(n.live(), Some(Live::Polite));
@@ -182,7 +260,11 @@ fn text_can_be_entered() {
     rig.settle();
     let (_, field) = find(&rig, "Search all packages");
     assert_eq!(field.role(), Role::TextInput);
-    assert_eq!(field.value(), Some("gimp"), "the content is separate from the name");
+    assert_eq!(
+        field.value(),
+        Some("gimp"),
+        "the content is separate from the name"
+    );
 }
 
 #[test]
@@ -190,33 +272,60 @@ fn lists_can_be_paged_and_follow_the_reader() {
     let mut rig = new();
     installed(&mut rig);
     activate(&mut rig, "Settings");
-    let view = |rig: &Rig| rig.spoken.iter().find(|(_, n)| n.role() == Role::ScrollView).unwrap().clone();
+    let view = |rig: &Rig| {
+        rig.spoken
+            .iter()
+            .find(|(_, n)| n.role() == Role::ScrollView)
+            .unwrap()
+            .clone()
+    };
     let (id, n) = view(&rig);
     assert!(n.supports_action(Action::ScrollDown) && !n.supports_action(Action::ScrollUp));
     assert!(n.scroll_y_max().unwrap() > 100.0);
     let ask = |rig: &mut Rig, action, target_node| {
-        rig.frame(vec![egui::Event::AccessKitActionRequest(ActionRequest { action, target_tree: TreeId::ROOT, target_node, data: None })]);
+        rig.frame(vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action,
+            target_tree: TreeId::ROOT,
+            target_node,
+            data: None,
+        })]);
         rig.settle();
     };
     ask(&mut rig, Action::ScrollDown, id);
     let (_, n) = view(&rig);
     let page = n.scroll_y().unwrap();
-    assert!(page > 200.0 || page == n.scroll_y_max().unwrap(), "{page} of {:?}", n.scroll_y_max());
+    assert!(
+        page > 200.0 || page == n.scroll_y_max().unwrap(),
+        "{page} of {:?}",
+        n.scroll_y_max()
+    );
     assert!(n.supports_action(Action::ScrollUp));
     ask(&mut rig, Action::ScrollUp, id);
     assert_eq!(view(&rig).1.scroll_y(), Some(0.0));
 
     // Moving to an entry below the edge brings it into view.
     let snapshot = |rig: &Rig| {
-        droiddesk_ui::access::Snapshot::new(&egui::accesskit::TreeUpdate { nodes: rig.spoken.clone(), tree: None, tree_id: TreeId::ROOT, focus: rig.spoken[0].0 })
+        droiddesk_ui::access::Snapshot::new(&egui::accesskit::TreeUpdate {
+            nodes: rig.spoken.clone(),
+            tree: None,
+            tree_id: TreeId::ROOT,
+            focus: rig.spoken[0].0,
+        })
     };
     let last = "About and licenses, GPL-3.0, credits, notices";
     let (target, _) = find(&rig, last);
-    assert!(snapshot(&rig).reveal(find(&rig, "Light").0).is_none(), "already visible");
+    assert!(
+        snapshot(&rig).reveal(find(&rig, "Light").0).is_none(),
+        "already visible"
+    );
     let request = snapshot(&rig).reveal(target).expect("out of view");
     rig.frame(vec![egui::Event::AccessKitActionRequest(request)]);
     rig.settle();
-    assert!(snapshot(&rig).reveal(target).is_none(), "{:?}", find(&rig, last));
+    assert!(
+        snapshot(&rig).reveal(target).is_none(),
+        "{:?}",
+        find(&rig, last)
+    );
     activate(&mut rig, last);
     check(&rig, "about");
 }

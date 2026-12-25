@@ -46,7 +46,9 @@ impl Http {
             .max_redirects(5)
             .tls_config(tls)
             .build();
-        Self { agent: config.into() }
+        Self {
+            agent: config.into(),
+        }
     }
 
     /// Body of a small document; `None` when the server says it does not exist.
@@ -60,14 +62,22 @@ impl Http {
             .call()
             .map_err(net)?;
         match response.status().as_u16() {
-            200 => response.body_mut().with_config().limit(limit).read_to_vec().map(Some).map_err(net),
+            200 => response
+                .body_mut()
+                .with_config()
+                .limit(limit)
+                .read_to_vec()
+                .map(Some)
+                .map_err(net),
             404 | 410 => Ok(None),
             code => Err(Error::Network(format!("server returned {code}"))),
         }
     }
 
     pub fn text(&self, url: &str, limit: u64) -> Result<String> {
-        let data = self.bytes(url, limit)?.ok_or_else(|| Error::Network(format!("{url} was not found")))?;
+        let data = self
+            .bytes(url, limit)?
+            .ok_or_else(|| Error::Network(format!("{url} was not found")))?;
         String::from_utf8(data).map_err(|_| Error::Network("response is not text".into()))
     }
 
@@ -110,7 +120,10 @@ impl Http {
             }
             code => return Err(Error::Network(format!("server returned {code}"))),
         };
-        let length = response.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
+        let length = response
+            .headers()
+            .get("content-length")
+            .and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
         let total = expected.or(length.map(|l| l + have));
         let mut file = std::fs::OpenOptions::new()
             .create(true)
@@ -144,7 +157,8 @@ impl Http {
             cancel.check()?;
             match rx.recv_timeout(Duration::from_millis(200)) {
                 Ok(Ok(data)) => {
-                    file.write_all(&data).context(format!("write {}", target.display()))?;
+                    file.write_all(&data)
+                        .context(format!("write {}", target.display()))?;
                     have += data.len() as u64;
                     last_data = Instant::now();
                     if reported.elapsed() > Duration::from_millis(150) {
@@ -163,7 +177,9 @@ impl Http {
         file.sync_all().context("sync download")?;
         progress(have, total);
         match total {
-            Some(total) if total != have => Err(Error::Network(format!("download is incomplete ({have} of {total} bytes)"))),
+            Some(total) if total != have => Err(Error::Network(format!(
+                "download is incomplete ({have} of {total} bytes)"
+            ))),
             _ => Ok(()),
         }
     }
@@ -183,10 +199,23 @@ fn roots() -> RootCerts {
 #[cfg(feature = "extra-ca")]
 fn roots() -> RootCerts {
     use ureq::tls::{parse_pem, Certificate, PemItem};
-    let pem = std::env::var_os("SSL_CERT_FILE").and_then(|f| std::fs::read(f).ok()).unwrap_or_default();
-    let certs: Vec<Certificate<'static>> =
-        parse_pem(&pem).filter_map(|i| if let Ok(PemItem::Certificate(c)) = i { Some(c) } else { None }).collect();
-    if certs.is_empty() { RootCerts::WebPki } else { RootCerts::Specific(Arc::new(certs)) }
+    let pem = std::env::var_os("SSL_CERT_FILE")
+        .and_then(|f| std::fs::read(f).ok())
+        .unwrap_or_default();
+    let certs: Vec<Certificate<'static>> = parse_pem(&pem)
+        .filter_map(|i| {
+            if let Ok(PemItem::Certificate(c)) = i {
+                Some(c)
+            } else {
+                None
+            }
+        })
+        .collect();
+    if certs.is_empty() {
+        RootCerts::WebPki
+    } else {
+        RootCerts::Specific(Arc::new(certs))
+    }
 }
 
 #[cfg(test)]
@@ -195,7 +224,9 @@ pub(crate) mod tests {
     use std::net::TcpListener;
 
     /// Tiny HTTP/1.1 server. `respond` maps (path, Range header) to raw response bytes.
-    pub(crate) fn server(respond: impl Fn(&str, Option<&str>) -> Vec<u8> + Send + 'static) -> String {
+    pub(crate) fn server(
+        respond: impl Fn(&str, Option<&str>) -> Vec<u8> + Send + 'static,
+    ) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         std::thread::spawn(move || {
@@ -211,7 +242,9 @@ pub(crate) mod tests {
                 }
                 let text = String::from_utf8_lossy(&data).into_owned();
                 let path = text.split(' ').nth(1).unwrap_or("/").to_owned();
-                let range = text.lines().find_map(|l| l.to_lowercase().strip_prefix("range: ").map(str::to_owned));
+                let range = text
+                    .lines()
+                    .find_map(|l| l.to_lowercase().strip_prefix("range: ").map(str::to_owned));
                 let _ = stream.write_all(&respond(&path, range.as_deref()));
             }
         });
@@ -219,13 +252,22 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn reply(status: &str, body: &[u8]) -> Vec<u8> {
-        let mut out = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).into_bytes();
+        let mut out = format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
         out.extend_from_slice(body);
         out
     }
 
     fn ranged(body: &'static [u8]) -> impl Fn(&str, Option<&str>) -> Vec<u8> {
-        move |_, range| match range.and_then(|r| r.strip_prefix("bytes=")?.strip_suffix('-')?.parse::<usize>().ok()) {
+        move |_, range| match range.and_then(|r| {
+            r.strip_prefix("bytes=")?
+                .strip_suffix('-')?
+                .parse::<usize>()
+                .ok()
+        }) {
             Some(from) if from >= body.len() => reply("416 Range Not Satisfiable", b""),
             Some(from) => reply("206 Partial Content", &body[from..]),
             None => reply("200 OK", body),
@@ -233,7 +275,13 @@ pub(crate) mod tests {
     }
 
     fn get(url: &str, target: &Path, expected: Option<u64>) -> Result<()> {
-        Http::insecure_for_tests().download(url, target, expected, &CancelToken::new(), &mut |_, _| {})
+        Http::insecure_for_tests().download(
+            url,
+            target,
+            expected,
+            &CancelToken::new(),
+            &mut |_, _| {},
+        )
     }
 
     #[test]
@@ -266,11 +314,29 @@ pub(crate) mod tests {
         let d = tempfile::tempdir().unwrap();
         let cut = server(|_, _| b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nshort".to_vec());
         assert!(get(&cut, &d.path().join("a"), None).is_err());
-        assert!(get(&server(|_, _| reply("500 Oops", b"")), &d.path().join("b"), None).is_err());
-        assert!(get(&server(|_, _| reply("200 OK", b"1234")), &d.path().join("c"), Some(9)).is_err());
+        assert!(get(
+            &server(|_, _| reply("500 Oops", b"")),
+            &d.path().join("b"),
+            None
+        )
+        .is_err());
+        assert!(get(
+            &server(|_, _| reply("200 OK", b"1234")),
+            &d.path().join("c"),
+            Some(9)
+        )
+        .is_err());
         let http = Http::insecure_for_tests();
-        assert_eq!(http.bytes(&server(|_, _| reply("404 Not Found", b"x")), 10).unwrap(), None);
-        assert!(http.bytes(&server(|_, _| reply("200 OK", &[b'x'; 50])), 10).is_err(), "size limit");
+        assert_eq!(
+            http.bytes(&server(|_, _| reply("404 Not Found", b"x")), 10)
+                .unwrap(),
+            None
+        );
+        assert!(
+            http.bytes(&server(|_, _| reply("200 OK", &[b'x'; 50])), 10)
+                .is_err(),
+            "size limit"
+        );
     }
 
     #[test]
@@ -282,7 +348,13 @@ pub(crate) mod tests {
         });
         let token = CancelToken::new();
         token.cancel();
-        let r = Http::insecure_for_tests().download(&url, &d.path().join("x"), None, &token, &mut |_, _| {});
+        let r = Http::insecure_for_tests().download(
+            &url,
+            &d.path().join("x"),
+            None,
+            &token,
+            &mut |_, _| {},
+        );
         assert!(r.unwrap_err().is_cancelled());
         assert!(Http::new().bytes("http://127.0.0.1:1/", 10).is_err());
     }

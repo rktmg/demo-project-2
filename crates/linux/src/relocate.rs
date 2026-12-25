@@ -7,7 +7,8 @@ use std::path::Path;
 
 /// Extensions whose content is configuration that may name the prefix.
 const CONFIG_EXTENSIONS: &[&str] = &[
-    "service", "desktop", "conf", "xml", "pc", "cmake", "la", "prl", "sh", "pl", "py", "rb", "json", "ini",
+    "service", "desktop", "conf", "xml", "pc", "cmake", "la", "prl", "sh", "pl", "py", "rb",
+    "json", "ini",
 ];
 /// dpkg compares these with the archive; they must keep Termux's paths.
 const DPKG_DATABASE_EXTENSIONS: &[&str] = &["list", "md5sums", "conffiles"];
@@ -37,7 +38,11 @@ fn replace_all(data: &[u8], from: &[u8], to: &[u8]) -> Option<Vec<u8>> {
 /// Relocated text, or `None` when nothing needs to change. `usr` and `home` keep their names
 /// below our files directory, so replacing the common parent covers both.
 pub fn relocate_text(data: &[u8], paths: &AppPaths) -> Option<Vec<u8>> {
-    replace_all(data, TERMUX_FILES.as_bytes(), paths.files.as_os_str().as_encoded_bytes())
+    replace_all(
+        data,
+        TERMUX_FILES.as_bytes(),
+        paths.files.as_os_str().as_encoded_bytes(),
+    )
 }
 
 fn is_binary(data: &[u8]) -> bool {
@@ -45,7 +50,9 @@ fn is_binary(data: &[u8]) -> bool {
 }
 
 fn extension(path: &Path) -> String {
-    path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
+    path.extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
 }
 
 fn relocate_file(path: &Path, paths: &AppPaths) -> Result<bool> {
@@ -53,7 +60,9 @@ fn relocate_file(path: &Path, paths: &AppPaths) -> Result<bool> {
     if is_binary(&data) {
         return Ok(false);
     }
-    let Some(next) = relocate_text(&data, paths) else { return Ok(false) };
+    let Some(next) = relocate_text(&data, paths) else {
+        return Ok(false);
+    };
     fsutil::replace_contents(path, &next)?;
     Ok(true)
 }
@@ -77,7 +86,9 @@ pub fn relocate_prefix(paths: &AppPaths) -> usize {
     for dir in ["bin", "libexec", "share", "etc", "var/lib/dpkg/info"] {
         fsutil::walk_files(&prefix.join(dir), &mut |path, _| {
             let ext = extension(path);
-            if DPKG_DATABASE_EXTENSIONS.contains(&ext.as_str()) && path.parent() == Some(&prefix.join("var/lib/dpkg/info")) {
+            if DPKG_DATABASE_EXTENSIONS.contains(&ext.as_str())
+                && path.parent() == Some(&prefix.join("var/lib/dpkg/info"))
+            {
                 return;
             }
             if CONFIG_EXTENSIONS.contains(&ext.as_str()) || starts_with_shebang(path) {
@@ -91,7 +102,10 @@ pub fn relocate_prefix(paths: &AppPaths) -> usize {
 fn starts_with_shebang(path: &Path) -> bool {
     use std::io::Read;
     let mut head = [0u8; 2];
-    fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"#!"
+    fs::File::open(path)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .is_ok()
+        && &head == b"#!"
 }
 
 /// Rewrites executable scripts. With `since`, only files whose inode changed at or after that
@@ -122,7 +136,11 @@ pub fn relocate_scripts(paths: &AppPaths, since: Option<i64>) -> usize {
     }
     count_ok(files.iter().map(|f| {
         let data = fs::read(f).context(format!("read {}", f.display()))?;
-        if find(&data, TERMUX_FILES.as_bytes()).is_none() { Ok(false) } else { relocate_file(f, paths) }
+        if find(&data, TERMUX_FILES.as_bytes()).is_none() {
+            Ok(false)
+        } else {
+            relocate_file(f, paths)
+        }
     }))
 }
 
@@ -152,8 +170,16 @@ pub fn patch_embedded(path: &Path, old: &str, new: &str) -> Result<bool> {
 
 /// Commands that Xfce compiled in as absolute Termux paths.
 pub fn patch_xfce(paths: &AppPaths) -> Result<()> {
-    patch_embedded(&paths.bin().join("xfce4-session"), &format!("{TERMUX_PREFIX}/bin/iceauth"), "iceauth")?;
-    patch_embedded(&paths.bin().join("xfce4-panel"), &format!("{TERMUX_PREFIX}/lib/xfce4/panel/migrate"), "migrate")?;
+    patch_embedded(
+        &paths.bin().join("xfce4-session"),
+        &format!("{TERMUX_PREFIX}/bin/iceauth"),
+        "iceauth",
+    )?;
+    patch_embedded(
+        &paths.bin().join("xfce4-panel"),
+        &format!("{TERMUX_PREFIX}/lib/xfce4/panel/migrate"),
+        "migrate",
+    )?;
     Ok(())
 }
 
@@ -164,7 +190,11 @@ mod tests {
 
     fn setup() -> (tempfile::TempDir, AppPaths) {
         let d = tempfile::tempdir().unwrap();
-        let p = AppPaths::new(d.path().join("files"), d.path().join("cache"), d.path().join("lib"));
+        let p = AppPaths::new(
+            d.path().join("files"),
+            d.path().join("cache"),
+            d.path().join("lib"),
+        );
         (d, p)
     }
     fn put(paths: &AppPaths, rel: &str, data: &[u8], mode: u32) -> std::path::PathBuf {
@@ -177,16 +207,49 @@ mod tests {
     #[test]
     fn scripts_and_configs_are_relocated_but_not_the_dpkg_database() {
         let (_d, p) = setup();
-        let script = put(&p, "bin/tool", b"#!/data/data/com.termux/files/usr/bin/bash\ncd /data/data/com.termux/files/home\n", 0o755);
-        let conf = put(&p, "etc/x.conf", b"dir=/data/data/com.termux/files/usr/share", 0o644);
-        let list = put(&p, "var/lib/dpkg/info/x.list", b"/data/data/com.termux/files/usr/bin/tool\n", 0o644);
-        let data = put(&p, "share/data.txt", b"/data/data/com.termux/files/usr", 0o644);
-        let elf = put(&p, "bin/elf", b"\x7fELF\0/data/data/com.termux/files/usr", 0o755);
+        let script = put(
+            &p,
+            "bin/tool",
+            b"#!/data/data/com.termux/files/usr/bin/bash\ncd /data/data/com.termux/files/home\n",
+            0o755,
+        );
+        let conf = put(
+            &p,
+            "etc/x.conf",
+            b"dir=/data/data/com.termux/files/usr/share",
+            0o644,
+        );
+        let list = put(
+            &p,
+            "var/lib/dpkg/info/x.list",
+            b"/data/data/com.termux/files/usr/bin/tool\n",
+            0o644,
+        );
+        let data = put(
+            &p,
+            "share/data.txt",
+            b"/data/data/com.termux/files/usr",
+            0o644,
+        );
+        let elf = put(
+            &p,
+            "bin/elf",
+            b"\x7fELF\0/data/data/com.termux/files/usr",
+            0o755,
+        );
         assert_eq!(relocate_prefix(&p), 2);
         let text = fs::read_to_string(&script).unwrap();
-        assert_eq!(text, format!("#!{0}/usr/bin/bash\ncd {0}/home\n", p.files.display()));
-        assert_eq!(fs::metadata(&script).unwrap().permissions().mode() & 0o777, 0o755);
-        assert!(fs::read_to_string(&conf).unwrap().contains(&p.prefix().display().to_string()));
+        assert_eq!(
+            text,
+            format!("#!{0}/usr/bin/bash\ncd {0}/home\n", p.files.display())
+        );
+        assert_eq!(
+            fs::metadata(&script).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
+        assert!(fs::read_to_string(&conf)
+            .unwrap()
+            .contains(&p.prefix().display().to_string()));
         for untouched in [&list, &data, &elf] {
             assert!(find(&fs::read(untouched).unwrap(), TERMUX_PREFIX.as_bytes()).is_some());
         }
@@ -196,7 +259,12 @@ mod tests {
     fn incremental_pass_only_touches_changed_scripts() {
         let (_d, p) = setup();
         let postinst = put(&p, "var/lib/dpkg/info/cups.postinst", b"#!/data/data/com.termux/files/usr/bin/sh\nmkdir -p /data/data/com.termux/files/usr/var\n", 0o755);
-        let sums = put(&p, "var/lib/dpkg/info/cups.md5sums", b"data/data/com.termux/files/usr/x /data/data/com.termux/files", 0o755);
+        let sums = put(
+            &p,
+            "var/lib/dpkg/info/cups.md5sums",
+            b"data/data/com.termux/files/usr/x /data/data/com.termux/files",
+            0o755,
+        );
         assert_eq!(relocate_scripts(&p, Some(i64::MAX)), 0);
         assert_eq!(relocate_scripts(&p, Some(0)), 1);
         assert!(!fs::read_to_string(postinst).unwrap().contains("com.termux"));
@@ -209,7 +277,12 @@ mod tests {
         let (_d, p) = setup();
         let f = put(&p, "bin/dpkg.real", b"A\0/data/data/com.termux/files/usr/etc/dpkg\0/data/data/com.termux/files/usr/etc/dpkg/origins\0B", 0o755);
         let before = fs::read(&f).unwrap().len();
-        assert!(patch_embedded(&f, "/data/data/com.termux/files/usr/etc/dpkg", "/proc/self/cwd/etc/dpkg").unwrap());
+        assert!(patch_embedded(
+            &f,
+            "/data/data/com.termux/files/usr/etc/dpkg",
+            "/proc/self/cwd/etc/dpkg"
+        )
+        .unwrap());
         let after = fs::read(&f).unwrap();
         assert_eq!(after.len(), before);
         assert!(find(&after, b"\0/proc/self/cwd/etc/dpkg\0").is_some());

@@ -18,11 +18,18 @@ pub struct SpaceGuard {
 impl SpaceGuard {
     /// `free` is what the storage has left, if that is known.
     pub fn new(free: Option<u64>) -> Self {
-        Self { free, text: RefCell::default(), short: Cell::new(None), needed: Cell::new(0) }
+        Self {
+            free,
+            text: RefCell::default(),
+            short: Cell::new(None),
+            needed: Cell::new(0),
+        }
     }
 
     pub fn feed(&self, data: &[u8]) {
-        let Some(free) = self.free.filter(|_| self.short.get().is_none()) else { return };
+        let Some(free) = self.free.filter(|_| self.short.get().is_none()) else {
+            return;
+        };
         let mut text = self.text.borrow_mut();
         text.push_str(&String::from_utf8_lossy(data));
         if let Some(needed) = needed(&text) {
@@ -40,7 +47,11 @@ impl SpaceGuard {
 
     pub fn error(&self) -> Error {
         let free = self.free.unwrap_or(0);
-        Error::StorageFull(format!("This needs {}, and {} are free. Nothing was installed.", format_bytes(self.needed.get() + RESERVE), format_bytes(free)))
+        Error::StorageFull(format!(
+            "This needs {}, and {} are free. Nothing was installed.",
+            format_bytes(self.needed.get() + RESERVE),
+            format_bytes(free)
+        ))
     }
 }
 
@@ -50,7 +61,11 @@ fn needed(text: &str) -> Option<u64> {
     let line = |start: &str| text.lines().find_map(|l| l.strip_prefix(start));
     // The last line may still be cut in the middle.
     let after = line("After this operation, ").filter(|l| l.ends_with('.'))?;
-    let used = if after.contains("will be used") { amount(after)? } else { 0 };
+    let used = if after.contains("will be used") {
+        amount(after)?
+    } else {
+        0
+    };
     // "Need to get 59.1 MB/70.0 MB of archives.": the first is what is still missing.
     let download = line("Need to get ").and_then(amount).unwrap_or(0);
     Some(used + download)
@@ -96,13 +111,20 @@ mod tests {
         g.feed(text.as_bytes());
         assert!(!g.is_short(), "without knowledge nothing is stopped");
         assert_eq!(needed("Need to get 1,024 kB of archives.\nAfter this operation, 12 MB disk space will be freed.\n"), Some(1_024_000));
-        assert_eq!(needed("Need to get 5 MB of archives.\nAfter this operation, 26"), None);
+        assert_eq!(
+            needed("Need to get 5 MB of archives.\nAfter this operation, 26"),
+            None
+        );
     }
 
     #[test]
     fn full_storage_is_recognised() {
-        assert!(is_full("cannot copy extracted data: failed to write (No space left on device)"));
-        assert!(is_full("E: You don't have enough free space in /var/cache/apt/archives/."));
+        assert!(is_full(
+            "cannot copy extracted data: failed to write (No space left on device)"
+        ));
+        assert!(is_full(
+            "E: You don't have enough free space in /var/cache/apt/archives/."
+        ));
         assert!(!is_full("E: dpkg was interrupted"));
     }
 }

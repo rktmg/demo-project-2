@@ -5,13 +5,17 @@ use crate::bridge::{Bridge, Request};
 use crate::chroot::ChrootRuntime;
 use crate::http::Http;
 use crate::icons::{Icon, IconFinder};
-use crate::model::{Model, Notice, PackageAction, PackageTask, SessionState, SetupQuestion, Task, Tone};
+use crate::model::{
+    Model, Notice, PackageAction, PackageTask, SessionState, SetupQuestion, Task, Tone,
+};
 use crate::native::NativeRuntime;
 use crate::platform::Platform;
 use crate::search::{self, Item, Target};
 use crate::{storage, update};
 use droiddesk_config::{RootPreference, Settings, SettingsStore, MAX_DOCK_APPS};
-use droiddesk_core::{fsutil, AppPaths, DesktopEnv, Distro, Error, NoProgress, Progress, Result, RuntimeMode};
+use droiddesk_core::{
+    fsutil, AppPaths, DesktopEnv, Distro, Error, NoProgress, Progress, Result, RuntimeMode,
+};
 use droiddesk_linux::aside::{self, State};
 use droiddesk_linux::{debian, launchers, snapshot};
 use droiddesk_package_manager::{catalog, history, history::Change, Apt, Database};
@@ -110,7 +114,9 @@ impl Engine {
             terminal_input: StdinHandle::default(),
             icons: Mutex::default(),
         };
-        Self { inner: Arc::new(inner) }
+        Self {
+            inner: Arc::new(inner),
+        }
     }
 
     pub fn model(&self) -> MutexGuard<'_, Model> {
@@ -140,12 +146,20 @@ impl Engine {
         if tone == Tone::Error {
             log::error!("{text}");
         }
-        self.edit(|m| m.notice = Some(Notice { text, tone, at: Instant::now() }));
+        self.edit(|m| {
+            m.notice = Some(Notice {
+                text,
+                tone,
+                at: Instant::now(),
+            })
+        });
     }
 
     fn spawn(&self, name: &str, work: impl FnOnce(&Engine) + Send + 'static) {
         let engine = self.clone();
-        let spawned = std::thread::Builder::new().name(name.to_owned()).spawn(move || work(&engine));
+        let spawned = std::thread::Builder::new()
+            .name(name.to_owned())
+            .spawn(move || work(&engine));
         if let Err(e) = spawned {
             self.notify(Tone::Error, format!("could not start {name}: {e}"));
         }
@@ -166,7 +180,10 @@ impl Engine {
         if self.inner.chroot.get().is_none() && !*refused {
             match security::su::find_su() {
                 Some(su) if security::su::probe(&su, SU_LIMIT) => {
-                    let _ = self.inner.chroot.set(ChrootRuntime::new(self.inner.platform.clone(), su));
+                    let _ = self
+                        .inner
+                        .chroot
+                        .set(ChrootRuntime::new(self.inner.platform.clone(), su));
                 }
                 su => {
                     *refused = true;
@@ -185,7 +202,12 @@ impl Engine {
     }
 
     /// Runs `f` with the package manager of the active runtime while holding the lock.
-    fn with_apt<T>(&self, cancel: &CancelToken, progress: &dyn Progress, f: impl FnOnce(&Apt) -> T) -> T {
+    fn with_apt<T>(
+        &self,
+        cancel: &CancelToken,
+        progress: &dyn Progress,
+        f: impl FnOnce(&Apt) -> T,
+    ) -> T {
         let _guard = lock(&self.inner.packages);
         match self.chroot() {
             Some(c) => c.with_apt(cancel, progress, f),
@@ -197,7 +219,12 @@ impl Engine {
         self.settings().dock_packages.unwrap_or_else(|| {
             // Keep the default dock short; more apps can be pinned in Desktop Tools.
             let chrome = "com.android.chrome";
-            self.model().android_apps.iter().filter(|a| a.package == chrome).map(|a| a.package.clone()).collect()
+            self.model()
+                .android_apps
+                .iter()
+                .filter(|a| a.package == chrome)
+                .map(|a| a.package.clone())
+                .collect()
         })
     }
 
@@ -215,7 +242,11 @@ impl Engine {
             });
             let _ = fsutil::remove_any(&e.inner.paths.files.join("usr-staging"));
             // Wishes of an app process that Android ended; a new one may get its number.
-            for old in std::fs::read_dir(e.inner.paths.tmp()).into_iter().flatten().flatten() {
+            for old in std::fs::read_dir(e.inner.paths.tmp())
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
                 if old.file_name().to_string_lossy().starts_with("cancel-") {
                     let _ = fsutil::remove_any(&old.path());
                 }
@@ -241,7 +272,10 @@ impl Engine {
         let apps = self.inner.platform.android_apps();
         self.edit(|m| m.android_apps = apps);
         let chroot = self.chroot();
-        let (battery, home) = (self.inner.platform.battery_unrestricted(), self.inner.platform.is_home_app());
+        let (battery, home) = (
+            self.inner.platform.battery_unrestricted(),
+            self.inner.platform.is_home_app(),
+        );
         let snapshots = snapshot::list(&self.inner.paths.snapshots());
         self.load_installed();
         let before = self.model().session;
@@ -250,10 +284,20 @@ impl Engine {
         let asides = aside::list(&self.inner.paths.files);
         let kept_homes = snapshot::kept_homes(&self.linux_home(chroot));
         let (mode, desktop, distro, running) = match chroot {
-            Some(c) => (RuntimeMode::Chroot, c.installed_desktop(), c.distro(), c.is_running()),
+            Some(c) => (
+                RuntimeMode::Chroot,
+                c.installed_desktop(),
+                c.distro(),
+                c.is_running(),
+            ),
             None => {
                 let n = &self.inner.native;
-                (RuntimeMode::Native, n.installed_desktop(), None, n.is_running())
+                (
+                    RuntimeMode::Native,
+                    n.installed_desktop(),
+                    None,
+                    n.is_running(),
+                )
             }
         };
         if running && before == SessionState::Stopped {
@@ -263,7 +307,11 @@ impl Engine {
             self.inner.platform.keep_alive(true);
         }
         // The chroot renders in software; see droiddesk_gpu::chroot_env.
-        let renderer = if mode == RuntimeMode::Chroot { droiddesk_gpu::Renderer::Llvmpipe } else { self.inner.native.renderer() };
+        let renderer = if mode == RuntimeMode::Chroot {
+            droiddesk_gpu::Renderer::Llvmpipe
+        } else {
+            self.inner.native.renderer()
+        };
         self.edit(|m| {
             m.root = Some(chroot.is_some());
             (m.mode, m.desktop, m.distro) = (mode, desktop, distro);
@@ -276,13 +324,21 @@ impl Engine {
             m.kept_homes = kept_homes;
             m.existing = existing.unwrap_or(State::Unusable);
             if !matches!(m.session, SessionState::Starting | SessionState::Stopping) {
-                m.session = if running { SessionState::Running } else { SessionState::Stopped };
+                m.session = if running {
+                    SessionState::Running
+                } else {
+                    SessionState::Stopped
+                };
             }
         });
     }
 
     fn linux_home(&self, chroot: Option<&ChrootRuntime>) -> PathBuf {
-        if chroot.is_some() { self.inner.paths.rootfs().join("root") } else { self.inner.paths.home() }
+        if chroot.is_some() {
+            self.inner.paths.rootfs().join("root")
+        } else {
+            self.inner.paths.home()
+        }
     }
 
     fn existing(&self, chroot: Option<&ChrootRuntime>) -> Result<State> {
@@ -321,7 +377,14 @@ impl Engine {
     /// Installs Linux, or continues in the system that is there. If that cannot be used, nothing
     /// is changed and `setup_question` asks the user.
     pub fn start_setup(&self, use_root: bool, distro: Distro, desktop: DesktopEnv) {
-        self.run_setup(SetupQuestion { use_root, distro, desktop }, false);
+        self.run_setup(
+            SetupQuestion {
+                use_root,
+                distro,
+                desktop,
+            },
+            false,
+        );
     }
 
     /// The user's answer to `setup_question`. On yes, the system that is there is kept under
@@ -334,7 +397,11 @@ impl Engine {
     }
 
     fn run_setup(&self, question: SetupQuestion, set_aside: bool) {
-        let SetupQuestion { use_root, distro, desktop } = question;
+        let SetupQuestion {
+            use_root,
+            distro,
+            desktop,
+        } = question;
         let cancel = CancelToken::new();
         {
             let mut m = self.model();
@@ -348,7 +415,11 @@ impl Engine {
         }
         *lock(&self.inner.setup_cancel) = cancel.clone();
         self.update_settings(|s| {
-            s.root = if use_root { RootPreference::Auto } else { RootPreference::Never };
+            s.root = if use_root {
+                RootPreference::Auto
+            } else {
+                RootPreference::Never
+            };
             (s.distro, s.desktop) = (distro, desktop);
         });
         self.inner.platform.keep_alive(true);
@@ -426,10 +497,16 @@ impl Engine {
     /// Shows the desktop, starting the session if it is not running.
     pub fn open_desktop(&self) {
         if !self.model().is_set_up() {
-            return self.notify(Tone::Error, "Desktop Environment is not installed. Complete setup first.");
+            return self.notify(
+                Tone::Error,
+                "Desktop Environment is not installed. Complete setup first.",
+            );
         }
         if self.model().session == SessionState::Stopping {
-            return self.notify(Tone::Info, "Linux is still stopping. Try again in a moment.");
+            return self.notify(
+                Tone::Info,
+                "Linux is still stopping. Try again in a moment.",
+            );
         }
         self.inner.platform.keep_alive(true);
         self.inner.platform.show_desktop();
@@ -455,12 +532,18 @@ impl Engine {
             }
             e.edit(|m| {
                 m.starting_since = None;
-                m.session = if result.is_ok() { SessionState::Running } else { SessionState::Stopped };
+                m.session = if result.is_ok() {
+                    SessionState::Running
+                } else {
+                    SessionState::Stopped
+                };
                 m.first_start &= result.is_err();
             });
             match result {
                 Ok(true) => {}
-                Ok(false) => log::warn!("showing the desktop although its panels were not seen in time"),
+                Ok(false) => {
+                    log::warn!("showing the desktop although its panels were not seen in time")
+                }
                 Err(error) => {
                     if let Err(e2) = e.stop_runtimes() {
                         log::error!("after a failed start: {e2}");
@@ -490,13 +573,21 @@ impl Engine {
                 c.start(desktop, &dock, &Log)?;
                 let ready = c.wait_ready(desktop, cancel, READY_LIMIT);
                 cancel.check()?;
-                if c.is_running() { Ok(ready) } else { Err(Error::other("the desktop session ended right away")) }
+                if c.is_running() {
+                    Ok(ready)
+                } else {
+                    Err(Error::other("the desktop session ended right away"))
+                }
             }
             None => {
                 self.inner.native.start(&dock, cancel, &Log)?;
                 let ready = self.inner.native.wait_ready(cancel, READY_LIMIT);
                 cancel.check()?;
-                if self.inner.native.is_running() { Ok(ready) } else { Err(Error::other("the desktop session ended right away")) }
+                if self.inner.native.is_running() {
+                    Ok(ready)
+                } else {
+                    Err(Error::other("the desktop session ended right away"))
+                }
             }
         }
     }
@@ -559,7 +650,12 @@ impl Engine {
 
     // ── Packages ──
 
-    fn begin_package_task(&self, action: PackageAction, package: &str, name: &str) -> Option<CancelToken> {
+    fn begin_package_task(
+        &self,
+        action: PackageAction,
+        package: &str,
+        name: &str,
+    ) -> Option<CancelToken> {
         let mut m = self.model();
         if m.package_task.is_some() || m.setup.is_some() || !m.is_set_up() {
             return None;
@@ -571,7 +667,12 @@ impl Engine {
             PackageAction::GoBack => "Looking for the earlier version...".into(),
             PackageAction::Repair => "Looking for incomplete packages...".into(),
         };
-        m.package_task = Some(PackageTask { action, package: package.into(), name: name.into(), task: Task::new(status) });
+        m.package_task = Some(PackageTask {
+            action,
+            package: package.into(),
+            name: name.into(),
+            task: Task::new(status),
+        });
         drop(m);
         let cancel = CancelToken::new();
         *lock(&self.inner.package_cancel) = cancel.clone();
@@ -597,7 +698,10 @@ impl Engine {
     }
 
     fn package_progress(&self) -> TaskProgress<'_> {
-        TaskProgress { engine: self, select: |m| m.package_task.as_mut().map(|p| &mut p.task) }
+        TaskProgress {
+            engine: self,
+            select: |m| m.package_task.as_mut().map(|p| &mut p.task),
+        }
     }
 
     pub fn install_package(&self, package: &str) {
@@ -605,8 +709,14 @@ impl Engine {
         if package != "debian" && !security::is_safe_package_name(&package) {
             return self.notify(Tone::Error, "Invalid package name");
         }
-        let name = if package == "debian" { "Debian".to_owned() } else { catalog::display_name(&package) };
-        let Some(cancel) = self.begin_package_task(PackageAction::Install, &package, &name) else { return };
+        let name = if package == "debian" {
+            "Debian".to_owned()
+        } else {
+            catalog::display_name(&package)
+        };
+        let Some(cancel) = self.begin_package_task(PackageAction::Install, &package, &name) else {
+            return;
+        };
         self.spawn("install-package", move |e| {
             let progress = e.package_progress();
             let result = {
@@ -629,7 +739,9 @@ impl Engine {
     pub fn remove_package(&self, package: &str) {
         let package = package.to_owned();
         let name = catalog::display_name(&package);
-        let Some(cancel) = self.begin_package_task(PackageAction::Remove, &package, &name) else { return };
+        let Some(cancel) = self.begin_package_task(PackageAction::Remove, &package, &name) else {
+            return;
+        };
         self.spawn("remove-package", move |e| {
             let progress = e.package_progress();
             progress.step(0.15, &format!("Removing {name}..."));
@@ -644,7 +756,10 @@ impl Engine {
     }
 
     pub fn upgrade_all(&self) {
-        let Some(cancel) = self.begin_package_task(PackageAction::UpgradeAll, "", "packages") else { return };
+        let Some(cancel) = self.begin_package_task(PackageAction::UpgradeAll, "", "packages")
+        else {
+            return;
+        };
         self.spawn("upgrade-packages", move |e| {
             let progress = e.package_progress();
             let result = e.with_apt(&cancel, &progress, |apt| apt.upgrade_all(&progress));
@@ -653,7 +768,9 @@ impl Engine {
                 // The lists were fetched again just now, or not.
                 match &result {
                     Ok(_) => m.store.upgrades_error = None,
-                    Err(error @ Error::Network(_)) => m.store.upgrades_error = Some(error.to_string()),
+                    Err(error @ Error::Network(_)) => {
+                        m.store.upgrades_error = Some(error.to_string())
+                    }
                     Err(_) => {}
                 }
             });
@@ -667,11 +784,19 @@ impl Engine {
 
     /// Undoes the update of one package, if a repository still has the version before it.
     pub fn go_back(&self, change: &Change) {
-        let (package, version, name) = (change.name.clone(), change.from.clone(), catalog::display_name(&change.name));
-        let Some(cancel) = self.begin_package_task(PackageAction::GoBack, &package, &name) else { return };
+        let (package, version, name) = (
+            change.name.clone(),
+            change.from.clone(),
+            catalog::display_name(&change.name),
+        );
+        let Some(cancel) = self.begin_package_task(PackageAction::GoBack, &package, &name) else {
+            return;
+        };
         self.spawn("go-back", move |e| {
             let progress = e.package_progress();
-            let result = e.with_apt(&cancel, &progress, |apt| apt.go_back(&package, &version, &progress));
+            let result = e.with_apt(&cancel, &progress, |apt| {
+                apt.go_back(&package, &version, &progress)
+            });
             e.edit(|m| m.store.upgrades_checked = false);
             e.finish_package_task(result.map(|()| format!("{name} is at version {version} again")));
             e.check_upgrades(false);
@@ -680,7 +805,9 @@ impl Engine {
 
     /// Completes packages that an interrupted operation left behind.
     pub fn repair_packages(&self) {
-        let Some(cancel) = self.begin_package_task(PackageAction::Repair, "", "packages") else { return };
+        let Some(cancel) = self.begin_package_task(PackageAction::Repair, "", "packages") else {
+            return;
+        };
         self.spawn("repair-packages", move |e| {
             let progress = e.package_progress();
             progress.step(0.1, "Repairing packages...");
@@ -717,7 +844,9 @@ impl Engine {
             let result = match e.chroot() {
                 Some(c) => c.with_apt(&CancelToken::new(), &NoProgress, |a| a.search(&query, 60)),
                 None if e.inner.native.is_bootstrapped() => {
-                    e.inner.native.with_apt(&CancelToken::new(), &NoProgress, |a| a.search(&query, 60))
+                    e.inner
+                        .native
+                        .with_apt(&CancelToken::new(), &NoProgress, |a| a.search(&query, 60))
                 }
                 None => Ok(vec![]),
             };
@@ -729,7 +858,9 @@ impl Engine {
                 m.store.searching = false;
                 match result {
                     Ok(found) => (m.store.results, m.store.error) = (found, None),
-                    Err(error) => (m.store.results, m.store.error) = (vec![], Some(error.to_string())),
+                    Err(error) => {
+                        (m.store.results, m.store.error) = (vec![], Some(error.to_string()))
+                    }
                 }
             });
         });
@@ -739,7 +870,11 @@ impl Engine {
     pub fn load_installed(&self) {
         self.spawn("installed-packages", |e| {
             let db = e.database();
-            let mode = if e.chroot().is_some() { RuntimeMode::Chroot } else { RuntimeMode::Native };
+            let mode = if e.chroot().is_some() {
+                RuntimeMode::Chroot
+            } else {
+                RuntimeMode::Native
+            };
             let mut names = e.settings().store_packages;
             names.extend(catalog::FEATURED.iter().map(|f| f.package(mode).to_owned()));
             let mut installed: Vec<_> = names.iter().filter_map(|n| db.get(n)).collect();
@@ -763,12 +898,18 @@ impl Engine {
 
     /// Lists outdated packages; `refresh` downloads the package lists first.
     pub fn check_upgrades(&self, refresh: bool) {
-        if !self.model().is_set_up() || std::mem::replace(&mut self.model().store.checking_upgrades, true) {
+        if !self.model().is_set_up()
+            || std::mem::replace(&mut self.model().store.checking_upgrades, true)
+        {
             return;
         }
         self.inner.platform.repaint();
         self.spawn("check-upgrades", move |e| {
-            let root = if e.chroot().is_some() { e.inner.paths.rootfs() } else { e.inner.paths.prefix() };
+            let root = if e.chroot().is_some() {
+                e.inner.paths.rootfs()
+            } else {
+                e.inner.paths.prefix()
+            };
             let mut history = history::updates(&root, &e.database());
             let (refreshed, result) = e.with_apt(&CancelToken::new(), &NoProgress, |apt| {
                 let refreshed = if refresh { apt.update() } else { Ok(()) };
@@ -808,8 +949,16 @@ impl Engine {
         static SLOTS: Mutex<()> = Mutex::new(());
         self.spawn("package-icon", move |e| {
             let _slot = lock(&SLOTS);
-            let usr = if e.chroot().is_some() { e.inner.paths.rootfs().join("usr") } else { e.inner.paths.prefix() };
-            let finder = IconFinder { usr: usr.is_dir().then_some(usr), cache: e.inner.paths.icons(), http: &e.inner.http };
+            let usr = if e.chroot().is_some() {
+                e.inner.paths.rootfs().join("usr")
+            } else {
+                e.inner.paths.prefix()
+            };
+            let finder = IconFinder {
+                usr: usr.is_dir().then_some(usr),
+                cache: e.inner.paths.icons(),
+                http: &e.inner.http,
+            };
             let names = catalog::find(&package).map_or(&[][..], |f| f.icons);
             if let Some(icon) = finder.find(&e.database(), &package, names) {
                 lock(&e.inner.icons).insert(package, Some(icon));
@@ -825,7 +974,11 @@ impl Engine {
     pub fn terminal_submit(&self, line: &str) {
         let running = self.edit(|m| {
             let running = m.terminal.running;
-            m.terminal.log.push_str(&if running { format!("{line}\n") } else { format!("$ {line}\n") });
+            m.terminal.log.push_str(&if running {
+                format!("{line}\n")
+            } else {
+                format!("$ {line}\n")
+            });
             running
         });
         if running {
@@ -845,13 +998,20 @@ impl Engine {
             let spec = match e.chroot() {
                 Some(c) if c.is_rootfs_ready() => Some(c.shell(&line)),
                 Some(_) => None,
-                None => e.inner.native.is_bootstrapped().then(|| e.inner.native.command(&["bash", "-c", &line]).cwd(e.inner.paths.home())),
+                None => e.inner.native.is_bootstrapped().then(|| {
+                    e.inner
+                        .native
+                        .command(&["bash", "-c", &line])
+                        .cwd(e.inner.paths.home())
+                }),
             };
             let result = match spec {
                 None => Err(Error::NotReady("Linux is not installed yet".into())),
-                Some(spec) => process::run_interactive(&spec, &cancel, &e.inner.terminal_input, &mut |data| {
-                    e.edit(|m| m.terminal.log.push_bytes(data));
-                }),
+                Some(spec) => {
+                    process::run_interactive(&spec, &cancel, &e.inner.terminal_input, &mut |data| {
+                        e.edit(|m| m.terminal.log.push_bytes(data));
+                    })
+                }
             };
             e.edit(|m| {
                 m.terminal.running = false;
@@ -860,7 +1020,10 @@ impl Engine {
                 }
                 match result {
                     Ok(o) if o.success() => {}
-                    Ok(o) => m.terminal.log.push_str(&format!("[{}]\n", process::describe(o.status))),
+                    Ok(o) => m
+                        .terminal
+                        .log
+                        .push_str(&format!("[{}]\n", process::describe(o.status))),
                     Err(Error::Cancelled) => m.terminal.log.push_str("^C\n"),
                     Err(error) => m.terminal.log.push_str(&format!("{error}\n")),
                 }
@@ -891,7 +1054,13 @@ impl Engine {
             Some(_) => (paths.rootfs().join("root"), paths.rootfs().join("usr")),
             _ => (paths.home(), paths.prefix()),
         };
-        ([usr.join("share/applications"), home.join(".local/share/applications")], usr.join("bin"))
+        (
+            [
+                usr.join("share/applications"),
+                home.join(".local/share/applications"),
+            ],
+            usr.join("bin"),
+        )
     }
 
     pub fn launch_item(&self, target: Target) {
@@ -905,20 +1074,37 @@ impl Engine {
             Target::Linux(_) | Target::Folder(_) => {
                 self.open_desktop();
                 self.spawn("launch-item", move |e| {
-                    let up = process::wait_until(READY_LIMIT * 2, Duration::from_millis(200), &CancelToken::new(), || {
-                        e.model().session == SessionState::Running
-                    });
+                    let up = process::wait_until(
+                        READY_LIMIT * 2,
+                        Duration::from_millis(200),
+                        &CancelToken::new(),
+                        || e.model().session == SessionState::Running,
+                    );
                     if !up {
                         return;
                     }
-                    let home = if e.chroot().is_some() { "/root".to_owned() } else { e.inner.paths.home().display().to_string() };
+                    let home = if e.chroot().is_some() {
+                        "/root".to_owned()
+                    } else {
+                        e.inner.paths.home().display().to_string()
+                    };
                     let desktop = e.model().desktop.unwrap_or_default();
                     let argv = match target {
-                        Target::Folder(name) => vec![desktop.file_manager().to_owned(), format!("{home}/{name}")],
-                        Target::Linux(id) if e.menu_dirs().1.join("gtk-launch").exists() => vec!["gtk-launch".into(), id],
-                        Target::Linux(id) => match launchers::entry_command(&e.menu_dirs().0, &id, desktop.terminal()) {
+                        Target::Folder(name) => {
+                            vec![desktop.file_manager().to_owned(), format!("{home}/{name}")]
+                        }
+                        Target::Linux(id) if e.menu_dirs().1.join("gtk-launch").exists() => {
+                            vec!["gtk-launch".into(), id]
+                        }
+                        Target::Linux(id) => match launchers::entry_command(
+                            &e.menu_dirs().0,
+                            &id,
+                            desktop.terminal(),
+                        ) {
                             Some(argv) => argv,
-                            None => return e.notify(Tone::Error, format!("{id} cannot be started")),
+                            None => {
+                                return e.notify(Tone::Error, format!("{id} cannot be started"))
+                            }
                         },
                         _ => return,
                     };
@@ -945,7 +1131,10 @@ impl Engine {
         let apps = self.model().android_apps.clone();
         let mut chosen: Vec<String> = vec![];
         for p in packages {
-            if chosen.len() < MAX_DOCK_APPS && !chosen.contains(&p) && apps.iter().any(|a| a.package == p) {
+            if chosen.len() < MAX_DOCK_APPS
+                && !chosen.contains(&p)
+                && apps.iter().any(|a| a.package == p)
+            {
                 chosen.push(p);
             }
         }
@@ -972,7 +1161,11 @@ impl Engine {
                     None => e.inner.native.command(&argv),
                 };
                 // Resetting an id that does not exist fails, which is fine.
-                let _ = process::run(&spec.timeout(Duration::from_secs(5)), &CancelToken::new(), &mut |_| {});
+                let _ = process::run(
+                    &spec.timeout(Duration::from_secs(5)),
+                    &CancelToken::new(),
+                    &mut |_| {},
+                );
             }
             e.notify(Tone::Success, "Dock updated");
         });
@@ -984,18 +1177,28 @@ impl Engine {
     fn end_session_and_wait(&self) -> Result<()> {
         self.stop_session();
         // Takes long only while a package tool of the user finishes.
-        process::wait_until(Duration::from_secs(900), Duration::from_millis(100), &CancelToken::new(), || {
-            self.model().session != SessionState::Stopping
-        });
+        process::wait_until(
+            Duration::from_secs(900),
+            Duration::from_millis(100),
+            &CancelToken::new(),
+            || self.model().session != SessionState::Stopping,
+        );
         if self.model().session == SessionState::Stopped {
             Ok(())
         } else {
-            Err(Error::NotReady("Linux could not be stopped. Try again in a moment.".into()))
+            Err(Error::NotReady(
+                "Linux could not be stopped. Try again in a moment.".into(),
+            ))
         }
     }
 
     /// One job at a time that changes the files of the system. `failed` begins the error message.
-    fn background_job(&self, label: &str, failed: &'static str, work: impl FnOnce(&Engine) -> Result<String> + Send + 'static) {
+    fn background_job(
+        &self,
+        label: &str,
+        failed: &'static str,
+        work: impl FnOnce(&Engine) -> Result<String> + Send + 'static,
+    ) {
         {
             let mut m = self.model();
             if m.snapshot_busy.is_some() {
@@ -1026,7 +1229,12 @@ impl Engine {
                 Some(c) => c.create_snapshot()?,
                 None => {
                     let packages = e.inner.native.database().installed_names();
-                    snapshot::create(&e.inner.paths.snapshots(), &e.inner.paths.home(), RuntimeMode::Native, &packages)?;
+                    snapshot::create(
+                        &e.inner.paths.snapshots(),
+                        &e.inner.paths.home(),
+                        RuntimeMode::Native,
+                        &packages,
+                    )?;
                 }
             }
             Ok("Desktop snapshot created".into())
@@ -1040,17 +1248,32 @@ impl Engine {
             e.end_session_and_wait()?;
             let packages = match e.chroot() {
                 Some(c) => c.restore_snapshot(&name)?,
-                None => snapshot::restore(&e.inner.paths.snapshots(), &name, &e.inner.paths.home(), RuntimeMode::Native)?,
+                None => snapshot::restore(
+                    &e.inner.paths.snapshots(),
+                    &name,
+                    &e.inner.paths.home(),
+                    RuntimeMode::Native,
+                )?,
             };
             let db = e.database();
-            let missing: Vec<&str> = packages.iter().map(String::as_str).filter(|p| !db.is_installed(p)).collect();
+            let missing: Vec<&str> = packages
+                .iter()
+                .map(String::as_str)
+                .filter(|p| !db.is_installed(p))
+                .collect();
             if missing.is_empty() {
                 return Ok("Snapshot restored".into());
             }
-            e.edit(|m| m.snapshot_busy = Some(format!("Reinstalling {} packages...", missing.len())));
-            match e.with_apt(&CancelToken::new(), &NoProgress, |apt| apt.install(&missing, &NoProgress)) {
+            e.edit(|m| {
+                m.snapshot_busy = Some(format!("Reinstalling {} packages...", missing.len()))
+            });
+            match e.with_apt(&CancelToken::new(), &NoProgress, |apt| {
+                apt.install(&missing, &NoProgress)
+            }) {
                 Ok(()) => Ok("Snapshot restored".into()),
-                Err(error) => Ok(format!("Files restored, but some packages are missing: {error}")),
+                Err(error) => Ok(format!(
+                    "Files restored, but some packages are missing: {error}"
+                )),
             }
         });
     }
@@ -1058,25 +1281,33 @@ impl Engine {
     /// Undoes a restore: the files from before it come back, and the present ones are kept.
     pub fn put_home_back(&self, name: &str) {
         let name = name.to_owned();
-        self.background_job("Putting your files back...", "Your files were not changed", move |e| {
-            e.end_session_and_wait()?;
-            match e.chroot() {
-                Some(c) => c.put_home_back(&name)?,
-                None => snapshot::put_home_back(&e.inner.paths.home(), &name)?,
-            }
-            Ok("Your earlier files are back".into())
-        });
+        self.background_job(
+            "Putting your files back...",
+            "Your files were not changed",
+            move |e| {
+                e.end_session_and_wait()?;
+                match e.chroot() {
+                    Some(c) => c.put_home_back(&name)?,
+                    None => snapshot::put_home_back(&e.inner.paths.home(), &name)?,
+                }
+                Ok("Your earlier files are back".into())
+            },
+        );
     }
 
     pub fn delete_kept_home(&self, name: &str) {
         let name = name.to_owned();
-        self.background_job("Deleting the earlier files...", "The files were not deleted", move |e| {
-            match e.chroot() {
-                Some(c) => c.delete_kept_home(&name)?,
-                None => snapshot::delete_kept_home(&e.inner.paths.home(), &name)?,
-            }
-            Ok("Earlier files deleted".into())
-        });
+        self.background_job(
+            "Deleting the earlier files...",
+            "The files were not deleted",
+            move |e| {
+                match e.chroot() {
+                    Some(c) => c.delete_kept_home(&name)?,
+                    None => snapshot::delete_kept_home(&e.inner.paths.home(), &name)?,
+                }
+                Ok("Earlier files deleted".into())
+            },
+        );
     }
 
     pub fn delete_snapshot(&self, name: &str) {
@@ -1092,45 +1323,65 @@ impl Engine {
 
     /// Corrects the owners of system files that DroidDesk 1.3.1 unpacked. The interface asks before.
     pub fn repair_owners(&self) {
-        self.background_job("Repairing system files...", "The system files were not repaired", |e| {
-            e.end_session_and_wait()?;
-            let count = {
-                let _guard = lock(&e.inner.packages);
-                e.chroot().ok_or_else(|| Error::NotReady("This system needs root access".into()))?.repair_owners(&e.inner.http, &NoProgress)?
-            };
-            e.refresh_now();
-            Ok(format!("{count} system files repaired"))
-        });
+        self.background_job(
+            "Repairing system files...",
+            "The system files were not repaired",
+            |e| {
+                e.end_session_and_wait()?;
+                let count = {
+                    let _guard = lock(&e.inner.packages);
+                    e.chroot()
+                        .ok_or_else(|| Error::NotReady("This system needs root access".into()))?
+                        .repair_owners(&e.inner.http, &NoProgress)?
+                };
+                e.refresh_now();
+                Ok(format!("{count} system files repaired"))
+            },
+        );
     }
 
     /// Exchanges the system in use for one that was set aside.
     pub fn put_system_back(&self, name: &str, mode: RuntimeMode) {
         let name = name.to_owned();
-        self.background_job("Putting the system back...", "The system was not put back", move |e| {
-            e.end_session_and_wait()?;
-            {
-                let _guard = lock(&e.inner.packages);
-                match mode {
-                    RuntimeMode::Chroot => e.chroot().ok_or_else(|| Error::NotReady("This system needs root access".into()))?.put_back(&name)?,
-                    RuntimeMode::Native => aside::put_back(&e.inner.paths.files, &name, mode)?,
+        self.background_job(
+            "Putting the system back...",
+            "The system was not put back",
+            move |e| {
+                e.end_session_and_wait()?;
+                {
+                    let _guard = lock(&e.inner.packages);
+                    match mode {
+                        RuntimeMode::Chroot => e
+                            .chroot()
+                            .ok_or_else(|| Error::NotReady("This system needs root access".into()))?
+                            .put_back(&name)?,
+                        RuntimeMode::Native => aside::put_back(&e.inner.paths.files, &name, mode)?,
+                    }
                 }
-            }
-            e.refresh_now();
-            Ok("The earlier system is back".into())
-        });
+                e.refresh_now();
+                Ok("The earlier system is back".into())
+            },
+        );
     }
 
     /// Deletes a system that was set aside. The interface asks before.
     pub fn delete_system(&self, name: &str, mode: RuntimeMode) {
         let name = name.to_owned();
-        self.background_job("Deleting the earlier system...", "The system was not deleted", move |e| {
-            match mode {
-                RuntimeMode::Chroot => e.chroot().ok_or_else(|| Error::NotReady("This system needs root access".into()))?.delete_aside(&name)?,
-                RuntimeMode::Native => aside::delete(&e.inner.paths.files, &name, mode)?,
-            }
-            e.refresh_now();
-            Ok("Earlier system deleted".into())
-        });
+        self.background_job(
+            "Deleting the earlier system...",
+            "The system was not deleted",
+            move |e| {
+                match mode {
+                    RuntimeMode::Chroot => e
+                        .chroot()
+                        .ok_or_else(|| Error::NotReady("This system needs root access".into()))?
+                        .delete_aside(&name)?,
+                    RuntimeMode::Native => aside::delete(&e.inner.paths.files, &name, mode)?,
+                }
+                e.refresh_now();
+                Ok("Earlier system deleted".into())
+            },
+        );
     }
 
     // ── Storage ──
@@ -1143,8 +1394,20 @@ impl Engine {
             let p = &e.inner.paths;
             let count = e.database().installed_count();
             let info = match e.chroot() {
-                Some(_) => storage::measure(&p.files, &p.rootfs(), &p.rootfs().join("root"), &p.rootfs().join("var"), count),
-                None => storage::measure(&p.files, &p.prefix(), &p.home(), &p.prefix().join("var"), count),
+                Some(_) => storage::measure(
+                    &p.files,
+                    &p.rootfs(),
+                    &p.rootfs().join("root"),
+                    &p.rootfs().join("var"),
+                    count,
+                ),
+                None => storage::measure(
+                    &p.files,
+                    &p.prefix(),
+                    &p.home(),
+                    &p.prefix().join("var"),
+                    count,
+                ),
             };
             e.edit(|m| {
                 m.storage = Some(info);
@@ -1160,11 +1423,25 @@ impl Engine {
                 Ok(()) => {
                     e.edit(|m| m.storage = None);
                     e.measure_storage();
-                    process::wait_until(Duration::from_secs(60), Duration::from_millis(50), &CancelToken::new(), || e.model().storage.is_some());
+                    process::wait_until(
+                        Duration::from_secs(60),
+                        Duration::from_millis(50),
+                        &CancelToken::new(),
+                        || e.model().storage.is_some(),
+                    );
                     let after = e.model().storage.map_or(0, |s| s.cache);
-                    e.notify(Tone::Success, format!("Freed {}", droiddesk_core::text::format_bytes(before.saturating_sub(after))));
+                    e.notify(
+                        Tone::Success,
+                        format!(
+                            "Freed {}",
+                            droiddesk_core::text::format_bytes(before.saturating_sub(after))
+                        ),
+                    );
                 }
-                Err(error) => e.notify(Tone::Error, format!("Could not clean the package cache: {error}")),
+                Err(error) => e.notify(
+                    Tone::Error,
+                    format!("Could not clean the package cache: {error}"),
+                ),
             }
         });
     }
@@ -1173,7 +1450,9 @@ impl Engine {
 
     /// Automatic checks run at most every six hours and stay silent on errors.
     pub fn check_for_update(&self, manual: bool) {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
         let settings = self.settings();
         if !manual && now.saturating_sub(settings.update_last_check) < update::CHECK_INTERVAL_MS {
             return;
@@ -1195,17 +1474,25 @@ impl Engine {
             e.edit(|m| {
                 m.update.checking = false;
                 match result {
-                    Ok(Some(r)) if manual || settings.update_skipped_tag.as_deref() != Some(&r.tag) => {
+                    Ok(Some(r))
+                        if manual || settings.update_skipped_tag.as_deref() != Some(&r.tag) =>
+                    {
                         m.update.prompt = true;
                         m.update.available = Some(r);
                     }
                     Ok(_) => {
                         m.update.available = None;
                         if manual {
-                            m.notice = Some(Notice { text: "DroidDesk is up to date".into(), tone: Tone::Success, at: Instant::now() });
+                            m.notice = Some(Notice {
+                                text: "DroidDesk is up to date".into(),
+                                tone: Tone::Success,
+                                at: Instant::now(),
+                            });
                         }
                     }
-                    Err(error) if manual => m.update.error = Some(format!("Could not check for updates: {error}")),
+                    Err(error) if manual => {
+                        m.update.error = Some(format!("Could not check for updates: {error}"))
+                    }
                     Err(error) => log::info!("update check: {error}"),
                 }
             });
@@ -1225,7 +1512,9 @@ impl Engine {
     }
 
     pub fn download_update(&self) {
-        let Some(release) = self.model().update.available.clone() else { return };
+        let Some(release) = self.model().update.available.clone() else {
+            return;
+        };
         {
             let mut m = self.model();
             if m.update.downloading.is_some() {
@@ -1240,13 +1529,26 @@ impl Engine {
             let dir = e.inner.paths.updates();
             let file = update::apk_path(&dir, &release);
             let result = (|| {
-                for old in std::fs::read_dir(&dir).into_iter().flatten().flatten().filter(|f| f.path() != file) {
+                for old in std::fs::read_dir(&dir)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter(|f| f.path() != file)
+                {
                     fsutil::remove_any(&old.path())?;
                 }
                 let size = (release.apk_size > 0).then_some(release.apk_size);
-                e.inner.http.download(&release.apk_url, &file, size, &cancel, &mut |done, total| {
-                    e.edit(|m| m.update.downloading = Some((done, total.unwrap_or(release.apk_size))));
-                })?;
+                e.inner.http.download(
+                    &release.apk_url,
+                    &file,
+                    size,
+                    &cancel,
+                    &mut |done, total| {
+                        e.edit(|m| {
+                            m.update.downloading = Some((done, total.unwrap_or(release.apk_size)))
+                        });
+                    },
+                )?;
                 update::verify_download(&file, &release).inspect_err(|_| {
                     let _ = fsutil::remove_any(&file);
                 })?;

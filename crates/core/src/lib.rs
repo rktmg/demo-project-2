@@ -22,9 +22,16 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 #[derive(Debug)]
 pub enum Error {
-    Io { context: String, source: std::io::Error },
+    Io {
+        context: String,
+        source: std::io::Error,
+    },
     /// A child process ran but reported failure.
-    Command { program: String, status: Option<i32>, output: String },
+    Command {
+        program: String,
+        status: Option<i32>,
+        output: String,
+    },
     Network(String),
     /// The user cancelled the operation; not a failure worth retrying.
     Cancelled,
@@ -41,7 +48,10 @@ pub enum Error {
 
 impl Error {
     pub fn io(context: impl Into<String>, source: std::io::Error) -> Self {
-        Error::Io { context: context.into(), source }
+        Error::Io {
+            context: context.into(),
+            source,
+        }
     }
     pub fn other(message: impl Into<String>) -> Self {
         Error::Other(message.into())
@@ -55,23 +65,36 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Io { context, source } if source.kind() == std::io::ErrorKind::StorageFull => {
-                write!(f, "The storage of the phone is full. Free some space and try again ({context})")
+                write!(
+                    f,
+                    "The storage of the phone is full. Free some space and try again ({context})"
+                )
             }
             Error::Io { context, source } => write!(f, "{context}: {source}"),
-            Error::Command { program, status, output } => {
+            Error::Command {
+                program,
+                status,
+                output,
+            } => {
                 match status {
                     Some(code) => write!(f, "{program} failed with exit code {code}")?,
                     None => write!(f, "{program} was terminated by a signal")?,
                 }
                 let tail = text::tail(output.trim(), 400);
-                if tail.is_empty() { Ok(()) } else { write!(f, ": {tail}") }
+                if tail.is_empty() {
+                    Ok(())
+                } else {
+                    write!(f, ": {tail}")
+                }
             }
             Error::Network(m) => write!(f, "network error: {m}"),
             Error::Cancelled => f.write_str("operation cancelled"),
             Error::Incomplete(names) => {
                 write!(f, "Not complete yet: {names}. Connect to the network and repair the packages under Apps, Updates.")
             }
-            Error::StorageFull(m) | Error::Invalid(m) | Error::NotReady(m) | Error::Other(m) => f.write_str(m),
+            Error::StorageFull(m) | Error::Invalid(m) | Error::NotReady(m) | Error::Other(m) => {
+                f.write_str(m)
+            }
         }
     }
 }
@@ -161,7 +184,11 @@ impl DesktopEnv {
     /// Session program of the non-root runtime. Xfce's start script would look for an X server
     /// to start.
     pub fn native_session_program(self) -> &'static str {
-        if self == Self::Xfce4 { "xfce4-session" } else { self.session_program() }
+        if self == Self::Xfce4 {
+            "xfce4-session"
+        } else {
+            self.session_program()
+        }
     }
     /// What the session is called in `OnlyShowIn` and `NotShowIn` of menu entries.
     pub fn xdg_name(self) -> &'static str {
@@ -200,29 +227,74 @@ impl DesktopEnv {
     /// Packages of the Termux repositories (main and x11) for the non-root runtime.
     pub fn termux_packages(self) -> &'static [&'static str] {
         match self {
-            Self::Xfce4 => &["xfce4", "xfce4-terminal", "xfce4-whiskermenu-plugin", "xfce4-notifyd", "thunar", "mousepad", "devilspie2"],
-            Self::Lxqt => &["lxqt", "qterminal", "pcmanfm-qt", "featherpad", "papirus-icon-theme", "xorg-xrdb"],
+            Self::Xfce4 => &[
+                "xfce4",
+                "xfce4-terminal",
+                "xfce4-whiskermenu-plugin",
+                "xfce4-notifyd",
+                "thunar",
+                "mousepad",
+                "devilspie2",
+            ],
+            Self::Lxqt => &[
+                "lxqt",
+                "qterminal",
+                "pcmanfm-qt",
+                "featherpad",
+                "papirus-icon-theme",
+                "xorg-xrdb",
+            ],
             Self::Mate => &["mate", "mate-terminal", "mate-tweak", "pluma", "xorg-xrdb"],
-            Self::Kde => &["plasma-desktop", "kwin-x11", "systemsettings", "konsole", "dolphin", "kate", "xorg-xrdb"],
+            Self::Kde => &[
+                "plasma-desktop",
+                "kwin-x11",
+                "systemsettings",
+                "konsole",
+                "dolphin",
+                "kate",
+                "xorg-xrdb",
+            ],
         }
     }
     pub fn debian_packages(self) -> &'static [&'static str] {
         match self {
             Self::Xfce4 => &[
-                "xfce4", "xfce4-terminal", "xfce4-whiskermenu-plugin", "thunar", "mousepad", "devilspie2",
+                "xfce4",
+                "xfce4-terminal",
+                "xfce4-whiskermenu-plugin",
+                "thunar",
+                "mousepad",
+                "devilspie2",
             ],
             // `lxqt` itself would bring a login manager and hundreds of packages more. Recommended
             // packages are not installed, so a window manager must be named.
-            Self::Lxqt => &["lxqt-core", "openbox", "qterminal", "pcmanfm-qt", "featherpad"],
+            Self::Lxqt => &[
+                "lxqt-core",
+                "openbox",
+                "qterminal",
+                "pcmanfm-qt",
+                "featherpad",
+            ],
             Self::Mate => &["mate-desktop-environment", "mate-terminal"],
-            Self::Kde => &["plasma-desktop", "kwin-x11", "systemsettings", "konsole", "dolphin"],
+            Self::Kde => &[
+                "plasma-desktop",
+                "kwin-x11",
+                "systemsettings",
+                "konsole",
+                "dolphin",
+            ],
         }
     }
     /// Wanted where the distribution has them.
     pub fn optional_debian_packages(self) -> &'static [&'static str] {
         match self {
             Self::Xfce4 => &[],
-            Self::Lxqt => &["lximage-qt", "lxqt-archiver", "pavucontrol-qt", "breeze-icon-theme"],
+            Self::Lxqt => &[
+                "lximage-qt",
+                "lxqt-archiver",
+                "pavucontrol-qt",
+                "breeze-icon-theme",
+            ],
             Self::Mate => &["pluma"],
             // Newer releases of Plasma have the X11 session in a package of its own.
             Self::Kde => &["plasma-session-x11", "kate"],
@@ -300,7 +372,8 @@ pub struct SubProgress<'a> {
 }
 impl Progress for SubProgress<'_> {
     fn step(&self, fraction: f32, status: &str) {
-        self.parent.step(self.start + fraction.clamp(0.0, 1.0) * self.span, status);
+        self.parent
+            .step(self.start + fraction.clamp(0.0, 1.0) * self.span, status);
     }
     fn log(&self, chunk: &str) {
         self.parent.log(chunk);
@@ -330,17 +403,32 @@ mod tests {
             }
         }
         let rec = Rec(Mutex::new(vec![]));
-        let sub = SubProgress { parent: &rec, start: 0.2, span: 0.5 };
+        let sub = SubProgress {
+            parent: &rec,
+            start: 0.2,
+            span: 0.5,
+        };
         sub.step(0.0, "");
         sub.step(1.0, "");
         sub.step(7.0, "");
         let seen = rec.0.into_inner().unwrap();
-        assert!((seen[0] - 0.2).abs() < 1e-6 && (seen[1] - 0.7).abs() < 1e-6 && (seen[2] - 0.7).abs() < 1e-6);
+        assert!(
+            (seen[0] - 0.2).abs() < 1e-6
+                && (seen[1] - 0.7).abs() < 1e-6
+                && (seen[2] - 0.7).abs() < 1e-6
+        );
     }
 
     #[test]
     fn command_error_mentions_code_and_output_tail() {
-        let e = Error::Command { program: "apt-get".into(), status: Some(100), output: "E: broken\n".into() };
-        assert_eq!(e.to_string(), "apt-get failed with exit code 100: E: broken");
+        let e = Error::Command {
+            program: "apt-get".into(),
+            status: Some(100),
+            output: "E: broken\n".into(),
+        };
+        assert_eq!(
+            e.to_string(),
+            "apt-get failed with exit code 100: E: broken"
+        );
     }
 }

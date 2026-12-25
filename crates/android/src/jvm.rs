@@ -36,11 +36,17 @@ pub fn check<T>(env: &mut JNIEnv, r: jni::errors::Result<T>) -> Result<T> {
     if env.exception_check().unwrap_or(false) {
         let text = env.exception_occurred().ok().and_then(|t| {
             env.exception_clear().ok()?;
-            let s = env.call_method(&t, "toString", "()Ljava/lang/String;", &[]).ok()?.l().ok()?;
+            let s = env
+                .call_method(&t, "toString", "()Ljava/lang/String;", &[])
+                .ok()?
+                .l()
+                .ok()?;
             string(env, &s)
         });
         let _ = env.exception_clear();
-        return Err(Error::other(text.unwrap_or_else(|| "Java exception".into())));
+        return Err(Error::other(
+            text.unwrap_or_else(|| "Java exception".into()),
+        ));
     }
     r.map_err(err)
 }
@@ -66,22 +72,43 @@ pub fn set_context(env: &mut JNIEnv, any: &JObject) -> Result<()> {
     if CONTEXT.get().is_some() {
         return Ok(());
     }
-    let app = call_obj(env, any, "getApplicationContext", "()Landroid/content/Context;", &[])?;
-    let looper = env.call_static_method("android/os/Looper", "getMainLooper", "()Landroid/os/Looper;", &[]);
+    let app = call_obj(
+        env,
+        any,
+        "getApplicationContext",
+        "()Landroid/content/Context;",
+        &[],
+    )?;
+    let looper = env.call_static_method(
+        "android/os/Looper",
+        "getMainLooper",
+        "()Landroid/os/Looper;",
+        &[],
+    );
     let looper = check(env, looper)?.l().map_err(err)?;
-    let handler = new(env, "android/os/Handler", "(Landroid/os/Looper;)V", &[(&looper).into()])?;
+    let handler = new(
+        env,
+        "android/os/Handler",
+        "(Landroid/os/Looper;)V",
+        &[(&looper).into()],
+    )?;
     let _ = HANDLER.set(env.new_global_ref(handler).map_err(err)?);
     let _ = CONTEXT.set(env.new_global_ref(app).map_err(err)?);
     Ok(())
 }
 
 pub fn context() -> &'static JObject<'static> {
-    CONTEXT.get().map(GlobalRef::as_obj).expect("set by the first activity or service")
+    CONTEXT
+        .get()
+        .map(GlobalRef::as_obj)
+        .expect("set by the first activity or service")
 }
 
 /// Runs `f` with an environment for this thread. Local references are released afterwards.
 pub fn with<T>(f: impl FnOnce(&mut JNIEnv) -> Result<T>) -> Result<T> {
-    let jvm = JVM.get().ok_or_else(|| Error::other("JNI is not initialised"))?;
+    let jvm = JVM
+        .get()
+        .ok_or_else(|| Error::other("JNI is not initialised"))?;
     // Permanent: worker threads come back often, and threads detach when they exit.
     let mut env = jvm.vm.attach_current_thread_permanently().map_err(err)?;
     let mut out = None;
@@ -94,12 +121,20 @@ pub fn with<T>(f: impl FnOnce(&mut JNIEnv) -> Result<T>) -> Result<T> {
 }
 
 pub fn class(name: &str) -> Result<&'static JClass<'static>> {
-    let global = JVM.get().and_then(|j| j.classes.get(name)).ok_or_else(|| Error::other(format!("class {name} is not cached")))?;
+    let global = JVM
+        .get()
+        .and_then(|j| j.classes.get(name))
+        .ok_or_else(|| Error::other(format!("class {name} is not cached")))?;
     // `JClass` is a transparent wrapper around `JObject`.
     Ok(<&JClass>::from(global.as_obj()))
 }
 
-pub fn new<'l>(env: &mut JNIEnv<'l>, name: &str, sig: &str, args: &[JValue]) -> Result<JObject<'l>> {
+pub fn new<'l>(
+    env: &mut JNIEnv<'l>,
+    name: &str,
+    sig: &str,
+    args: &[JValue],
+) -> Result<JObject<'l>> {
     let r = match class(name) {
         Ok(c) => env.new_object(c, sig, args),
         Err(_) => env.new_object(name, sig, args),
@@ -107,30 +142,58 @@ pub fn new<'l>(env: &mut JNIEnv<'l>, name: &str, sig: &str, args: &[JValue]) -> 
     check(env, r)
 }
 
-pub fn call<'l>(env: &mut JNIEnv<'l>, obj: &JObject, name: &str, sig: &str, args: &[JValue]) -> Result<JValueOwned<'l>> {
+pub fn call<'l>(
+    env: &mut JNIEnv<'l>,
+    obj: &JObject,
+    name: &str,
+    sig: &str,
+    args: &[JValue],
+) -> Result<JValueOwned<'l>> {
     let r = env.call_method(obj, name, sig, args);
     check(env, r)
 }
 
-pub fn call_obj<'l>(env: &mut JNIEnv<'l>, obj: &JObject, name: &str, sig: &str, args: &[JValue]) -> Result<JObject<'l>> {
+pub fn call_obj<'l>(
+    env: &mut JNIEnv<'l>,
+    obj: &JObject,
+    name: &str,
+    sig: &str,
+    args: &[JValue],
+) -> Result<JObject<'l>> {
     call(env, obj, name, sig, args)?.l().map_err(err)
 }
 
 pub fn call_int(env: &mut JNIEnv, obj: &JObject, name: &str, args: &[JValue]) -> i32 {
     let sig = format!("({})I", "I".repeat(args.len()));
-    call(env, obj, name, &sig, args).and_then(|v| v.i().map_err(err)).unwrap_or(0)
+    call(env, obj, name, &sig, args)
+        .and_then(|v| v.i().map_err(err))
+        .unwrap_or(0)
 }
 
 pub fn call_float(env: &mut JNIEnv, obj: &JObject, name: &str, args: &[JValue]) -> f32 {
     let sig = format!("({})F", "I".repeat(args.len()));
-    call(env, obj, name, &sig, args).and_then(|v| v.f().map_err(err)).unwrap_or(0.0)
+    call(env, obj, name, &sig, args)
+        .and_then(|v| v.f().map_err(err))
+        .unwrap_or(0.0)
 }
 
-pub fn call_bool(env: &mut JNIEnv, obj: &JObject, name: &str, sig: &str, args: &[JValue]) -> Result<bool> {
+pub fn call_bool(
+    env: &mut JNIEnv,
+    obj: &JObject,
+    name: &str,
+    sig: &str,
+    args: &[JValue],
+) -> Result<bool> {
     call(env, obj, name, sig, args)?.z().map_err(err)
 }
 
-pub fn static_call<'l>(env: &mut JNIEnv<'l>, name: &str, method: &str, sig: &str, args: &[JValue]) -> Result<JValueOwned<'l>> {
+pub fn static_call<'l>(
+    env: &mut JNIEnv<'l>,
+    name: &str,
+    method: &str,
+    sig: &str,
+    args: &[JValue],
+) -> Result<JValueOwned<'l>> {
     let r = match class(name) {
         Ok(c) => env.call_static_method(c, method, sig, args),
         Err(_) => env.call_static_method(name, method, sig, args),
@@ -166,7 +229,13 @@ pub fn sdk() -> i32 {
 
 pub fn system_service<'l>(env: &mut JNIEnv<'l>, name: &str) -> Result<JObject<'l>> {
     let name = jstr(env, name)?;
-    call_obj(env, context(), "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;", &[(&name).into()])
+    call_obj(
+        env,
+        context(),
+        "getSystemService",
+        "(Ljava/lang/String;)Ljava/lang/Object;",
+        &[(&name).into()],
+    )
 }
 
 /// Logs an error of a call whose failure the user cannot act on.
@@ -185,8 +254,16 @@ pub fn post(delay_ms: u64, job: impl FnOnce(&mut JNIEnv) + Send + 'static) {
     };
     let posted = with(|env| {
         let task = new(env, droiddesk_glue::TASK, "(J)V", &[JValue::Long(id)])?;
-        let handler = HANDLER.get().ok_or_else(|| Error::other("no main thread handler"))?;
-        call_bool(env, handler.as_obj(), "postDelayed", "(Ljava/lang/Runnable;J)Z", &[(&task).into(), JValue::Long(delay_ms as i64)])
+        let handler = HANDLER
+            .get()
+            .ok_or_else(|| Error::other("no main thread handler"))?;
+        call_bool(
+            env,
+            handler.as_obj(),
+            "postDelayed",
+            "(Ljava/lang/Runnable;J)Z",
+            &[(&task).into(), JValue::Long(delay_ms as i64)],
+        )
     });
     if !matches!(posted, Ok(true)) {
         log::error!("could not reach the main thread");

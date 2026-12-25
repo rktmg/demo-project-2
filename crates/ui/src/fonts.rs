@@ -34,7 +34,16 @@ impl Mapped {
         }
         // SAFETY: a new private mapping at an address the kernel chooses. System fonts are on a
         // read-only partition, so the file cannot shrink underneath and cause SIGBUS.
-        let start = unsafe { mmap(std::ptr::null_mut(), len, ProtFlags::READ, MapFlags::PRIVATE, &file, 0) }?;
+        let start = unsafe {
+            mmap(
+                std::ptr::null_mut(),
+                len,
+                ProtFlags::READ,
+                MapFlags::PRIVATE,
+                &file,
+                0,
+            )
+        }?;
         Ok(Self { start, len })
     }
 }
@@ -86,7 +95,11 @@ impl SystemFonts {
             .find(|f| !f.is_empty());
         // Android calls the format private, so be ready for its end.
         let faces = listed.unwrap_or_else(|| scan(&fonts));
-        Self { faces, locale: locale.replace('_', "-"), open: Mutex::default() }
+        Self {
+            faces,
+            locale: locale.replace('_', "-"),
+            open: Mutex::default(),
+        }
     }
 
     fn map(&self, file: &Path) -> Option<Arc<Mapped>> {
@@ -94,7 +107,11 @@ impl SystemFonts {
         if let Some((_, m)) = open.iter().find(|(p, _)| p == file) {
             return Some(m.clone());
         }
-        let m = Arc::new(Mapped::open(file).map_err(|e| log::debug!("{}: {e}", file.display())).ok()?);
+        let m = Arc::new(
+            Mapped::open(file)
+                .map_err(|e| log::debug!("{}: {e}", file.display()))
+                .ok()?,
+        );
         open.push((file.to_owned(), m.clone()));
         Some(m)
     }
@@ -111,8 +128,14 @@ impl SystemFonts {
                 None => 0,
                 // Chinese: the script, or the region that implies it.
                 Some(script) => {
-                    let traditional = ["Hant", "TW", "HK", "MO"].iter().any(|s| self.locale.contains(s));
-                    if self.locale.contains(script) || (script == "Hant") == traditional { 0 } else { 1 }
+                    let traditional = ["Hant", "TW", "HK", "MO"]
+                        .iter()
+                        .any(|s| self.locale.contains(s));
+                    if self.locale.contains(script) || (script == "Hant") == traditional {
+                        0
+                    } else {
+                        1
+                    }
                 }
             }
         };
@@ -123,7 +146,9 @@ impl SystemFonts {
     /// The best face with every character of `cluster`, or else with its first one.
     fn find(&self, cluster: &str) -> Option<(usize, Arc<Mapped>)> {
         let covers = |f: &Face, m: &Mapped, mut text: Box<dyn Iterator<Item = char> + '_>| {
-            let Ok(font) = FontRef::from_index(m.as_ref(), f.index) else { return false };
+            let Ok(font) = FontRef::from_index(m.as_ref(), f.index) else {
+                return false;
+            };
             let map = font.charmap();
             text.all(|c| map.map(c).is_some_and(|g| g.to_u32() != 0))
         };
@@ -156,33 +181,86 @@ impl FontProvider for SystemFonts {
         for (tag, value) in &f.axes {
             tweak.coords.push(tag.as_str(), *value);
         }
-        log::debug!("font for {:?}: {} #{}", request.cluster, f.file.display(), f.index);
-        let name = format!("{}#{}", f.file.file_name().unwrap_or_default().to_string_lossy(), f.index);
-        Some(FontInsert::new(&name, FontData::from_blob(data, f.index).tweak(tweak), vec![]))
+        log::debug!(
+            "font for {:?}: {} #{}",
+            request.cluster,
+            f.file.display(),
+            f.index
+        );
+        let name = format!(
+            "{}#{}",
+            f.file.file_name().unwrap_or_default().to_string_lossy(),
+            f.index
+        );
+        Some(FontInsert::new(
+            &name,
+            FontData::from_blob(data, f.index).tweak(tweak),
+            vec![],
+        ))
     }
 }
 
 /// The regular sans-serif faces without a family name, which is how Android marks fallbacks.
 fn parse(xml: &str, fonts: &Path) -> Vec<Face> {
-    let options = roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() };
-    let Ok(doc) = roxmltree::Document::parse_with_options(xml, options) else { return vec![] };
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..Default::default()
+    };
+    let Ok(doc) = roxmltree::Document::parse_with_options(xml, options) else {
+        return vec![];
+    };
     let mut out = vec![];
-    for family in doc.descendants().filter(|n| n.has_tag_name("family") && n.attribute("name").is_none()) {
+    for family in doc
+        .descendants()
+        .filter(|n| n.has_tag_name("family") && n.attribute("name").is_none())
+    {
         let best = family
             .children()
-            .filter(|n| n.has_tag_name("font") && n.attribute("fallbackFor").is_none() && n.attribute("style") != Some("italic"))
-            .min_by_key(|n| n.attribute("weight").and_then(|w| w.parse::<i32>().ok()).unwrap_or(400).abs_diff(400));
+            .filter(|n| {
+                n.has_tag_name("font")
+                    && n.attribute("fallbackFor").is_none()
+                    && n.attribute("style") != Some("italic")
+            })
+            .min_by_key(|n| {
+                n.attribute("weight")
+                    .and_then(|w| w.parse::<i32>().ok())
+                    .unwrap_or(400)
+                    .abs_diff(400)
+            });
         let Some(font) = best else { continue };
-        let name: String = font.children().filter_map(|c| c.is_text().then(|| c.text())?).collect();
+        let name: String = font
+            .children()
+            .filter_map(|c| c.is_text().then(|| c.text())?)
+            .collect();
         // A name, never a path that leads elsewhere.
-        let Some(name) = Path::new(name.trim()).file_name() else { continue };
+        let Some(name) = Path::new(name.trim()).file_name() else {
+            continue;
+        };
         let axes = font.children().filter(|n| n.has_tag_name("axis"));
         out.push(Face {
             file: fonts.join(name),
-            index: font.attribute("index").and_then(|i| i.parse().ok()).unwrap_or(0),
-            languages: family.attribute("lang").unwrap_or_default().split([' ', ',']).filter(|s| !s.is_empty()).map(String::from).collect(),
+            index: font
+                .attribute("index")
+                .and_then(|i| i.parse().ok())
+                .unwrap_or(0),
+            languages: family
+                .attribute("lang")
+                .unwrap_or_default()
+                .split([' ', ','])
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .collect(),
             compact: family.attribute("variant") != Some("elegant"),
-            axes: axes.filter_map(|a| Some((a.attribute("tag").filter(|t| t.len() == 4 && t.is_ascii())?.to_owned(), a.attribute("stylevalue")?.parse().ok()?))).collect(),
+            axes: axes
+                .filter_map(|a| {
+                    Some((
+                        a.attribute("tag")
+                            .filter(|t| t.len() == 4 && t.is_ascii())?
+                            .to_owned(),
+                        a.attribute("stylevalue")?.parse().ok()?,
+                    ))
+                })
+                .collect(),
         });
     }
     out
@@ -190,24 +268,60 @@ fn parse(xml: &str, fonts: &Path) -> Vec<Face> {
 
 /// Every plausible regular face in the folder, when there is no list.
 fn scan(fonts: &Path) -> Vec<Face> {
-    let mut files: Vec<PathBuf> = std::fs::read_dir(fonts).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(fonts)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
     files.sort();
     let mut out = vec![];
     for file in files {
-        let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let name = file
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
         let font = [".ttf", ".otf", ".ttc"].iter().any(|e| name.ends_with(e));
-        let other_style = ["Bold", "Italic", "Thin", "Black", "Medium", "Light", "Serif", "Mono", "Condensed", "Emoji"].iter().any(|s| name.contains(s));
+        let other_style = [
+            "Bold",
+            "Italic",
+            "Thin",
+            "Black",
+            "Medium",
+            "Light",
+            "Serif",
+            "Mono",
+            "Condensed",
+            "Emoji",
+        ]
+        .iter()
+        .any(|s| name.contains(s));
         if !font || other_style {
             continue;
         }
-        let compact = !name.contains("Devanagari") || name.contains("UI") || !fonts.join("NotoSansDevanagariUI-Regular.ttf").exists();
+        let compact = !name.contains("Devanagari")
+            || name.contains("UI")
+            || !fonts.join("NotoSansDevanagariUI-Regular.ttf").exists();
         if name.ends_with(".ttc") {
             // The order of faces in Noto's collection.
             for (index, language) in ["ja", "ko", "zh-Hans", "zh-Hant"].iter().enumerate() {
-                out.push(Face { file: file.clone(), index: index as u32, languages: vec![(*language).into()], compact, axes: vec![] });
+                out.push(Face {
+                    file: file.clone(),
+                    index: index as u32,
+                    languages: vec![(*language).into()],
+                    compact,
+                    axes: vec![],
+                });
             }
         } else {
-            out.push(Face { file, index: 0, languages: vec![], compact, axes: vec![] });
+            out.push(Face {
+                file,
+                index: 0,
+                languages: vec![],
+                compact,
+                axes: vec![],
+            });
         }
     }
     out
@@ -222,7 +336,12 @@ pub fn set_locale(locale: &str) {
 
 /// The built-in fonts and icons, then those of the phone.
 pub fn install(ctx: &egui::Context) {
-    install_with(ctx, SYSTEM.get_or_init(|| Arc::new(SystemFonts::new(Path::new("/"), "en"))).clone());
+    install_with(
+        ctx,
+        SYSTEM
+            .get_or_init(|| Arc::new(SystemFonts::new(Path::new("/"), "en")))
+            .clone(),
+    );
 }
 
 pub fn install_with(ctx: &egui::Context, system: Arc<SystemFonts>) {
@@ -260,14 +379,24 @@ mod tests {
 </familyset>"#;
 
     fn system(locale: &str) -> SystemFonts {
-        SystemFonts { faces: parse(XML, Path::new("/f")), locale: locale.into(), open: Mutex::default() }
+        SystemFonts {
+            faces: parse(XML, Path::new("/f")),
+            locale: locale.into(),
+            open: Mutex::default(),
+        }
     }
 
     #[test]
     fn reads_androids_list() {
         let s = system("en");
         let names: Vec<_> = s.faces.iter().map(|f| f.file.to_str().unwrap()).collect();
-        assert_eq!(names[..2], ["/f/NotoSansDevanagari-Regular.ttf", "/f/NotoSansDevanagariUI-Regular.ttf"]);
+        assert_eq!(
+            names[..2],
+            [
+                "/f/NotoSansDevanagari-Regular.ttf",
+                "/f/NotoSansDevanagariUI-Regular.ttf"
+            ]
+        );
         assert_eq!(names[5], "/f/NotoSansMyanmar.ttf", "stays in the folder");
         assert_eq!(s.faces[5].axes, [("wght".to_owned(), 400.0)]);
         assert!(!s.faces[0].compact && s.faces[1].compact);
@@ -276,10 +405,22 @@ mod tests {
 
     #[test]
     fn han_characters_follow_the_language() {
-        for (locale, index) in [("ja-JP", 0), ("zh-CN", 2), ("zh-Hans-SG", 2), ("zh-TW", 3), ("zh-Hant-HK", 3), ("ne-NP", 2), ("en-US", 2)] {
+        for (locale, index) in [
+            ("ja-JP", 0),
+            ("zh-CN", 2),
+            ("zh-Hans-SG", 2),
+            ("zh-TW", 3),
+            ("zh-Hant-HK", 3),
+            ("ne-NP", 2),
+            ("en-US", 2),
+        ] {
             let s = system(locale);
             // As in `find`: a stable sort keeps the system's order among equals.
-            let mut cjk: Vec<&Face> = s.faces.iter().filter(|f| f.file.ends_with("NotoSansCJK-Regular.ttc")).collect();
+            let mut cjk: Vec<&Face> = s
+                .faces
+                .iter()
+                .filter(|f| f.file.ends_with("NotoSansCJK-Regular.ttc"))
+                .collect();
             cjk.sort_by_key(|f| s.rank(f));
             assert_eq!(cjk[0].index, index, "{locale}");
         }

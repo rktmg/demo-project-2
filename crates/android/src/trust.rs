@@ -17,7 +17,12 @@ pub enum Wish {
 }
 
 /// `pass` is the text extra [`PASS_KEY`] of the intent.
-pub fn wish(action: Option<&str>, home_category: bool, is_home_app: bool, pass: Option<&str>) -> Wish {
+pub fn wish(
+    action: Option<&str>,
+    home_category: bool,
+    is_home_app: bool,
+    pass: Option<&str>,
+) -> Wish {
     match action {
         // Only our own notification knows the pass.
         Some(OPEN_ACTION) if pass == Some(self::pass()) => Wish::OpenDesktop,
@@ -35,7 +40,8 @@ pub fn pass() -> &'static str {
     static PASS: OnceLock<String> = OnceLock::new();
     PASS.get_or_init(|| {
         let mut bytes = [0u8; 32];
-        let read = std::fs::File::open("/dev/urandom").and_then(|mut f| std::io::Read::read_exact(&mut f, &mut bytes));
+        let read = std::fs::File::open("/dev/urandom")
+            .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut bytes));
         if let Err(e) = read {
             // Then nothing matches, and the notification only shows the app.
             log::error!("no random numbers: {e}");
@@ -64,12 +70,29 @@ mod tests {
             (Some(OPEN_ACTION), true, true, None),
             (Some(OPEN_ACTION), false, false, Some("")),
             (Some(OPEN_ACTION), false, false, Some("guess")),
-            (Some("com.orailnoor.droiddesk.action.INSTALL_STATUS"), true, true, Some(self::pass())),
-            (Some("com.orailnoor.droiddesk.action.STOP_DESKTOP"), false, true, Some(self::pass())),
+            (
+                Some("com.orailnoor.droiddesk.action.INSTALL_STATUS"),
+                true,
+                true,
+                Some(self::pass()),
+            ),
+            (
+                Some("com.orailnoor.droiddesk.action.STOP_DESKTOP"),
+                false,
+                true,
+                Some(self::pass()),
+            ),
         ] {
-            assert_eq!(wish(action, home, is_home, pass), Wish::Show, "{action:?} {pass:?}");
+            assert_eq!(
+                wish(action, home, is_home, pass),
+                Wish::Show,
+                "{action:?} {pass:?}"
+            );
         }
-        assert_eq!(wish(Some(OPEN_ACTION), false, false, Some(pass())), Wish::OpenDesktop);
+        assert_eq!(
+            wish(Some(OPEN_ACTION), false, false, Some(pass())),
+            Wish::OpenDesktop
+        );
         assert_eq!(wish(main, true, true, None), Wish::OpenDesktop);
         assert!(pass().len() == 64 && pass() == pass());
     }
@@ -77,6 +100,11 @@ mod tests {
     #[test]
     fn answers_belong_to_the_running_installation() {
         assert!(expected_answer(Some(7), 7));
-        assert!(!expected_answer(Some(7), 8) && !expected_answer(None, 7) && !expected_answer(Some(-1), -1) && !expected_answer(None, -1));
+        assert!(
+            !expected_answer(Some(7), 8)
+                && !expected_answer(None, 7)
+                && !expected_answer(Some(-1), -1)
+                && !expected_answer(None, -1)
+        );
     }
 }

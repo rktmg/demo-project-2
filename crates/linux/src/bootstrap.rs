@@ -32,7 +32,11 @@ pub fn installed_helper(paths: &AppPaths) -> PathBuf {
 /// Unpacks the bootstrap when it is missing, then refreshes everything DroidDesk manages inside
 /// the prefix. The refresh runs on every start because an app update replaces the helper.
 /// A prefix that lacks its shell is left alone: it holds the packages and data of the user.
-pub fn ensure<R: Read + Seek>(paths: &AppPaths, open: impl FnOnce() -> Result<R>, progress: &dyn Progress) -> Result<()> {
+pub fn ensure<R: Read + Seek>(
+    paths: &AppPaths,
+    open: impl FnOnce() -> Result<R>,
+    progress: &dyn Progress,
+) -> Result<()> {
     crate::snapshot::recover_home(&paths.home())?;
     for dir in [paths.tmp(), paths.home(), paths.x11_socket_dir()] {
         fs::create_dir_all(&dir).context(format!("create {}", dir.display()))?;
@@ -62,11 +66,19 @@ pub fn ensure<R: Read + Seek>(paths: &AppPaths, open: impl FnOnce() -> Result<R>
 }
 
 fn extract<R: Read + Seek>(source: R, target: &Path, progress: &dyn Progress) -> Result<()> {
-    let mut zip = zip::ZipArchive::new(source).map_err(|e| Error::other(format!("bootstrap archive: {e}")))?;
+    let mut zip = zip::ZipArchive::new(source)
+        .map_err(|e| Error::other(format!("bootstrap archive: {e}")))?;
     let count = zip.len();
     for i in 0..count {
-        let mut entry = zip.by_index(i).map_err(|e| Error::other(format!("bootstrap entry {i}: {e}")))?;
-        let out = security::safe_join(target, &entry.name().map_err(|e| Error::other(format!("bootstrap entry {i}: {e}")))?)?;
+        let mut entry = zip
+            .by_index(i)
+            .map_err(|e| Error::other(format!("bootstrap entry {i}: {e}")))?;
+        let out = security::safe_join(
+            target,
+            &entry
+                .name()
+                .map_err(|e| Error::other(format!("bootstrap entry {i}: {e}")))?,
+        )?;
         if entry.is_dir() {
             fs::create_dir_all(&out).context(format!("create {}", out.display()))?;
             continue;
@@ -82,7 +94,10 @@ fn extract<R: Read + Seek>(source: R, target: &Path, progress: &dyn Progress) ->
             fsutil::set_mode(&out, 0o755)?;
         }
         if i % 200 == 0 {
-            progress.step(i as f32 / count as f32 * 0.8, "Extracting native Termux bootstrap...");
+            progress.step(
+                i as f32 / count as f32 * 0.8,
+                "Extracting native Termux bootstrap...",
+            );
         }
     }
     Ok(())
@@ -95,7 +110,9 @@ fn restore_symlinks(staging: &Path, final_prefix: &Path) -> Result<()> {
     let mut created = 0;
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
         let Some((target, link)) = line.split_once(ARROW) else {
-            return Err(Error::Invalid(format!("malformed SYMLINKS.txt line: {line}")));
+            return Err(Error::Invalid(format!(
+                "malformed SYMLINKS.txt line: {line}"
+            )));
         };
         let link = security::safe_join(staging, link.trim())?;
         let target = target.trim();
@@ -157,7 +174,12 @@ Acquire::https::Timeout "30";
 DPkg::Lock::Timeout "60";
 "#
     );
-    fsutil::write(&paths.prefix().join("etc/apt/apt.conf.d/99-droiddesk-paths.conf"), conf)
+    fsutil::write(
+        &paths
+            .prefix()
+            .join("etc/apt/apt.conf.d/99-droiddesk-paths.conf"),
+        conf,
+    )
 }
 
 fn ensure_dpkg_state(paths: &AppPaths) -> Result<()> {
@@ -198,13 +220,24 @@ fn install_programs(paths: &AppPaths) -> Result<()> {
     install_file(&paths.hook(), &env::hook_path(paths))?;
     let helper = installed_helper(paths);
     install_file(&paths.helper(), &helper)?;
-    install_file(&paths.launch_shim(), &paths.prefix().join("libexec/droiddesk/launch"))?;
+    install_file(
+        &paths.launch_shim(),
+        &paths.prefix().join("libexec/droiddesk/launch"),
+    )?;
     let bin = paths.bin();
     dpkg_shim::take_over(&bin.join("dpkg"), &bin.join("dpkg.real"), &helper)?;
     // dpkg enumerates its configuration directory through calls the path hook cannot see on
     // every Android build. Point that one path at the wrapper's working directory.
-    relocate::patch_embedded(&bin.join("dpkg.real"), &format!("{TERMUX_PREFIX}/etc/dpkg"), "/proc/self/cwd/etc/dpkg")?;
-    dpkg_shim::take_over(&bin.join("update-alternatives"), &bin.join("update-alternatives.real"), &helper)?;
+    relocate::patch_embedded(
+        &bin.join("dpkg.real"),
+        &format!("{TERMUX_PREFIX}/etc/dpkg"),
+        "/proc/self/cwd/etc/dpkg",
+    )?;
+    dpkg_shim::take_over(
+        &bin.join("update-alternatives"),
+        &bin.join("update-alternatives.real"),
+        &helper,
+    )?;
     for name in debian::COMMANDS {
         fsutil::replace_symlink(&helper, &bin.join(name))?;
     }
@@ -214,8 +247,14 @@ fn install_programs(paths: &AppPaths) -> Result<()> {
 /// Miniature root in which dpkg finds Termux's absolute paths.
 fn install_dpkg_root(paths: &AppPaths) -> Result<()> {
     let root = paths.dpkg_root();
-    fsutil::replace_symlink(&paths.prefix(), &root.join("data/data/com.termux/files/usr"))?;
-    fsutil::replace_symlink(&paths.prefix().join("var/lib/dpkg"), &root.join("var/lib/dpkg"))?;
+    fsutil::replace_symlink(
+        &paths.prefix(),
+        &root.join("data/data/com.termux/files/usr"),
+    )?;
+    fsutil::replace_symlink(
+        &paths.prefix().join("var/lib/dpkg"),
+        &root.join("var/lib/dpkg"),
+    )?;
     fsutil::replace_symlink(&paths.tmp(), &root.join("tmp"))
 }
 
@@ -225,7 +264,11 @@ pub(crate) mod tests {
     use droiddesk_core::NoProgress;
 
     pub(crate) fn asset() -> fs::File {
-        fs::File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/bootstrap-aarch64.zip")).unwrap()
+        fs::File::open(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/bootstrap-aarch64.zip"
+        ))
+        .unwrap()
     }
 
     pub(crate) fn fake_app(dir: &Path) -> AppPaths {
@@ -247,23 +290,36 @@ pub(crate) mod tests {
         assert!(!p.prefix().join("SYMLINKS.txt").exists());
         // Links resolve inside the prefix.
         let readline = p.lib().join("libreadline.so");
-        assert!(fs::canonicalize(&readline).unwrap().starts_with(fs::canonicalize(p.prefix()).unwrap()));
+        assert!(fs::canonicalize(&readline)
+            .unwrap()
+            .starts_with(fs::canonicalize(p.prefix()).unwrap()));
         // dpkg and update-alternatives now lead to the helper, the originals are kept.
-        assert_eq!(fs::read_link(p.bin().join("dpkg")).unwrap(), installed_helper(&p));
+        assert_eq!(
+            fs::read_link(p.bin().join("dpkg")).unwrap(),
+            installed_helper(&p)
+        );
         assert!(elf::is_elf64(&fs::read(p.bin().join("dpkg.real")).unwrap()));
-        assert!(p.dpkg_root().join("data/data/com.termux/files/usr/bin/bash").exists());
+        assert!(p
+            .dpkg_root()
+            .join("data/data/com.termux/files/usr/bin/bash")
+            .exists());
         // No executable script still points at Termux.
         let mut left = vec![];
         fsutil::walk_files(&p.bin(), &mut |f, _| {
             let data = fs::read(f).unwrap();
-            if data.starts_with(b"#!") && relocate::find(&data, b"/data/data/com.termux/files").is_some() {
+            if data.starts_with(b"#!")
+                && relocate::find(&data, b"/data/data/com.termux/files").is_some()
+            {
                 left.push(f.to_path_buf());
             }
         });
         assert!(left.is_empty(), "{left:?}");
         let mut termux_runpaths = 0;
         fsutil::walk_files(&p.lib(), &mut |f, _| {
-            termux_runpaths += elf::runpaths(&fs::read(f).unwrap()).iter().filter(|r| r.contains("com.termux")).count();
+            termux_runpaths += elf::runpaths(&fs::read(f).unwrap())
+                .iter()
+                .filter(|r| r.contains("com.termux"))
+                .count();
         });
         assert_eq!(termux_runpaths, 0);
     }
@@ -275,10 +331,18 @@ pub(crate) mod tests {
         ensure(&p, || Ok(asset()), &NoProgress).unwrap();
         fsutil::write(&p.home().join("notes"), "mine").unwrap();
         fsutil::write(&p.helper(), "new helper").unwrap();
-        ensure(&p, || -> Result<fs::File> { panic!("must not unpack twice") }, &NoProgress).unwrap();
+        ensure(
+            &p,
+            || -> Result<fs::File> { panic!("must not unpack twice") },
+            &NoProgress,
+        )
+        .unwrap();
         assert_eq!(fs::read(installed_helper(&p)).unwrap(), b"new helper");
         assert_eq!(fs::read(p.home().join("notes")).unwrap(), b"mine");
-        assert!(elf::is_elf64(&fs::read(p.bin().join("dpkg.real")).unwrap()), "the helper must not be saved as dpkg.real");
+        assert!(
+            elf::is_elf64(&fs::read(p.bin().join("dpkg.real")).unwrap()),
+            "the helper must not be saved as dpkg.real"
+        );
     }
 
     #[test]
@@ -298,7 +362,8 @@ pub(crate) mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = fake_app(d.path());
         let mut zip = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
-        zip.start_file("../../evil", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.start_file("../../evil", zip::write::SimpleFileOptions::default())
+            .unwrap();
         let data = zip.finish().unwrap();
         assert!(ensure(&p, || Ok(data), &NoProgress).is_err());
         assert!(!d.path().join("evil").exists());
@@ -312,14 +377,26 @@ pub(crate) mod tests {
         fsutil::write(&p.prefix().join("var/lib/mysql/data"), "mine").unwrap();
         fs::remove_file(p.bin().join("bash")).unwrap();
         for _ in 0..2 {
-            let r = ensure(&p, || -> Result<fs::File> { panic!("must not unpack over it") }, &NoProgress);
+            let r = ensure(
+                &p,
+                || -> Result<fs::File> { panic!("must not unpack over it") },
+                &NoProgress,
+            );
             assert!(r.unwrap_err().to_string().contains("Nothing was changed"));
-            assert_eq!(fs::read(p.prefix().join("var/lib/mysql/data")).unwrap(), b"mine");
+            assert_eq!(
+                fs::read(p.prefix().join("var/lib/mysql/data")).unwrap(),
+                b"mine"
+            );
         }
         // The user agreed to begin again.
-        let old = aside::set_aside(&p.files, droiddesk_core::RuntimeMode::Native).unwrap().unwrap();
+        let old = aside::set_aside(&p.files, droiddesk_core::RuntimeMode::Native)
+            .unwrap()
+            .unwrap();
         ensure(&p, || Ok(asset()), &NoProgress).unwrap();
         assert!(is_installed(&p));
-        assert_eq!(fs::read(p.files.join(old).join("var/lib/mysql/data")).unwrap(), b"mine");
+        assert_eq!(
+            fs::read(p.files.join(old).join("var/lib/mysql/data")).unwrap(),
+            b"mine"
+        );
     }
 }

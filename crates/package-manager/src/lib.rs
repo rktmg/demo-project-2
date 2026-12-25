@@ -36,14 +36,43 @@ pub trait Runner: Sync {
 
 /// Never removed, and never upgraded in the relocated runtime.
 const HELD: &[&str] = &[
-    "apt", "bash", "coreutils", "dpkg", "termux-tools", "termux-am", "glibc-repo", "x11-repo", "tur-repo", "pulseaudio",
-    "dbus", "python", "xfce4", "xfce4-session", "xfce4-panel", "xfdesktop", "xfwm4", "xfconf", "thunar", "xorg-xrandr",
+    "apt",
+    "bash",
+    "coreutils",
+    "dpkg",
+    "termux-tools",
+    "termux-am",
+    "glibc-repo",
+    "x11-repo",
+    "tur-repo",
+    "pulseaudio",
+    "dbus",
+    "python",
+    "xfce4",
+    "xfce4-session",
+    "xfce4-panel",
+    "xfdesktop",
+    "xfwm4",
+    "xfconf",
+    "thunar",
+    "xorg-xrandr",
 ];
 /// Never removed either. They do get upgrades: Qt and Plasma programs only work with the
 /// libraries that they were built with.
 const NEEDED: &[&str] = &[
-    "lxqt", "lxqt-session", "lxqt-panel", "openbox", "pcmanfm-qt", "mate", "mate-session-manager", "mate-panel", "marco", "caja",
-    "plasma-desktop", "plasma-workspace", "kwin-x11",
+    "lxqt",
+    "lxqt-session",
+    "lxqt-panel",
+    "openbox",
+    "pcmanfm-qt",
+    "mate",
+    "mate-session-manager",
+    "mate-panel",
+    "marco",
+    "caja",
+    "plasma-desktop",
+    "plasma-workspace",
+    "kwin-x11",
 ];
 
 pub fn is_protected(package: &str) -> bool {
@@ -71,7 +100,13 @@ impl<'a> Apt<'a> {
     }
 
     fn install_command<'p>(&self, action: &[&'p str], packages: &[&'p str]) -> Vec<&'p str> {
-        let mut argv = vec!["apt-get", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"];
+        let mut argv = vec![
+            "apt-get",
+            "-o",
+            "Dpkg::Options::=--force-confdef",
+            "-o",
+            "Dpkg::Options::=--force-confold",
+        ];
         argv.extend(action);
         argv.extend(packages);
         argv
@@ -80,7 +115,13 @@ impl<'a> Apt<'a> {
     /// Runs an installing apt command. It may remove other packages, but none that the desktop
     /// needs. `cancellable` is false for repairs.
     fn change(&self, cancellable: bool, action: &[&str], packages: &[&str]) -> Result<Output> {
-        let step = |argv: &[&str]| if cancellable { self.runner.run(argv) } else { self.runner.finish(argv) };
+        let step = |argv: &[&str]| {
+            if cancellable {
+                self.runner.run(argv)
+            } else {
+                self.runner.finish(argv)
+            }
+        };
         let command = self.install_command(action, packages);
         let mut careful = command.clone();
         careful.splice(1..1, ["-o", "APT::Get::Remove=false"]);
@@ -93,7 +134,9 @@ impl<'a> Apt<'a> {
         simulate.extend(packages);
         let plan = self.runner.query(&simulate)?.check("apt-get --simulate")?;
         if let Some(needed) = planned_removals(&plan).find(|p| is_protected(p)) {
-            return Err(Error::Invalid(format!("This would remove {needed}, which is required by DroidDesk. Nothing was changed.")));
+            return Err(Error::Invalid(format!(
+                "This would remove {needed}, which is required by DroidDesk. Nothing was changed."
+            )));
         }
         step(&command)
     }
@@ -101,15 +144,22 @@ impl<'a> Apt<'a> {
     /// Fetches the package lists. Any list that could not be fetched is an error; those that could
     /// are used nevertheless. By default apt calls it a success when it fetched nothing at all.
     pub fn update(&self) -> Result<()> {
-        let output = self.runner.run(&["apt-get", "-o", "APT::Update::Error-Mode=any", "update"])?;
+        let output =
+            self.runner
+                .run(&["apt-get", "-o", "APT::Update::Error-Mode=any", "update"])?;
         self.cancelled()?;
         // Older versions of apt do not know the option.
-        let failed = output.text.lines().find(|l| (l.starts_with("W: ") || l.starts_with("E: ")) && l.contains("Failed to fetch"));
+        let failed = output.text.lines().find(|l| {
+            (l.starts_with("W: ") || l.starts_with("E: ")) && l.contains("Failed to fetch")
+        });
         if space::is_full(&output.text) {
             return Err(storage_full(""));
         }
         if let Some(line) = failed {
-            return Err(Error::Network(format!("not all package lists could be fetched ({})", line[3..].trim())));
+            return Err(Error::Network(format!(
+                "not all package lists could be fetched ({})",
+                line[3..].trim()
+            )));
         }
         output.check("apt-get update").map(drop)
     }
@@ -117,7 +167,11 @@ impl<'a> Apt<'a> {
     /// Brings the packages in order after an operation that was interrupted. Does nothing if
     /// they are. An error names what is still incomplete.
     pub fn repair(&self) -> Result<()> {
-        if self.runner.database().has_unfinished() { self.settle() } else { Ok(()) }
+        if self.runner.database().has_unfinished() {
+            self.settle()
+        } else {
+            Ok(())
+        }
     }
 
     fn settle(&self) -> Result<()> {
@@ -128,8 +182,14 @@ impl<'a> Apt<'a> {
             let damaged = self.runner.database().damaged().to_vec();
             if !damaged.is_empty() {
                 // `dpkg --configure` ends with success and leaves these as they are.
-                let names: Vec<&str> = damaged.iter().map(String::as_str).filter(|n| is_safe_package_name(n)).collect();
-                last = self.change(false, &["install", "--reinstall", "-y"], &names)?.text;
+                let names: Vec<&str> = damaged
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|n| is_safe_package_name(n))
+                    .collect();
+                last = self
+                    .change(false, &["install", "--reinstall", "-y"], &names)?
+                    .text;
                 self.runner.after_unpack();
             }
             self.change(false, &["--fix-broken", "install", "-y"], &[])?;
@@ -147,12 +207,20 @@ impl<'a> Apt<'a> {
         if space::is_full(&last) {
             return Err(storage_full(&names));
         }
-        Err(Error::Incomplete(if names.is_empty() { "the package database".into() } else { names }))
+        Err(Error::Incomplete(if names.is_empty() {
+            "the package database".into()
+        } else {
+            names
+        }))
     }
 
     /// Whether the package lists know this package.
     pub fn is_available(&self, package: &str) -> bool {
-        is_safe_package_name(package) && self.runner.query(&["apt-cache", "show", "--no-all-versions", package]).is_ok_and(|o| o.success())
+        is_safe_package_name(package)
+            && self
+                .runner
+                .query(&["apt-cache", "show", "--no-all-versions", package])
+                .is_ok_and(|o| o.success())
     }
 
     pub fn is_installed(&self, package: &str) -> bool {
@@ -173,7 +241,11 @@ impl<'a> Apt<'a> {
             }
         }
         let db = self.runner.database();
-        let missing: Vec<&str> = packages.iter().copied().filter(|p| !db.is_installed(p)).collect();
+        let missing: Vec<&str> = packages
+            .iter()
+            .copied()
+            .filter(|p| !db.is_installed(p))
+            .collect();
         if missing.is_empty() {
             // Also when the wish to cancel came too late: the packages are there.
             return Ok(());
@@ -182,7 +254,11 @@ impl<'a> Apt<'a> {
         if space::is_full(&first.text) {
             return Err(storage_full(""));
         }
-        Err(Error::Command { program: format!("installing {}", missing.join(", ")), status: first.status.code(), output: first.text })
+        Err(Error::Command {
+            program: format!("installing {}", missing.join(", ")),
+            status: first.status.code(),
+            output: first.text,
+        })
     }
 
     /// Installs with the existing package lists and refreshes them only if that fails, so one
@@ -192,7 +268,11 @@ impl<'a> Apt<'a> {
             return Err(Error::Invalid(format!("Invalid package name: {bad}")));
         }
         let db = self.runner.database();
-        let missing: Vec<&str> = packages.iter().copied().filter(|p| !db.is_installed(p)).collect();
+        let missing: Vec<&str> = packages
+            .iter()
+            .copied()
+            .filter(|p| !db.is_installed(p))
+            .collect();
         if missing.is_empty() {
             return Ok(());
         }
@@ -200,7 +280,9 @@ impl<'a> Apt<'a> {
         match self.install_once(&missing) {
             Ok(()) => return Ok(()),
             // Trying again changes nothing about these.
-            Err(e @ (Error::Cancelled | Error::Invalid(_) | Error::StorageFull(_))) => return Err(e),
+            Err(e @ (Error::Cancelled | Error::Invalid(_) | Error::StorageFull(_))) => {
+                return Err(e)
+            }
             Err(e) => log::warn!("first attempt failed: {e}"),
         }
         progress.step(0.5, "Refreshing package repositories and retrying...");
@@ -208,10 +290,11 @@ impl<'a> Apt<'a> {
         // do not, the failure to fetch is the reason to tell.
         let refreshed = self.update();
         self.cancelled()?;
-        self.install_once(&missing).map_err(|e| match (e, refreshed) {
-            (Error::Command { .. }, Err(network)) => network,
-            (e, _) => e,
-        })
+        self.install_once(&missing)
+            .map_err(|e| match (e, refreshed) {
+                (Error::Command { .. }, Err(network)) => network,
+                (e, _) => e,
+            })
     }
 
     /// Upgrades specific packages even though they are installed already.
@@ -225,11 +308,18 @@ impl<'a> Apt<'a> {
 
     pub fn remove(&self, package: &str) -> Result<()> {
         if !is_safe_package_name(package) || is_protected(package) {
-            return Err(Error::Invalid("This package is required by DroidDesk".into()));
+            return Err(Error::Invalid(
+                "This package is required by DroidDesk".into(),
+            ));
         }
-        let plan = self.runner.query(&["apt-get", "--simulate", "remove", package])?.check("apt-get --simulate")?;
+        let plan = self
+            .runner
+            .query(&["apt-get", "--simulate", "remove", package])?
+            .check("apt-get --simulate")?;
         if let Some(needed) = planned_removals(&plan).find(|p| is_protected(p)) {
-            return Err(Error::Invalid(format!("Removing {package} would also remove {needed}, which is required by DroidDesk")));
+            return Err(Error::Invalid(format!(
+                "Removing {package} would also remove {needed}, which is required by DroidDesk"
+            )));
         }
         let output = self.runner.run(&["apt-get", "remove", "-y", package])?;
         self.runner.after_unpack();
@@ -245,16 +335,25 @@ impl<'a> Apt<'a> {
     }
 
     pub fn clean(&self) -> Result<()> {
-        self.runner.run(&["apt-get", "clean"])?.check("apt-get clean").map(drop)
+        self.runner
+            .run(&["apt-get", "clean"])?
+            .check("apt-get clean")
+            .map(drop)
     }
 
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Package>> {
         let query = query.trim();
         if !is_safe_search(query) {
-            return Err(Error::Invalid("Search uses letters, digits, spaces and + . _ - only".into()));
+            return Err(Error::Invalid(
+                "Search uses letters, digits, spaces and + . _ - only".into(),
+            ));
         }
         // apt-cache takes regular expressions; escape the characters we allow that are special.
-        let pattern = if query.is_empty() { ".".to_owned() } else { query.replace('+', "\\+").replace('.', "\\.") };
+        let pattern = if query.is_empty() {
+            ".".to_owned()
+        } else {
+            query.replace('+', "\\+").replace('.', "\\.")
+        };
         let mut argv = vec!["apt-cache", "search", "--names-only", "--"];
         argv.extend(pattern.split_whitespace());
         let text = self.runner.query(&argv)?.check("apt-cache search")?;
@@ -281,8 +380,14 @@ impl<'a> Apt<'a> {
     }
 
     pub fn upgradable(&self) -> Result<Vec<Upgrade>> {
-        let text = self.runner.query(&["apt", "list", "--upgradable"])?.check("apt list")?;
-        Ok(parse_upgradable(&text).into_iter().filter(|u| !self.runner.relocated() || !HELD.contains(&u.name.as_str())).collect())
+        let text = self
+            .runner
+            .query(&["apt", "list", "--upgradable"])?
+            .check("apt list")?;
+        Ok(parse_upgradable(&text)
+            .into_iter()
+            .filter(|u| !self.runner.relocated() || !HELD.contains(&u.name.as_str()))
+            .collect())
     }
 
     /// Upgrades everything except held packages. Returns how many remain outdated. Success also
@@ -305,7 +410,14 @@ impl<'a> Apt<'a> {
             progress.step(1.0, "Everything is up to date");
             return Ok(0);
         }
-        progress.step(0.3, &format!("Updating {} package{}...", pending.len(), if pending.len() == 1 { "" } else { "s" }));
+        progress.step(
+            0.3,
+            &format!(
+                "Updating {} package{}...",
+                pending.len(),
+                if pending.len() == 1 { "" } else { "s" }
+            ),
+        );
         let names: Vec<&str> = pending.iter().map(|u| u.name.as_str()).collect();
         self.upgrade(&names)?;
         progress.step(0.95, "Finishing up...");
@@ -315,20 +427,30 @@ impl<'a> Apt<'a> {
 }
 
 fn storage_full(incomplete: &str) -> Error {
-    let rest = if incomplete.is_empty() { String::new() } else { format!(" Incomplete: {incomplete}.") };
+    let rest = if incomplete.is_empty() {
+        String::new()
+    } else {
+        format!(" Incomplete: {incomplete}.")
+    };
     Error::StorageFull(format!("The storage of the phone is full.{rest} Free some space, then repair the packages under Apps, Updates."))
 }
 
 /// `Remv name [version]` lines of a simulation.
 fn planned_removals(text: &str) -> impl Iterator<Item = &str> {
-    text.lines().filter_map(|l| l.strip_prefix("Remv ")?.split([' ', ':']).next())
+    text.lines()
+        .filter_map(|l| l.strip_prefix("Remv ")?.split([' ', ':']).next())
 }
 
 fn parse_search(text: &str) -> Vec<(String, String)> {
     let mut seen = HashSet::new();
     text.lines()
         .filter_map(|l| l.split_once(" - "))
-        .map(|(n, d)| (n.split(':').next().unwrap_or(n).trim().to_owned(), d.trim().to_owned()))
+        .map(|(n, d)| {
+            (
+                n.split(':').next().unwrap_or(n).trim().to_owned(),
+                d.trim().to_owned(),
+            )
+        })
         .filter(|(n, _)| is_safe_package_name(n) && seen.insert(n.clone()))
         .collect()
 }
@@ -373,7 +495,13 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             std::fs::write(dir.path().join("status"), status).unwrap();
             let script = script.iter().rev().copied().collect();
-            Fake { dir, cancel: CancelToken::new(), calls: Mutex::default(), script: Mutex::new(script), unpacks: Mutex::default() }
+            Fake {
+                dir,
+                cancel: CancelToken::new(),
+                calls: Mutex::default(),
+                script: Mutex::new(script),
+                unpacks: Mutex::default(),
+            }
         }
         fn step(&self, argv: &[&str]) -> Result<Output> {
             self.cancel.check()?;
@@ -390,7 +518,10 @@ mod tests {
                 self.cancel.cancel();
                 std::fs::write(self.status_file(), &HALF[3..]).unwrap();
             }
-            Ok(Output { status: ExitStatus::from_raw(code << 8), text: effect.into() })
+            Ok(Output {
+                status: ExitStatus::from_raw(code << 8),
+                text: effect.into(),
+            })
         }
         fn status_file(&self) -> PathBuf {
             self.dir.path().join("status")
@@ -444,16 +575,40 @@ mod tests {
 
     #[test]
     fn stale_lists_are_refreshed_then_failure_is_reported() {
-        let f = Fake::new("", &[(100, "E: 404"), (0, ""), (0, ""), (0, ""), (100, "E: 404"), (0, ""), (0, "")]);
-        let err = Apt::new(&f).install(&["vlc"], &NoProgress).unwrap_err().to_string();
-        assert!(err.contains("installing vlc") && err.contains("E: 404"), "{err}");
-        assert!(f.calls()[3].starts_with("apt-get ") && f.calls()[3].ends_with(" update"), "{:?}", f.calls());
+        let f = Fake::new(
+            "",
+            &[
+                (100, "E: 404"),
+                (0, ""),
+                (0, ""),
+                (0, ""),
+                (100, "E: 404"),
+                (0, ""),
+                (0, ""),
+            ],
+        );
+        let err = Apt::new(&f)
+            .install(&["vlc"], &NoProgress)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("installing vlc") && err.contains("E: 404"),
+            "{err}"
+        );
+        assert!(
+            f.calls()[3].starts_with("apt-get ") && f.calls()[3].ends_with(" update"),
+            "{:?}",
+            f.calls()
+        );
     }
 
     #[test]
     fn cancelling_stops_the_sequence() {
         let f = Fake::new("", &[(130, "cancel")]);
-        assert!(Apt::new(&f).install(&["vlc"], &NoProgress).unwrap_err().is_cancelled());
+        assert!(Apt::new(&f)
+            .install(&["vlc"], &NoProgress)
+            .unwrap_err()
+            .is_cancelled());
         assert_eq!(f.calls().len(), 1);
     }
 
@@ -465,13 +620,23 @@ mod tests {
     fn a_package_that_was_cut_off_is_fetched_again() {
         let f = Fake::new(&DAMAGED[3..], &[(0, VLC)]);
         Apt::new(&f).repair().unwrap();
-        assert!(f.calls()[0].ends_with("install --reinstall -y vlc"), "{:?}", f.calls());
+        assert!(
+            f.calls()[0].ends_with("install --reinstall -y vlc"),
+            "{:?}",
+            f.calls()
+        );
         // Without network it stays damaged, and nothing may claim the contrary.
         let f = Fake::new(&DAMAGED[3..], &[]);
         let e = Apt::new(&f).repair().unwrap_err();
-        assert!(matches!(&e, Error::Incomplete(names) if names == "vlc"), "{e}");
+        assert!(
+            matches!(&e, Error::Incomplete(names) if names == "vlc"),
+            "{e}"
+        );
         let f = Fake::new(&DAMAGED[3..], &[]);
-        assert!(matches!(Apt::new(&f).upgrade_all(&NoProgress), Err(Error::Incomplete(_))));
+        assert!(matches!(
+            Apt::new(&f).upgrade_all(&NoProgress),
+            Err(Error::Incomplete(_))
+        ));
         // An operation that has nothing to do leaves everything alone.
         let f = Fake::new(&VLC[3..], &[]);
         Apt::new(&f).repair().unwrap();
@@ -483,7 +648,10 @@ mod tests {
         let listing = "vlc/stable 3.1 aarch64 [upgradable from: 3.0]\n";
         // update, list, upgrade that is cut off, and repairs that do not help.
         let f = Fake::new(&VLC[3..], &[(0, ""), (0, listing), (0, DAMAGED)]);
-        assert!(matches!(Apt::new(&f).upgrade_all(&NoProgress), Err(Error::Incomplete(_))));
+        assert!(matches!(
+            Apt::new(&f).upgrade_all(&NoProgress),
+            Err(Error::Incomplete(_))
+        ));
     }
 
     /// `apt-get update` ends with 0 although it fetched nothing, and the app said "up to date".
@@ -493,17 +661,39 @@ mod tests {
         for code in [0, 100] {
             let f = Fake::new(&VLC[3..], &[(code, OFFLINE), (0, "")]);
             let e = Apt::new(&f).upgrade_all(&NoProgress).unwrap_err();
-            assert!(matches!(&e, Error::Network(m) if m.contains("resolving")), "{e}");
+            assert!(
+                matches!(&e, Error::Network(m) if m.contains("resolving")),
+                "{e}"
+            );
         }
-        assert!(Apt::new(&Fake::new("", &[(0, "Hit:1 http://x\nReading package lists...\n")])).update().is_ok());
+        assert!(Apt::new(&Fake::new(
+            "",
+            &[(0, "Hit:1 http://x\nReading package lists...\n")]
+        ))
+        .update()
+        .is_ok());
         // What a reachable repository offers is still installed, and the failure is told after it.
         let listing = "vlc/stable 3.1 aarch64 [upgradable from: 3.0]\n";
         let f = Fake::new(&VLC[3..], &[(0, OFFLINE), (0, listing), (0, "")]);
-        assert!(matches!(Apt::new(&f).upgrade_all(&NoProgress), Err(Error::Network(_))));
+        assert!(matches!(
+            Apt::new(&f).upgrade_all(&NoProgress),
+            Err(Error::Network(_))
+        ));
         assert!(f.calls()[2].ends_with("install --only-upgrade -y vlc"));
         // An installation that fails for this reason says so.
-        let f = Fake::new("", &[(100, "E: Unable to locate package vlc"), (0, ""), (0, ""), (100, OFFLINE)]);
-        assert!(matches!(Apt::new(&f).install(&["vlc"], &NoProgress), Err(Error::Network(_))));
+        let f = Fake::new(
+            "",
+            &[
+                (100, "E: Unable to locate package vlc"),
+                (0, ""),
+                (0, ""),
+                (100, OFFLINE),
+            ],
+        );
+        assert!(matches!(
+            Apt::new(&f).install(&["vlc"], &NoProgress),
+            Err(Error::Network(_))
+        ));
     }
 
     const REFUSED: &str = "E: Packages need to be removed but remove is disabled.";
@@ -511,20 +701,56 @@ mod tests {
     /// Removing `pulseaudio` was refused, but installing a package that conflicts with it was not.
     #[test]
     fn installing_never_takes_the_desktop_along() {
-        let f = Fake::new("", &[(100, REFUSED), (0, "Remv pulseaudio [1:16]\nInst pipewire-alsa (1.0)\n")]);
-        let e = Apt::new(&f).install(&["pipewire-alsa"], &NoProgress).unwrap_err().to_string();
+        let f = Fake::new(
+            "",
+            &[
+                (100, REFUSED),
+                (0, "Remv pulseaudio [1:16]\nInst pipewire-alsa (1.0)\n"),
+            ],
+        );
+        let e = Apt::new(&f)
+            .install(&["pipewire-alsa"], &NoProgress)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("would remove pulseaudio"), "{e}");
-        assert!(f.calls().len() == 2 && f.calls()[0].contains("APT::Get::Remove=false") && f.calls()[1].starts_with("apt-get --simulate"));
+        assert!(
+            f.calls().len() == 2
+                && f.calls()[0].contains("APT::Get::Remove=false")
+                && f.calls()[1].starts_with("apt-get --simulate")
+        );
         // Other packages may go: many updates replace one by another.
-        let f = Fake::new("", &[(100, REFUSED), (0, "Remv libold [1]\nInst vlc (3)\n"), (0, VLC)]);
+        let f = Fake::new(
+            "",
+            &[
+                (100, REFUSED),
+                (0, "Remv libold [1]\nInst vlc (3)\n"),
+                (0, VLC),
+            ],
+        );
         Apt::new(&f).install(&["vlc"], &NoProgress).unwrap();
         assert!(!f.calls()[2].contains("Remove=false"));
         // The same for updates and for repairs.
         let listing = "vlc/stable 3.1 aarch64 [upgradable from: 3.0]\n";
-        let f = Fake::new(&VLC[3..], &[(0, ""), (0, listing), (100, REFUSED), (0, "Remv xfwm4 [4]\n")]);
-        assert!(Apt::new(&f).upgrade_all(&NoProgress).unwrap_err().to_string().contains("would remove xfwm4"));
+        let f = Fake::new(
+            &VLC[3..],
+            &[
+                (0, ""),
+                (0, listing),
+                (100, REFUSED),
+                (0, "Remv xfwm4 [4]\n"),
+            ],
+        );
+        assert!(Apt::new(&f)
+            .upgrade_all(&NoProgress)
+            .unwrap_err()
+            .to_string()
+            .contains("would remove xfwm4"));
         let f = Fake::new(&HALF[3..], &[(100, REFUSED), (0, "Remv thunar [4]\n")]);
-        assert!(Apt::new(&f).repair().unwrap_err().to_string().contains("would remove thunar"));
+        assert!(Apt::new(&f)
+            .repair()
+            .unwrap_err()
+            .to_string()
+            .contains("would remove thunar"));
     }
 
     #[test]
@@ -532,7 +758,10 @@ mod tests {
         const FULL: &str = "dpkg: error: failed to write (No space left on device)\nE: Sub-process /usr/bin/dpkg returned an error code (1)";
         let f = Fake::new("", &[(100, FULL)]);
         let e = Apt::new(&f).install(&["vlc"], &NoProgress).unwrap_err();
-        assert!(matches!(&e, Error::StorageFull(_)) && e.to_string().contains("full"), "{e}");
+        assert!(
+            matches!(&e, Error::StorageFull(_)) && e.to_string().contains("full"),
+            "{e}"
+        );
     }
 
     #[test]
@@ -545,7 +774,10 @@ mod tests {
         assert_eq!(f.calls().last().unwrap(), "dpkg --configure -a");
         // And if it is not installed, the answer is "cancelled".
         let f = Fake::new("", &[(0, "cancel-half"), (0, ""), (0, "db:")]);
-        assert!(Apt::new(&f).install(&["vlc"], &NoProgress).unwrap_err().is_cancelled());
+        assert!(Apt::new(&f)
+            .install(&["vlc"], &NoProgress)
+            .unwrap_err()
+            .is_cancelled());
         assert_eq!(f.calls().len(), 3);
     }
 
@@ -553,7 +785,9 @@ mod tests {
     fn bad_names_never_reach_apt() {
         let f = Fake::new("", &[]);
         let apt = Apt::new(&f);
-        assert!(apt.install(&["--allow-unauthenticated"], &NoProgress).is_err());
+        assert!(apt
+            .install(&["--allow-unauthenticated"], &NoProgress)
+            .is_err());
         assert!(apt.remove("xfce4").is_err() && apt.remove("a;b").is_err());
         assert!(apt.search("$(id)", 5).is_err());
         assert!(f.calls().is_empty());
@@ -561,9 +795,21 @@ mod tests {
 
     #[test]
     fn search_merges_installed_state() {
-        let f = Fake::new(&VLC[3..], &[(0, "libvlc - library\nvlc - media player\nvlc:arm - dup\nBad Name - x\n")]);
+        let f = Fake::new(
+            &VLC[3..],
+            &[(
+                0,
+                "libvlc - library\nvlc - media player\nvlc:arm - dup\nBad Name - x\n",
+            )],
+        );
         let found = Apt::new(&f).search("vlc", 10).unwrap();
-        assert_eq!(found.iter().map(|p| (p.name.as_str(), p.installed)).collect::<Vec<_>>(), [("vlc", true), ("libvlc", false)]);
+        assert_eq!(
+            found
+                .iter()
+                .map(|p| (p.name.as_str(), p.installed))
+                .collect::<Vec<_>>(),
+            [("vlc", true), ("libvlc", false)]
+        );
         assert_eq!(f.calls()[0], "apt-cache search --names-only -- vlc");
     }
 
@@ -572,7 +818,14 @@ mod tests {
         let listing = "Listing...\nvlc/stable 3.1 aarch64 [upgradable from: 3.0]\nbash/stable 6 aarch64 [upgradable from: 5]\n";
         let f = Fake::new("", &[(0, listing), (0, ""), (0, "")]);
         let up = Apt::new(&f).upgradable().unwrap();
-        assert_eq!(up, [Upgrade { name: "vlc".into(), installed: "3.0".into(), available: "3.1".into() }]);
+        assert_eq!(
+            up,
+            [Upgrade {
+                name: "vlc".into(),
+                installed: "3.0".into(),
+                available: "3.1".into()
+            }]
+        );
     }
 
     #[test]
@@ -605,7 +858,10 @@ mod tests {
 
     #[test]
     fn removal_never_takes_the_desktop_along() {
-        let f = Fake::new("", &[(0, "Reading...\nRemv thunar:arm64 [4]\nRemv gtk3 [3.24]\n")]);
+        let f = Fake::new(
+            "",
+            &[(0, "Reading...\nRemv thunar:arm64 [4]\nRemv gtk3 [3.24]\n")],
+        );
         let e = Apt::new(&f).remove("gtk3").unwrap_err().to_string();
         assert!(e.contains("would also remove thunar"), "{e}");
         assert_eq!(f.calls(), ["apt-get --simulate remove gtk3"]);

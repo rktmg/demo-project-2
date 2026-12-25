@@ -33,7 +33,13 @@ On a Raspberry Pi or another Linux computer connected to the phone by USB:
 
 fn run(args: &[String]) -> Result<()> {
     let rest = args.get(1..).unwrap_or_default();
-    let no_more = |n: usize| if rest.len() > n { Err(Error::Invalid(format!("unexpected argument: {}", rest[n]))) } else { Ok(()) };
+    let no_more = |n: usize| {
+        if rest.len() > n {
+            Err(Error::Invalid(format!("unexpected argument: {}", rest[n])))
+        } else {
+            Ok(())
+        }
+    };
     let command = args.first().map_or("help", String::as_str);
     if command == "pi" {
         no_more(0)?;
@@ -52,7 +58,9 @@ fn run(args: &[String]) -> Result<()> {
         "setup" => return setup::run(&t, setup::Options::parse(rest)?),
         "run" => {
             no_more(1)?;
-            let id = rest.first().ok_or_else(|| Error::Invalid("which app? For example: droiddesk run gimp".into()))?;
+            let id = rest.first().ok_or_else(|| {
+                Error::Invalid("which app? For example: droiddesk run gimp".into())
+            })?;
             return container::run_app(&t, id);
         }
         // Started by the desktop itself.
@@ -74,7 +82,9 @@ fn run(args: &[String]) -> Result<()> {
             Ok(())
         }
         "first-run" => session::first_run(&t),
-        other => Err(Error::Invalid(format!("unknown command: {other}. Try: droiddesk help"))),
+        other => Err(Error::Invalid(format!(
+            "unknown command: {other}. Try: droiddesk help"
+        ))),
     }
 }
 
@@ -82,7 +92,11 @@ fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().collect();
     // TigerVNC runs ~/.vnc/xstartup, a link to this program.
     let as_xstartup = args.first().is_some_and(|a| a.ends_with("xstartup"));
-    let result = if as_xstartup { Termux::detect().and_then(|t| session::vnc_startup(&t)) } else { run(&args[1..]) };
+    let result = if as_xstartup {
+        Termux::detect().and_then(|t| session::vnc_startup(&t))
+    } else {
+        run(&args[1..])
+    };
     match result {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {

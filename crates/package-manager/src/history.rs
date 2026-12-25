@@ -40,14 +40,20 @@ pub fn updates(root: &Path, db: &Database) -> Vec<Change> {
     };
     let text = read().unwrap_or_default();
     let mut changes = parse(&String::from_utf8_lossy(&text));
-    let states = std::fs::read_to_string(root.join("var/lib/apt/extended_states")).unwrap_or_default();
+    let states =
+        std::fs::read_to_string(root.join("var/lib/apt/extended_states")).unwrap_or_default();
     let automatic: HashSet<&str> = states
         .split("\n\n")
         .filter(|s| s.contains("Auto-Installed: 1"))
         .filter_map(|s| s.lines().find_map(|l| l.strip_prefix("Package: ")))
         .collect();
     // Later changes, removals and failures show in the version that is there now.
-    changes.retain(|c| !automatic.contains(c.name.as_str()) && db.get(&c.name).is_some_and(|p| p.version == c.to && !p.core && !p.section.ends_with("libs")));
+    changes.retain(|c| {
+        !automatic.contains(c.name.as_str())
+            && db
+                .get(&c.name)
+                .is_some_and(|p| p.version == c.to && !p.core && !p.section.ends_with("libs"))
+    });
     changes.truncate(LISTED);
     changes
 }
@@ -61,15 +67,29 @@ fn parse(log: &str) -> Vec<Change> {
         } else if let Some(list) = line.strip_prefix("Upgrade: ") {
             // "vlc:arm64 (3.0-1, 3.1-1), htop:arm64 (3.3, 3.4)"
             for item in list.split("), ") {
-                let Some((name, versions)) = item.trim_end_matches(')').split_once(" (") else { continue };
+                let Some((name, versions)) = item.trim_end_matches(')').split_once(" (") else {
+                    continue;
+                };
                 let name = name.split(':').next().unwrap_or(name);
                 let mut versions = versions.split(", ");
-                let (Some(from), Some(to)) = (versions.next(), versions.next()) else { continue };
-                if !is_safe_package_name(name) || is_protected(name) || !is_version(from) || !is_version(to) {
+                let (Some(from), Some(to)) = (versions.next(), versions.next()) else {
+                    continue;
+                };
+                if !is_safe_package_name(name)
+                    || is_protected(name)
+                    || !is_version(from)
+                    || !is_version(to)
+                {
                     continue;
                 }
                 found.retain(|c| c.name != name);
-                found.push(Change { name: name.into(), from: from.into(), to: to.into(), date: date.into(), available: false });
+                found.push(Change {
+                    name: name.into(),
+                    from: from.into(),
+                    to: to.into(),
+                    date: date.into(),
+                    available: false,
+                });
             }
         }
     }
@@ -79,7 +99,11 @@ fn parse(log: &str) -> Vec<Change> {
 
 /// Starts with a digit, so it can never be read as an option.
 fn is_version(text: &str) -> bool {
-    text.len() < 200 && text.starts_with(|c: char| c.is_ascii_digit()) && text.chars().all(|c| c.is_ascii_alphanumeric() || ".+~:-".contains(c))
+    text.len() < 200
+        && text.starts_with(|c: char| c.is_ascii_digit())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".+~:-".contains(c))
 }
 
 impl Apt<'_> {
@@ -109,15 +133,23 @@ impl Apt<'_> {
     /// Puts an earlier version of a package in place.
     pub fn go_back(&self, name: &str, version: &str, progress: &dyn Progress) -> Result<()> {
         if !is_safe_package_name(name) || !is_version(version) {
-            return Err(Error::Invalid(format!("Invalid package version: {name} {version}")));
+            return Err(Error::Invalid(format!(
+                "Invalid package version: {name} {version}"
+            )));
         }
         if is_protected(name) {
-            return Err(Error::Invalid(format!("{name} is required by DroidDesk and is updated with it.")));
+            return Err(Error::Invalid(format!(
+                "{name} is required by DroidDesk and is updated with it."
+            )));
         }
         let wanted = format!("{name}={version}");
         progress.step(0.1, "Downloading the earlier version...");
         // apt compares each file with the checksum in the signed lists. Nothing is changed yet.
-        let fetched = self.change(true, &["install", "--download-only", "--allow-downgrades", "-y"], &[&wanted])?;
+        let fetched = self.change(
+            true,
+            &["install", "--download-only", "--allow-downgrades", "-y"],
+            &[&wanted],
+        )?;
         self.cancelled()?;
         if !fetched.success() {
             log::warn!("{}", fetched.text);
@@ -129,11 +161,20 @@ impl Apt<'_> {
         progress.step(0.5, "Putting the earlier version in place...");
         let output = self.change(true, &["install", "--allow-downgrades", "-y"], &[&wanted])?;
         self.settle()?;
-        if self.runner.database().get(name).is_some_and(|p| p.version == version) {
+        if self
+            .runner
+            .database()
+            .get(name)
+            .is_some_and(|p| p.version == version)
+        {
             return Ok(());
         }
         self.cancelled()?;
-        Err(Error::Command { program: format!("installing {wanted}"), status: output.status.code(), output: output.text })
+        Err(Error::Command {
+            program: format!("installing {wanted}"),
+            status: output.status.code(),
+            output: output.text,
+        })
     }
 }
 
@@ -148,32 +189,70 @@ mod tests {
         Start-Date: 2026-12-20  10:00:00\nUpgrade: vlc:arm64 (3.1-1, 3.2-1), evil:arm64 (--allow, 2), gone:arm64 (1, 2)\nEnd-Date: x\n";
 
     fn change(name: &str, from: &str, to: &str, date: &str) -> Change {
-        Change { name: name.into(), from: from.into(), to: to.into(), date: date.into(), available: false }
+        Change {
+            name: name.into(),
+            from: from.into(),
+            to: to.into(),
+            date: date.into(),
+            available: false,
+        }
     }
 
     fn status(packages: &[(&str, &str)]) -> String {
-        packages.iter().map(|(n, v)| format!("Package: {n}\nStatus: install ok installed\nVersion: {v}\n\n")).collect()
+        packages
+            .iter()
+            .map(|(n, v)| format!("Package: {n}\nStatus: install ok installed\nVersion: {v}\n\n"))
+            .collect()
     }
 
     #[test]
     fn only_updates_in_effect_are_listed() {
         let d = tempfile::tempdir().unwrap();
-        let (log, db) = (d.path().join("var/log/apt/history.log"), d.path().join("status"));
+        let (log, db) = (
+            d.path().join("var/log/apt/history.log"),
+            d.path().join("status"),
+        );
         let states = d.path().join("var/lib/apt/extended_states");
         for f in [&log, &states] {
             std::fs::create_dir_all(f.parent().unwrap()).unwrap();
         }
-        assert!(updates(d.path(), &Database::read(&db, None)).is_empty(), "no log is no history");
+        assert!(
+            updates(d.path(), &Database::read(&db, None)).is_empty(),
+            "no log is no history"
+        );
         std::fs::write(&log, LOG).unwrap();
-        std::fs::write(&db, status(&[("vlc", "3.2-1"), ("htop", "1:3.4"), ("pulseaudio", "2"), ("evil", "2")])).unwrap();
-        let expected = [change("vlc", "3.1-1", "3.2-1", "2026-12-20"), change("htop", "1:3.3~rc1+b2", "1:3.4", "2026-12-10")];
+        std::fs::write(
+            &db,
+            status(&[
+                ("vlc", "3.2-1"),
+                ("htop", "1:3.4"),
+                ("pulseaudio", "2"),
+                ("evil", "2"),
+            ]),
+        )
+        .unwrap();
+        let expected = [
+            change("vlc", "3.1-1", "3.2-1", "2026-12-20"),
+            change("htop", "1:3.3~rc1+b2", "1:3.4", "2026-12-10"),
+        ];
         assert_eq!(updates(d.path(), &Database::read(&db, None)), expected);
         // Not the parts that others are built on.
         std::fs::write(&states, "Package: vlc\nArchitecture: arm64\nAuto-Installed: 1\n\nPackage: htop\nAuto-Installed: 0\n").unwrap();
         assert_eq!(updates(d.path(), &Database::read(&db, None)), expected[1..]);
-        for mark in ["Essential: yes", "Priority: required", "Section: universe/libs"] {
-            std::fs::write(&db, status(&[("htop", "1:3.4")]).replace("Version", &format!("{mark}\nVersion"))).unwrap();
-            assert!(updates(d.path(), &Database::read(&db, None)).is_empty(), "{mark}");
+        for mark in [
+            "Essential: yes",
+            "Priority: required",
+            "Section: universe/libs",
+        ] {
+            std::fs::write(
+                &db,
+                status(&[("htop", "1:3.4")]).replace("Version", &format!("{mark}\nVersion")),
+            )
+            .unwrap();
+            assert!(
+                updates(d.path(), &Database::read(&db, None)).is_empty(),
+                "{mark}"
+            );
         }
         std::fs::remove_file(&states).unwrap();
         // Went back already.
@@ -185,28 +264,69 @@ mod tests {
     fn the_way_back_needs_the_real_package() {
         let madison = "       vlc |      3.2-1 | http://x noble-updates/universe arm64 Packages\n       vlc |      3.1-1 | http://x noble/universe arm64 Packages\n      htop |  1:3.4 | http://x noble/main arm64 Packages\n      htop | 1:3.3 | http://x noble/main Sources\n";
         let f = Fake::new("", &[(0, madison)]);
-        let mut list = [change("vlc", "3.1-1", "3.2-1", ""), change("htop", "1:3.3", "1:3.4", "")];
+        let mut list = [
+            change("vlc", "3.1-1", "3.2-1", ""),
+            change("htop", "1:3.3", "1:3.4", ""),
+        ];
         Apt::new(&f).mark_available(&mut list).unwrap();
-        assert_eq!(list.map(|c| c.available), [true, false], "sources are not a package");
+        assert_eq!(
+            list.map(|c| c.available),
+            [true, false],
+            "sources are not a package"
+        );
         assert_eq!(f.calls(), ["apt-cache madison vlc htop"]);
 
         // The download fails: nothing else is run.
-        let f = Fake::new(&status(&[("vlc", "3.2-1")]), &[(100, "E: Version '3.1-1' for 'vlc' was not found")]);
-        let e = Apt::new(&f).go_back("vlc", "3.1-1", &NoProgress).unwrap_err().to_string();
-        assert!(e.contains("Nothing was changed") && f.calls().len() == 1, "{e} {:?}", f.calls());
+        let f = Fake::new(
+            &status(&[("vlc", "3.2-1")]),
+            &[(100, "E: Version '3.1-1' for 'vlc' was not found")],
+        );
+        let e = Apt::new(&f)
+            .go_back("vlc", "3.1-1", &NoProgress)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("Nothing was changed") && f.calls().len() == 1,
+            "{e} {:?}",
+            f.calls()
+        );
         assert!(f.calls()[0].ends_with("install --download-only --allow-downgrades -y vlc=3.1-1"));
 
-        let f = Fake::new(&status(&[("vlc", "3.2-1")]), &[(100, "The following packages have unmet dependencies:")]);
-        assert!(Apt::new(&f).go_back("vlc", "3.1-1", &NoProgress).unwrap_err().to_string().contains("does not fit"));
+        let f = Fake::new(
+            &status(&[("vlc", "3.2-1")]),
+            &[(100, "The following packages have unmet dependencies:")],
+        );
+        assert!(Apt::new(&f)
+            .go_back("vlc", "3.1-1", &NoProgress)
+            .unwrap_err()
+            .to_string()
+            .contains("does not fit"));
 
-        let f = Fake::new(&status(&[("vlc", "3.2-1")]), &[(0, ""), (0, "db:Package: vlc\nStatus: install ok installed\nVersion: 3.1-1\n")]);
+        let f = Fake::new(
+            &status(&[("vlc", "3.2-1")]),
+            &[
+                (0, ""),
+                (
+                    0,
+                    "db:Package: vlc\nStatus: install ok installed\nVersion: 3.1-1\n",
+                ),
+            ],
+        );
         Apt::new(&f).go_back("vlc", "3.1-1", &NoProgress).unwrap();
         // apt says yes, but the version is still the other one.
         let f = Fake::new(&status(&[("vlc", "3.2-1")]), &[(0, ""), (0, "")]);
         assert!(Apt::new(&f).go_back("vlc", "3.1-1", &NoProgress).is_err());
-        for (name, version) in [("vlc", "--force"), ("vlc", "1 2"), ("-x", "1"), ("pulseaudio", "1")] {
+        for (name, version) in [
+            ("vlc", "--force"),
+            ("vlc", "1 2"),
+            ("-x", "1"),
+            ("pulseaudio", "1"),
+        ] {
             let f = Fake::new("", &[]);
-            assert!(Apt::new(&f).go_back(name, version, &NoProgress).is_err() && f.calls().is_empty(), "{name} {version}");
+            assert!(
+                Apt::new(&f).go_back(name, version, &NoProgress).is_err() && f.calls().is_empty(),
+                "{name} {version}"
+            );
         }
     }
 }

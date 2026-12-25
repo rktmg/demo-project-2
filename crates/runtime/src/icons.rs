@@ -25,8 +25,17 @@ pub struct IconFinder<'a> {
 
 impl IconFinder<'_> {
     pub fn find(&self, db: &Database, package: &str, names: &[&str]) -> Option<Icon> {
-        let own: Vec<String> = self.usr.iter().flat_map(|usr| self.entry_icons(usr, db, package)).collect();
-        if let Some(icon) = self.usr.iter().flat_map(|usr| own.iter().filter_map(|n| local(usr, n))).next() {
+        let own: Vec<String> = self
+            .usr
+            .iter()
+            .flat_map(|usr| self.entry_icons(usr, db, package))
+            .collect();
+        if let Some(icon) = self
+            .usr
+            .iter()
+            .flat_map(|usr| own.iter().filter_map(|n| local(usr, n)))
+            .next()
+        {
             return Some(icon);
         }
         let found = names
@@ -55,7 +64,11 @@ impl IconFinder<'_> {
         }
         let fresh_miss = std::fs::metadata(&miss)
             .and_then(|m| m.modified())
-            .is_ok_and(|t| SystemTime::now().duration_since(t).is_ok_and(|age| age < MISS_TTL));
+            .is_ok_and(|t| {
+                SystemTime::now()
+                    .duration_since(t)
+                    .is_ok_and(|age| age < MISS_TTL)
+            });
         if fresh_miss {
             return None;
         }
@@ -79,7 +92,9 @@ impl IconFinder<'_> {
 
 /// Maps `/usr/...` or Termux's prefix onto the real directory.
 fn under_usr(usr: &Path, path: &str) -> Option<PathBuf> {
-    path.split_once("/usr/").map(|(_, rest)| usr.join(rest)).filter(|p| !p.components().any(|c| c.as_os_str() == ".."))
+    path.split_once("/usr/")
+        .map(|(_, rest)| usr.join(rest))
+        .filter(|p| !p.components().any(|c| c.as_os_str() == ".."))
 }
 
 fn local(usr: &Path, name: &str) -> Option<Icon> {
@@ -90,15 +105,28 @@ fn local(usr: &Path, name: &str) -> Option<Icon> {
         for theme in ["hicolor", "Papirus", "Adwaita"] {
             for size in ["256x256", "128x128", "96x96", "64x64", "48x48", "scalable"] {
                 for ext in ["png", "svg"] {
-                    candidates.push(usr.join(format!("share/icons/{theme}/{size}/apps/{name}.{ext}")));
+                    candidates
+                        .push(usr.join(format!("share/icons/{theme}/{size}/apps/{name}.{ext}")));
                 }
             }
         }
-        candidates.extend(["png", "svg"].map(|ext| usr.join(format!("share/pixmaps/{name}.{ext}"))));
+        candidates
+            .extend(["png", "svg"].map(|ext| usr.join(format!("share/pixmaps/{name}.{ext}"))));
     }
-    let file = candidates.into_iter().find(|f| std::fs::metadata(f).is_ok_and(|m| m.is_file() && (1..2_000_000).contains(&m.len())))?;
+    let file = candidates.into_iter().find(|f| {
+        std::fs::metadata(f).is_ok_and(|m| m.is_file() && (1..2_000_000).contains(&m.len()))
+    })?;
     let data = std::fs::read(&file).ok()?;
-    Some(if file.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")) { Icon::Svg(data) } else { Icon::Png(data) })
+    Some(
+        if file
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+        {
+            Icon::Svg(data)
+        } else {
+            Icon::Png(data)
+        },
+    )
 }
 
 #[cfg(test)]
@@ -111,16 +139,34 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let usr = d.path().join("usr");
         let info = d.path().join("info");
-        write(&info.join("gimp.list"), "/data/data/com.termux/files/usr/share/applications/gimp.desktop\n").unwrap();
-        write(&usr.join("share/applications/gimp.desktop"), "[Desktop Entry]\nIcon=gimp\n").unwrap();
+        write(
+            &info.join("gimp.list"),
+            "/data/data/com.termux/files/usr/share/applications/gimp.desktop\n",
+        )
+        .unwrap();
+        write(
+            &usr.join("share/applications/gimp.desktop"),
+            "[Desktop Entry]\nIcon=gimp\n",
+        )
+        .unwrap();
         write(&usr.join("share/icons/hicolor/64x64/apps/gimp.png"), "PNG").unwrap();
         let db = Database::read(Path::new("/nonexistent"), Some(info));
         let http = Http::insecure_for_tests();
-        let finder = IconFinder { usr: Some(usr), cache: d.path().join("cache"), http: &http };
-        assert_eq!(finder.find(&db, "gimp", &[]), Some(Icon::Png(b"PNG".to_vec())));
+        let finder = IconFinder {
+            usr: Some(usr),
+            cache: d.path().join("cache"),
+            http: &http,
+        };
+        assert_eq!(
+            finder.find(&db, "gimp", &[]),
+            Some(Icon::Png(b"PNG".to_vec()))
+        );
         write(&d.path().join("cache/vlc.svg"), "<svg/>").unwrap();
         write(&d.path().join("cache/nothing.miss"), "").unwrap();
-        assert_eq!(finder.find(&db, "vlc", &["nothing"]), Some(Icon::Svg(b"<svg/>".to_vec())));
+        assert_eq!(
+            finder.find(&db, "vlc", &["nothing"]),
+            Some(Icon::Svg(b"<svg/>".to_vec()))
+        );
         assert_eq!(finder.find(&db, "nothing", &["../../etc/passwd"]), None);
         assert_eq!(under_usr(Path::new("/u"), "/usr/../../etc/shadow"), None);
     }

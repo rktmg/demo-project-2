@@ -29,7 +29,10 @@ pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
 }
 
 fn logo(app: &mut App, ui: &mut Ui, size: f32) {
-    if let Some(id) = app.images.get(ui.ctx(), "logo", || Some(Icon::Png(LOGO.to_vec()))) {
+    if let Some(id) = app
+        .images
+        .get(ui.ctx(), "logo", || Some(Icon::Png(LOGO.to_vec())))
+    {
         widgets::picture(ui, id, size);
     }
 }
@@ -39,13 +42,43 @@ fn welcome(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Act
         ui.add_space(36.0);
         logo(app, ui, 88.0);
         ui.add_space(12.0);
-        widgets::heading(ui, RichText::new("Your desktop.\nNow on Android.").size(34.0), 1);
-        widgets::wrapped(ui, RichText::new("A complete Linux desktop that runs locally on your phone.").size(16.0).color(p.muted));
+        widgets::heading(
+            ui,
+            RichText::new("Your desktop.\nNow on Android.").size(34.0),
+            1,
+        );
+        widgets::wrapped(
+            ui,
+            RichText::new("A complete Linux desktop that runs locally on your phone.")
+                .size(16.0)
+                .color(p.muted),
+        );
         ui.add_space(16.0);
         widgets::list(ui, p, |ui| {
-            widgets::row(ui, p, Lead::Icon(icon::DESKTOP, PRIMARY), "A real desktop", "Windows, files, terminal, browser", Trail::None);
-            widgets::row(ui, p, Lead::Icon(icon::GRAPHICS_CARD, WARNING), "Fits your GPU", m.gpu, Trail::None);
-            widgets::row(ui, p, Lead::Icon(icon::SHIELD_CHECK, SUCCESS), "Private and local", "Everything stays on this phone", Trail::None);
+            widgets::row(
+                ui,
+                p,
+                Lead::Icon(icon::DESKTOP, PRIMARY),
+                "A real desktop",
+                "Windows, files, terminal, browser",
+                Trail::None,
+            );
+            widgets::row(
+                ui,
+                p,
+                Lead::Icon(icon::GRAPHICS_CARD, WARNING),
+                "Fits your GPU",
+                m.gpu,
+                Trail::None,
+            );
+            widgets::row(
+                ui,
+                p,
+                Lead::Icon(icon::SHIELD_CHECK, SUCCESS),
+                "Private and local",
+                "Everything stays on this phone",
+                Trail::None,
+            );
         });
         ui.add_space(20.0);
         if widgets::button(ui, p, "Set up desktop", Kind::Primary, true).clicked() {
@@ -61,7 +94,11 @@ fn welcome(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Act
 /// Never answered by itself: a Linux system with the user's files is at stake.
 pub fn question(ctx: &egui::Context, p: &Palette, actions: &mut Actions) {
     crate::app::sheet(ctx, "setup-question", |ui| {
-        widgets::heading(ui, RichText::new("Keep the old Linux system?").size(20.0), 1);
+        widgets::heading(
+            ui,
+            RichText::new("Keep the old Linux system?").size(20.0),
+            1,
+        );
         let text = "There is a Linux system on this phone that cannot be started. It may contain your files, so nothing was changed. \
                     DroidDesk can keep it under another name and install a new one. You can put it back or delete it later under Settings, Storage.";
         widgets::wrapped(ui, RichText::new(text).size(15.0).color(p.muted));
@@ -96,7 +133,16 @@ fn options(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Act
             widgets::section(ui, p, "Your phone is rooted");
             widgets::list(ui, p, |ui| {
                 let hint = "Full Ubuntu or Kali system instead of the app-private one";
-                if widgets::row(ui, p, Lead::Icon(icon::HASH, WARNING), "Use root", hint, Trail::Switch(app.use_root)).clicked() {
+                if widgets::row(
+                    ui,
+                    p,
+                    Lead::Icon(icon::HASH, WARNING),
+                    "Use root",
+                    hint,
+                    Trail::Switch(app.use_root),
+                )
+                .clicked()
+                {
                     app.use_root = !app.use_root;
                 }
             });
@@ -109,7 +155,15 @@ fn options(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Act
         }
         if rooted {
             widgets::section(ui, p, "System");
-            if let Some(d) = widgets::segmented(ui, p, app.distro, &[(Distro::Ubuntu, "Ubuntu 24.04"), (Distro::Kali, "Kali Linux")]) {
+            if let Some(d) = widgets::segmented(
+                ui,
+                p,
+                app.distro,
+                &[
+                    (Distro::Ubuntu, "Ubuntu 24.04"),
+                    (Distro::Kali, "Kali Linux"),
+                ],
+            ) {
                 app.distro = d;
             }
         }
@@ -118,15 +172,47 @@ fn options(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Act
         if !rooted {
             widgets::section(ui, p, "You will get");
             widgets::list(ui, p, |ui| {
-                widgets::row(ui, p, Lead::Icon(icon::DESKTOP, PRIMARY), &format!("{} desktop", app.desktop.label()), "Terminal, files, text editor", Trail::None);
-                widgets::row(ui, p, Lead::Icon(icon::WRENCH, SUCCESS), "Essential tools", "Git, Python, Clang, SSH, curl, htop", Trail::None);
-                widgets::row(ui, p, Lead::Icon(icon::GRAPHICS_CARD, WARNING), "Graphics", m.gpu, Trail::None);
+                widgets::row(
+                    ui,
+                    p,
+                    Lead::Icon(icon::DESKTOP, PRIMARY),
+                    &format!("{} desktop", app.desktop.label()),
+                    "Terminal, files, text editor",
+                    Trail::None,
+                );
+                widgets::row(
+                    ui,
+                    p,
+                    Lead::Icon(icon::WRENCH, SUCCESS),
+                    "Essential tools",
+                    "Git, Python, Clang, SSH, curl, htop",
+                    Trail::None,
+                );
+                widgets::row(
+                    ui,
+                    p,
+                    Lead::Icon(icon::GRAPHICS_CARD, WARNING),
+                    "Graphics",
+                    m.gpu,
+                    Trail::None,
+                );
             });
         }
         ui.add_space(8.0);
-        let free = storage::device_space(&app.engine.platform().paths().files).map(|s| s.0).unwrap_or(0);
+        let free = storage::device_space(&app.engine.platform().paths().files)
+            .map(|s| s.0)
+            .unwrap_or(0);
         if free > 0 && free < WANTED {
-            note(ui, WARNING, icon::WARNING, &format!("Only {} free. The setup may need up to {}.", format_bytes(free), format_bytes(WANTED)));
+            note(
+                ui,
+                WARNING,
+                icon::WARNING,
+                &format!(
+                    "Only {} free. The setup may need up to {}.",
+                    format_bytes(free),
+                    format_bytes(WANTED)
+                ),
+            );
         }
         if m.existing == State::Ready {
             note(ui, SUCCESS, icon::INFO, "There is a Linux system on this phone already. The setup continues in it and keeps your files.");
@@ -135,14 +221,25 @@ fn options(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Act
         ui.add_space(12.0);
         if widgets::button(ui, p, "Install", Kind::Primary, true).clicked() {
             let (use_root, distro, desktop) = (rooted, app.distro, app.desktop);
-            actions.push(Box::new(move |a| a.engine.start_setup(use_root, distro, desktop)));
+            actions.push(Box::new(move |a| {
+                a.engine.start_setup(use_root, distro, desktop)
+            }));
         }
     });
 }
 
 /// The four desktops, with what to know about the chosen one.
 pub fn choose_desktop(app: &mut App, ui: &mut Ui, p: &Palette) {
-    let choices = DesktopEnv::ALL.map(|d| (d, if d == DesktopEnv::Kde { "KDE" } else { d.label() }));
+    let choices = DesktopEnv::ALL.map(|d| {
+        (
+            d,
+            if d == DesktopEnv::Kde {
+                "KDE"
+            } else {
+                d.label()
+            },
+        )
+    });
     if let Some(d) = widgets::segmented(ui, p, app.desktop, &choices) {
         app.desktop = d;
     }
@@ -188,8 +285,16 @@ fn failed(ui: &mut Ui, p: &Palette, error: &str, log: &str, actions: &mut Action
         widgets::glyph(ui, icon::WARNING_CIRCLE, 26.0, ERROR);
         widgets::heading(ui, RichText::new("Setup failed").size(26.0).color(ERROR), 1);
     });
-    widgets::wrapped(ui, RichText::new(droiddesk_core::text::tail(error, 500)).size(15.0));
-    widgets::wrapped(ui, RichText::new("Finished steps are kept. Trying again continues where it stopped.").size(14.0).color(p.muted));
+    widgets::wrapped(
+        ui,
+        RichText::new(droiddesk_core::text::tail(error, 500)).size(15.0),
+    );
+    widgets::wrapped(
+        ui,
+        RichText::new("Finished steps are kept. Trying again continues where it stopped.")
+            .size(14.0)
+            .color(p.muted),
+    );
     ui.add_space(8.0);
     let height = (ui.available_height() - 210.0).max(100.0);
     widgets::log_view(ui, p, log, height);

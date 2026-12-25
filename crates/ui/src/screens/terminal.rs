@@ -18,21 +18,34 @@ pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
                 let text = m.terminal.log.as_str().to_owned();
                 actions.push(Box::new(move |a| {
                     a.copied = Some(text);
-                    a.engine.notify(droiddesk_runtime::model::Tone::Info, "Terminal output copied");
+                    a.engine.notify(
+                        droiddesk_runtime::model::Tone::Info,
+                        "Terminal output copied",
+                    );
                 }));
             }
-            if m.terminal.running && widgets::pill(ui, "Stop", "Stop command", ERROR, true).clicked() {
+            if m.terminal.running
+                && widgets::pill(ui, "Stop", "Stop command", ERROR, true).clicked()
+            {
                 actions.push(Box::new(|a| a.engine.terminal_interrupt()));
             }
         });
     });
     let text = m.terminal.log.as_str();
-    let text = if text.is_empty() { "Type a command below. While a command runs, your input goes to it, for example to answer a [Y/n] question." } else { text };
+    let text = if text.is_empty() {
+        "Type a command below. While a command runs, your input goes to it, for example to answer a [Y/n] question."
+    } else {
+        text
+    };
     widgets::log_view(ui, p, text, (ui.available_height() - 88.0).max(80.0));
     ui.horizontal(|ui| {
         let width = ui.available_width() - 56.0;
         let field = ui.allocate_ui(egui::vec2(width, 48.0), |ui| {
-            let hint = if m.terminal.running { "Input for the running command" } else { "Command" };
+            let hint = if m.terminal.running {
+                "Input for the running command"
+            } else {
+                "Command"
+            };
             widgets::text_field(ui, p, &mut app.command, hint, true)
         });
         let field = field.inner;

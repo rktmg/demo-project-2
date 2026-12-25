@@ -6,7 +6,8 @@
 use droiddesk_core::{fsutil, AppPaths, Error, IoContext, Result};
 use droiddesk_security as security;
 use rustix::net::{
-    recvmsg, sendmsg, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer, SendAncillaryMessage, SendFlags,
+    recvmsg, sendmsg, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer,
+    SendAncillaryMessage, SendFlags,
 };
 use std::io::{IoSlice, IoSliceMut};
 use std::mem::MaybeUninit;
@@ -52,7 +53,13 @@ fn reply(stream: &UnixStream, status: u8, fds: &[OwnedFd]) -> Result<()> {
     if !borrowed.is_empty() && !control.push(SendAncillaryMessage::ScmRights(&borrowed)) {
         return Err(Error::other("too many descriptors"));
     }
-    sendmsg(stream, &[IoSlice::new(&data)], &mut control, SendFlags::NOSIGNAL).map_err(errno("send X11 connection"))?;
+    sendmsg(
+        stream,
+        &[IoSlice::new(&data)],
+        &mut control,
+        SendFlags::NOSIGNAL,
+    )
+    .map_err(errno("send X11 connection"))?;
     Ok(())
 }
 
@@ -60,7 +67,8 @@ fn reply(stream: &UnixStream, status: u8, fds: &[OwnedFd]) -> Result<()> {
 pub fn serve(listener: &UnixListener, mut connect: impl FnMut() -> Option<Result<Vec<OwnedFd>>>) {
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
-        let trusted = security::peer(&stream).is_ok_and(|p| security::is_trusted_peer(p, security::own_uid(), false));
+        let trusted = security::peer(&stream)
+            .is_ok_and(|p| security::is_trusted_peer(p, security::own_uid(), false));
         if !trusted {
             log::warn!("refused a foreign X11 control client");
             continue;
@@ -85,25 +93,45 @@ pub fn request(paths: &AppPaths, limit: Duration) -> Result<Connection> {
     let stream = loop {
         match UnixStream::connect(socket_path(paths)) {
             Ok(s) => break s,
-            Err(e) if Instant::now() >= deadline => return Err(Error::io("the X11 service did not start", e)),
+            Err(e) if Instant::now() >= deadline => {
+                return Err(Error::io("the X11 service did not start", e))
+            }
             Err(_) => std::thread::sleep(Duration::from_millis(30)),
         }
     };
-    stream.set_read_timeout(Some(limit)).context("set timeout")?;
+    stream
+        .set_read_timeout(Some(limit))
+        .context("set timeout")?;
     let mut data = [0u8; 5];
     let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(MAX_FDS))];
     let mut control = RecvAncillaryBuffer::new(&mut space);
-    let got = recvmsg(&stream, &mut [IoSliceMut::new(&mut data)], &mut control, RecvFlags::CMSG_CLOEXEC)
-        .map_err(errno("receive X11 connection"))?;
+    let got = recvmsg(
+        &stream,
+        &mut [IoSliceMut::new(&mut data)],
+        &mut control,
+        RecvFlags::CMSG_CLOEXEC,
+    )
+    .map_err(errno("receive X11 connection"))?;
     let fds: Vec<OwnedFd> = control
         .drain()
-        .filter_map(|m| if let RecvAncillaryMessage::ScmRights(fds) = m { Some(fds) } else { None })
+        .filter_map(|m| {
+            if let RecvAncillaryMessage::ScmRights(fds) = m {
+                Some(fds)
+            } else {
+                None
+            }
+        })
         .flatten()
         .collect();
     if got.bytes != data.len() || data[0] != OK || fds.is_empty() {
-        return Err(Error::other("The X11 service could not start the native server"));
+        return Err(Error::other(
+            "The X11 service could not start the native server",
+        ));
     }
-    Ok(Connection { server_pid: i32::from_le_bytes([data[1], data[2], data[3], data[4]]), fds })
+    Ok(Connection {
+        server_pid: i32::from_le_bytes([data[1], data[2], data[3], data[4]]),
+        fds,
+    })
 }
 
 #[cfg(test)]
@@ -135,10 +163,16 @@ mod tests {
         let c = request(&p, Duration::from_secs(2)).unwrap();
         assert_eq!(c.server_pid, std::process::id() as i32);
         let mut text = String::new();
-        UnixStream::from(c.fds.into_iter().next().unwrap()).read_to_string(&mut text).unwrap();
+        UnixStream::from(c.fds.into_iter().next().unwrap())
+            .read_to_string(&mut text)
+            .unwrap();
         assert_eq!(text, "X11!");
         let _ = request(&p, Duration::from_millis(300));
         server.join().unwrap();
-        assert!(request(&AppPaths::new("/nonexistent", "/", "/"), Duration::from_millis(50)).is_err());
+        assert!(request(
+            &AppPaths::new("/nonexistent", "/", "/"),
+            Duration::from_millis(50)
+        )
+        .is_err());
     }
 }

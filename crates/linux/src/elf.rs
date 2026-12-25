@@ -22,7 +22,10 @@ fn u32_at(b: &[u8], at: usize) -> Option<u32> {
     b.get(at..at + 4)?.try_into().ok().map(u32::from_le_bytes)
 }
 fn u64_at(b: &[u8], at: usize) -> Option<u64> {
-    b.get(at..at.checked_add(8)?)?.try_into().ok().map(u64::from_le_bytes)
+    b.get(at..at.checked_add(8)?)?
+        .try_into()
+        .ok()
+        .map(u64::from_le_bytes)
 }
 fn usize_at(b: &[u8], at: usize) -> Option<usize> {
     usize::try_from(u64_at(b, at)?).ok()
@@ -49,7 +52,12 @@ fn segments(b: &[u8]) -> Option<Vec<Segment>> {
     (0..count)
         .map(|i| {
             let at = phoff.checked_add(i * entsize)?;
-            Some(Segment { kind: u32_at(b, at)?, offset: usize_at(b, at + 8)?, vaddr: u64_at(b, at + 16)?, filesz: usize_at(b, at + 32)? })
+            Some(Segment {
+                kind: u32_at(b, at)?,
+                offset: usize_at(b, at + 8)?,
+                vaddr: u64_at(b, at + 16)?,
+                filesz: usize_at(b, at + 32)?,
+            })
         })
         .collect()
 }
@@ -74,7 +82,9 @@ fn library_paths(b: &[u8]) -> Option<Vec<(usize, usize)>> {
     let load = segments
         .iter()
         .find(|s| s.kind == PT_LOAD && strtab >= s.vaddr && strtab - s.vaddr < s.filesz as u64)?;
-    let table = load.offset.checked_add(usize::try_from(strtab - load.vaddr).ok()?)?;
+    let table = load
+        .offset
+        .checked_add(usize::try_from(strtab - load.vaddr).ok()?)?;
     let end = table.checked_add(strsz)?.min(b.len());
     Some(
         offsets
@@ -114,7 +124,9 @@ pub fn patch_bytes(bytes: &mut [u8], new_lib: &str, in_lib_dir: bool) -> bool {
     };
     let mut changed = false;
     for (start, len) in library_paths(bytes).unwrap_or_default() {
-        let Ok(current) = std::str::from_utf8(&bytes[start..start + len]) else { continue };
+        let Ok(current) = std::str::from_utf8(&bytes[start..start + len]) else {
+            continue;
+        };
         if !current.contains(&old) {
             continue;
         }
@@ -136,7 +148,11 @@ pub fn patch_file(path: &Path, new_lib: &Path) -> Result<bool> {
     }
     drop(file);
     let mut bytes = std::fs::read(path).context(format!("read {}", path.display()))?;
-    if !patch_bytes(&mut bytes, &new_lib.to_string_lossy(), path.parent() == Some(new_lib)) {
+    if !patch_bytes(
+        &mut bytes,
+        &new_lib.to_string_lossy(),
+        path.parent() == Some(new_lib),
+    ) {
         return Ok(false);
     }
     fsutil::replace_contents(path, &bytes)?;
@@ -173,14 +189,22 @@ pub(crate) mod tests {
         b[54..56].copy_from_slice(&56u16.to_le_bytes());
         b[56..58].copy_from_slice(&2u16.to_le_bytes());
         let total = strtab + strings.len();
-        for (i, (kind, off, size)) in [(PT_LOAD, 0usize, total), (PT_DYNAMIC, dynamic, 64)].into_iter().enumerate() {
+        for (i, (kind, off, size)) in [(PT_LOAD, 0usize, total), (PT_DYNAMIC, dynamic, 64)]
+            .into_iter()
+            .enumerate()
+        {
             let at = 64 + i * 56;
             b[at..at + 4].copy_from_slice(&kind.to_le_bytes());
             b[at + 8..at + 16].copy_from_slice(&(off as u64).to_le_bytes());
             b[at + 16..at + 24].copy_from_slice(&(vbase + off as u64).to_le_bytes());
             b[at + 32..at + 40].copy_from_slice(&(size as u64).to_le_bytes());
         }
-        for (tag, val) in [(DT_STRTAB, vbase + strtab as u64), (DT_STRSZ, strings.len() as u64), (DT_RUNPATH, 1), (DT_NULL, 0)] {
+        for (tag, val) in [
+            (DT_STRTAB, vbase + strtab as u64),
+            (DT_STRSZ, strings.len() as u64),
+            (DT_RUNPATH, 1),
+            (DT_NULL, 0),
+        ] {
             b.extend_from_slice(&tag.to_le_bytes());
             b.extend_from_slice(&val.to_le_bytes());
         }
@@ -196,7 +220,10 @@ pub(crate) mod tests {
         assert!(patch_bytes(&mut b, lib, true));
         assert_eq!(runpaths(&b), ["${ORIGIN}"]);
         assert_eq!(b.len(), len);
-        assert!(b.windows(9).any(|w| w == b"\0libc.so\0"), "neighbouring strings must survive");
+        assert!(
+            b.windows(9).any(|w| w == b"\0libc.so\0"),
+            "neighbouring strings must survive"
+        );
         let mut b = sample("/data/data/com.termux/files/usr/lib");
         assert!(patch_bytes(&mut b, lib, false));
         assert_eq!(runpaths(&b), ["${ORIGIN}/../lib"]);
@@ -204,10 +231,14 @@ pub(crate) mod tests {
 
     #[test]
     fn combined_and_short_paths() {
-        let mut b = sample("/data/data/com.termux/files/usr/lib/dri:/data/data/com.termux/files/usr/lib");
+        let mut b =
+            sample("/data/data/com.termux/files/usr/lib/dri:/data/data/com.termux/files/usr/lib");
         assert!(patch_bytes(&mut b, "/f/usr/lib", false));
         assert_eq!(runpaths(&b), ["${ORIGIN}:/f/usr/lib"]);
-        assert!(!patch_bytes(&mut b, "/f/usr/lib", false), "second pass changes nothing");
+        assert!(
+            !patch_bytes(&mut b, "/f/usr/lib", false),
+            "second pass changes nothing"
+        );
     }
 
     #[test]
@@ -226,13 +257,24 @@ pub(crate) mod tests {
 
     #[test]
     fn real_bootstrap_binaries() {
-        let zip = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/bootstrap-aarch64.zip");
+        let zip = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/bootstrap-aarch64.zip"
+        );
         let mut zip = zip::ZipArchive::new(std::fs::File::open(zip).unwrap()).unwrap();
         for name in ["bin/bash", "bin/dpkg", "bin/apt"] {
             let mut bytes = vec![];
             zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
-            assert_eq!(runpaths(&bytes), ["/data/data/com.termux/files/usr/lib"], "{name}");
-            assert!(patch_bytes(&mut bytes, "/data/user/0/com.orailnoor.droiddesk/files/usr/lib", false));
+            assert_eq!(
+                runpaths(&bytes),
+                ["/data/data/com.termux/files/usr/lib"],
+                "{name}"
+            );
+            assert!(patch_bytes(
+                &mut bytes,
+                "/data/user/0/com.orailnoor.droiddesk/files/usr/lib",
+                false
+            ));
             assert_eq!(runpaths(&bytes), ["${ORIGIN}/../lib"]);
         }
     }

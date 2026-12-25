@@ -9,7 +9,10 @@
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Edit {
     /// Remove characters before the cursor, then type.
-    Type { back: usize, text: String },
+    Type {
+        back: usize,
+        text: String,
+    },
     Enter,
     DeleteForward,
     Left,
@@ -28,7 +31,13 @@ pub struct Ime {
 
 impl Default for Ime {
     fn default() -> Self {
-        Self { composing: String::new(), batch: 0, cursor: 1, requested: None, reset_cursor: false }
+        Self {
+            composing: String::new(),
+            batch: 0,
+            cursor: 1,
+            requested: None,
+            reset_cursor: false,
+        }
     }
 }
 
@@ -66,8 +75,17 @@ impl Ime {
     }
 
     fn replace(&mut self, text: &str) -> Edit {
-        let common: usize = self.composing.chars().zip(text.chars()).take_while(|(a, b)| a == b).map(|(a, _)| a.len_utf8()).sum();
-        Edit::Type { back: self.composing[common..].chars().count(), text: text[common..].to_owned() }
+        let common: usize = self
+            .composing
+            .chars()
+            .zip(text.chars())
+            .take_while(|(a, b)| a == b)
+            .map(|(a, _)| a.len_utf8())
+            .sum();
+        Edit::Type {
+            back: self.composing[common..].chars().count(),
+            text: text[common..].to_owned(),
+        }
     }
 
     pub fn compose(&mut self, text: &str) -> Edit {
@@ -83,11 +101,16 @@ impl Ime {
             return (Edit::Enter, vec![]);
         }
         if new_cursor > 0 {
-            self.cursor = (new_cursor - 1 + self.cursor + text.encode_utf16().count() as i32).max(1);
+            self.cursor =
+                (new_cursor - 1 + self.cursor + text.encode_utf16().count() as i32).max(1);
         } else {
             self.reset_cursor = true;
         }
-        let report = if self.batch == 0 { self.report() } else { vec![] };
+        let report = if self.batch == 0 {
+            self.report()
+        } else {
+            vec![]
+        };
         let edit = self.replace(text);
         self.composing.clear();
         (edit, report)
@@ -112,7 +135,10 @@ impl Ime {
         }
         let mut out = vec![];
         if before > 0 {
-            out.push(Edit::Type { back: before as usize, text: String::new() });
+            out.push(Edit::Type {
+                back: before as usize,
+                text: String::new(),
+            });
         }
         out.extend((0..after).map(|_| Edit::DeleteForward));
         out
@@ -141,7 +167,10 @@ mod tests {
     use super::*;
 
     fn ty(back: usize, text: &str) -> Edit {
-        Edit::Type { back, text: text.into() }
+        Edit::Type {
+            back,
+            text: text.into(),
+        }
     }
 
     /// Applies edits to a real text field with the cursor at the end.
@@ -185,7 +214,11 @@ mod tests {
         assert_eq!(i.commit("c", 1).1, [0; 0]);
         assert_eq!(i.end_batch(), (true, vec![]));
         assert_eq!(i.end_batch(), (false, vec![4]));
-        assert_eq!(i.end_batch(), (false, vec![]), "extra calls after a reset do no harm");
+        assert_eq!(
+            i.end_batch(),
+            (false, vec![]),
+            "extra calls after a reset do no harm"
+        );
     }
 
     #[test]

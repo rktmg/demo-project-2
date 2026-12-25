@@ -14,9 +14,16 @@ use droiddesk_runtime::update::Release;
 use droiddesk_ui::{render::Renderer, Insets, Overlay, OverlayAction};
 
 fn shoot(rig: &mut Rig, name: &str) {
-    let Ok(dir) = std::env::var("DROIDDESK_SHOTS") else { return };
+    let Ok(dir) = std::env::var("DROIDDESK_SHOTS") else {
+        return;
+    };
     let out = rig.picture();
-    save(&rig.ctx.clone(), out, egui::Color32::BLACK, &format!("{dir}/{name}.png"));
+    save(
+        &rig.ctx.clone(),
+        out,
+        egui::Color32::BLACK,
+        &format!("{dir}/{name}.png"),
+    );
 }
 
 fn save(ctx: &egui::Context, out: egui::FullOutput, background: egui::Color32, file: &str) {
@@ -55,7 +62,11 @@ fn first_run_to_failed_setup_and_back() {
         r.settle();
         r.sees("Setup failed")
     });
-    assert!(rig.sees("no asset bootstrap-aarch64.zip"), "{}", rig.all_text());
+    assert!(
+        rig.sees("no asset bootstrap-aarch64.zip"),
+        "{}",
+        rig.all_text()
+    );
     assert_eq!(rig.calls(), ["keep_alive true", "keep_alive false"]);
     rig.tap("Copy log");
     assert!(rig.app.copied.take().unwrap().contains("bootstrap"));
@@ -97,7 +108,11 @@ fn setup_asks_before_it_begins_beside_an_old_system() {
     ask(&mut rig);
     assert!(rig.app.back());
     rig.settle();
-    assert!(!rig.sees("Keep the old Linux system?") && mine.exists() && rig.engine.model().setup.is_none());
+    assert!(
+        !rig.sees("Keep the old Linux system?")
+            && mine.exists()
+            && rig.engine.model().setup.is_none()
+    );
 
     ask(&mut rig);
     rig.tap("Keep it and install a new one");
@@ -112,7 +127,9 @@ fn setup_asks_before_it_begins_beside_an_old_system() {
         r.settle();
         r.sees("Earlier Linux systems")
     });
-    let kept = files.join(&rig.engine.model().asides[0].name).join("var/lib/thesis");
+    let kept = files
+        .join(&rig.engine.model().asides[0].name)
+        .join("var/lib/thesis");
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), "important");
     rig.tap("Put back");
     rig.tap("Put back");
@@ -176,35 +193,60 @@ fn home_store_and_removal() {
 
     rig.tap("Apps");
     assert!(rig.sees("Firefox") && rig.sees("Blender"));
-    rig.engine.model().store.upgrades = vec![Upgrade { name: "htop".into(), installed: "3.3".into(), available: "3.4".into() }];
+    rig.engine.model().store.upgrades = vec![Upgrade {
+        name: "htop".into(),
+        installed: "3.3".into(),
+        available: "3.4".into(),
+    }];
     rig.engine.model().store.upgrades_checked = true;
     shoot(&mut rig, "05-store");
     rig.tap("Updates (1)");
     assert!(rig.sees("3.3 to 3.4") && rig.sees("Update all"));
     // Without a network nothing is known, so nothing is called up to date.
     rig.engine.model().store.upgrades.clear();
-    rig.engine.model().store.upgrades_error = Some("network error: not all package lists could be fetched".into());
+    rig.engine.model().store.upgrades_error =
+        Some("network error: not all package lists could be fetched".into());
     rig.settle();
-    assert!(rig.sees("could be fetched") && !rig.sees("Everything is up to date"), "{}", rig.all_text());
+    assert!(
+        rig.sees("could be fetched") && !rig.sees("Everything is up to date"),
+        "{}",
+        rig.all_text()
+    );
     rig.engine.model().store.upgrades_error = None;
     rig.settle();
     assert!(rig.sees("Everything is up to date"));
     // The way back is offered only where the earlier package can really be had.
-    let update = |name: &str, available| Change { name: name.into(), from: "3.3".into(), to: "3.4".into(), date: "2026-12-25".into(), available };
+    let update = |name: &str, available| Change {
+        name: name.into(),
+        from: "3.3".into(),
+        to: "3.4".into(),
+        date: "2026-12-25".into(),
+        available,
+    };
     rig.engine.model().store.history = vec![update("nano", false)];
     rig.settle();
     assert!(rig.sees("not offered any more") && !rig.sees("Go back"));
     rig.engine.model().store.history = vec![update("htop", true)];
     rig.tap("Go back");
-    assert!(rig.sees("Version 3.3 is downloaded again"), "{}", rig.all_text());
+    assert!(
+        rig.sees("Version 3.3 is downloaded again"),
+        "{}",
+        rig.all_text()
+    );
     shoot(&mut rig, "05b-go-back");
     rig.tap("Cancel");
     assert!(rig.engine.model().package_task.is_none());
     rig.tap("Installed");
     // The tab reloads the list in the background; let that finish first.
     std::thread::sleep(std::time::Duration::from_millis(300));
-    rig.engine.model().store.installed =
-        vec![Package { name: "gimp".into(), version: "3.0".into(), section: "graphics".into(), installed: true, gui: true, ..Default::default() }];
+    rig.engine.model().store.installed = vec![Package {
+        name: "gimp".into(),
+        version: "3.0".into(),
+        section: "graphics".into(),
+        installed: true,
+        gui: true,
+        ..Default::default()
+    }];
     rig.tap("Remove");
     assert!(rig.sees("Remove GIMP?"));
     rig.tap("Cancel");
@@ -212,7 +254,12 @@ fn home_store_and_removal() {
 
     let mut task = Task::new("Installing gimp...");
     task.fraction = 0.6;
-    rig.engine.model().package_task = Some(PackageTask { action: PackageAction::Install, package: "gimp".into(), name: "GIMP".into(), task });
+    rig.engine.model().package_task = Some(PackageTask {
+        action: PackageAction::Install,
+        package: "gimp".into(),
+        name: "GIMP".into(),
+        task,
+    });
     rig.tap("Home");
     assert!(rig.sees("Installing GIMP"));
     shoot(&mut rig, "06-home-busy");
@@ -222,13 +269,19 @@ fn home_store_and_removal() {
 fn tools_dock_and_snapshots() {
     let mut rig = Rig::new();
     installed(&rig);
-    rig.engine.model().snapshots =
-        vec![SnapshotInfo { name: "DroidDesk-20261224-101500.zip".into(), size: 48 << 20, created: 1_798_107_300 }];
+    rig.engine.model().snapshots = vec![SnapshotInfo {
+        name: "DroidDesk-20261224-101500.zip".into(),
+        size: 48 << 20,
+        created: 1_798_107_300,
+    }];
     rig.tap("Desktop Tools");
     assert!(rig.sees("Dock · 1 of 8 Android apps"), "{}", rig.all_text());
     rig.tap("Add an Android app");
     rig.tap("Maps");
-    assert_eq!(rig.engine.settings().dock_packages.unwrap(), ["com.android.chrome", "com.maps"]);
+    assert_eq!(
+        rig.engine.settings().dock_packages.unwrap(),
+        ["com.android.chrome", "com.maps"]
+    );
     assert!(rig.sees("Dock · 2 of 8 Android apps"));
     rig.tap("Close");
     shoot(&mut rig, "07-tools");
@@ -246,8 +299,17 @@ fn tools_dock_and_snapshots() {
 #[test]
 fn an_interrupted_update_is_shown_until_it_is_repaired() {
     let mut rig = Rig::new();
-    let status = rig.engine.platform().paths().prefix().join("var/lib/dpkg/status");
-    droiddesk_core::fsutil::write(&status, "Package: fonts\nStatus: install reinstreq half-installed\n").unwrap();
+    let status = rig
+        .engine
+        .platform()
+        .paths()
+        .prefix()
+        .join("var/lib/dpkg/status");
+    droiddesk_core::fsutil::write(
+        &status,
+        "Package: fonts\nStatus: install reinstreq half-installed\n",
+    )
+    .unwrap();
     installed(&rig);
     rig.tap("Apps");
     rig.wait("warning", |r| {
@@ -269,7 +331,8 @@ fn an_interrupted_update_is_shown_until_it_is_repaired() {
     });
     let tone = rig.engine.model().notice.as_ref().map(|n| n.tone);
     assert_eq!(tone, Some(droiddesk_runtime::model::Tone::Error));
-    droiddesk_core::fsutil::write(&status, "Package: fonts\nStatus: install ok installed\n").unwrap();
+    droiddesk_core::fsutil::write(&status, "Package: fonts\nStatus: install ok installed\n")
+        .unwrap();
     rig.engine.load_installed();
     rig.wait("gone", |r| {
         r.settle();
@@ -298,14 +361,27 @@ fn a_restore_can_be_undone() {
     rig.wait("snapshot", |r| idle(r) && r.sees("Restore"));
     write("note", "second");
     rig.tap("Restore");
-    assert!(rig.sees("Restore this snapshot?") && std::fs::read(home.join("note")).unwrap() == b"second");
+    assert!(
+        rig.sees("Restore this snapshot?")
+            && std::fs::read(home.join("note")).unwrap() == b"second"
+    );
     rig.tap("Restore");
-    rig.wait("restored", |r| idle(r) && r.sees("Files from before a restore"));
+    rig.wait("restored", |r| {
+        idle(r) && r.sees("Files from before a restore")
+    });
     shoot(&mut rig, "09b-kept-files");
-    assert_eq!((std::fs::read(home.join("note")).unwrap(), std::fs::read(&latin1).unwrap()), (b"first".to_vec(), b"mine".to_vec()));
+    assert_eq!(
+        (
+            std::fs::read(home.join("note")).unwrap(),
+            std::fs::read(&latin1).unwrap()
+        ),
+        (b"first".to_vec(), b"mine".to_vec())
+    );
     rig.tap("Put back");
     rig.tap("Put back");
-    rig.wait("undone", |r| idle(r) && std::fs::read(home.join("note")).is_ok_and(|t| t == b"second"));
+    rig.wait("undone", |r| {
+        idle(r) && std::fs::read(home.join("note")).is_ok_and(|t| t == b"second")
+    });
 }
 
 #[test]
@@ -314,24 +390,39 @@ fn storage_settings_and_themes() {
     installed(&rig);
     rig.app.open_page_storage_for_tests();
     rig.wait("measured", |r| !r.engine.model().measuring_storage);
-    rig.engine.model().storage =
-        Some(StorageInfo { device_free: 61 << 30, device_total: 128 << 30, system: 7 << 30, home: 2 << 30, cache: 900 << 20, packages: 1204 });
+    rig.engine.model().storage = Some(StorageInfo {
+        device_free: 61 << 30,
+        device_total: 128 << 30,
+        system: 7 << 30,
+        home: 2 << 30,
+        cache: 900 << 20,
+        packages: 1204,
+    });
     rig.settle();
-    assert!(rig.sees("1204 packages") && rig.sees("Free 900 MB"), "{}", rig.all_text());
+    assert!(
+        rig.sees("1204 packages") && rig.sees("Free 900 MB"),
+        "{}",
+        rig.all_text()
+    );
     shoot(&mut rig, "08-storage");
     // Nothing about old owners unless it is so, and then only after a question.
     assert!(!rig.sees("DroidDesk 1.3.1"));
     rig.engine.model().wrong_owners = true;
     rig.settle();
     rig.tap("Repair");
-    assert!(rig.sees("your home folder is not touched") && rig.engine.model().snapshot_busy.is_none());
+    assert!(
+        rig.sees("your home folder is not touched") && rig.engine.model().snapshot_busy.is_none()
+    );
     rig.tap("Cancel");
     rig.engine.model().wrong_owners = false;
     assert!(rig.app.back());
     rig.settle();
     rig.tap("Settings");
     rig.tap("Light");
-    assert_eq!(rig.engine.settings().theme, droiddesk_config::ThemeMode::Light);
+    assert_eq!(
+        rig.engine.settings().theme,
+        droiddesk_config::ThemeMode::Light
+    );
     assert!(!rig.app.is_dark());
     shoot(&mut rig, "09-settings-light");
     rig.tap("200%");
@@ -354,9 +445,25 @@ fn terminal_runs_and_recalls() {
     shoot(&mut rig, "10-terminal");
     rig.tap("Command");
     rig.frame(vec![egui::Event::Text("echo hi".into())]);
-    let key = |key, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
-    rig.frame(vec![key(egui::Key::Enter, true), key(egui::Key::Enter, false)]);
-    rig.wait("result", |r| r.engine.model().terminal.log.as_str().contains("Linux is not installed yet"));
+    let key = |key, pressed| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Default::default(),
+    };
+    rig.frame(vec![
+        key(egui::Key::Enter, true),
+        key(egui::Key::Enter, false),
+    ]);
+    rig.wait("result", |r| {
+        r.engine
+            .model()
+            .terminal
+            .log
+            .as_str()
+            .contains("Linux is not installed yet")
+    });
     rig.settle();
     rig.frame(vec![key(egui::Key::ArrowUp, true)]);
     rig.settle();
@@ -384,7 +491,10 @@ fn update_dialog() {
     assert!(rig.sees("Faster start"));
     shoot(&mut rig, "11-update");
     rig.tap("Skip this version");
-    assert_eq!(rig.engine.settings().update_skipped_tag.as_deref(), Some("v2.1.0"));
+    assert_eq!(
+        rig.engine.settings().update_skipped_tag.as_deref(),
+        Some("v2.1.0")
+    );
     assert!(!rig.sees("Faster start"));
 }
 
@@ -406,19 +516,44 @@ impl Drop for OverlayRig {
 impl OverlayRig {
     fn frame(&mut self, events: Vec<egui::Event>) -> (Vec<OverlayAction>, egui::FullOutput) {
         self.time += 0.1;
-        let mut input = egui::RawInput { screen_rect: Some(Rig::screen()), time: Some(self.time), events, max_texture_side: Some(8192), ..Default::default() };
-        input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(SCALE);
+        let mut input = egui::RawInput {
+            screen_rect: Some(Rig::screen()),
+            time: Some(self.time),
+            events,
+            max_texture_side: Some(8192),
+            ..Default::default()
+        };
+        input
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .native_pixels_per_point = Some(SCALE);
         let mut actions = vec![];
         let (overlay, engine, insets) = (&mut self.overlay, &self.rig.engine, self.insets);
         let mut out = self.ctx.run_ui(input, |ui| {
-            actions = overlay.update(ui.ctx(), engine, insets, 50.0, droiddesk_config::InputMode::Trackpad, true);
+            actions = overlay.update(
+                ui.ctx(),
+                engine,
+                insets,
+                50.0,
+                droiddesk_config::InputMode::Trackpad,
+                true,
+            );
         });
-        self.textures.append(std::mem::take(&mut out.textures_delta));
+        self.textures
+            .append(std::mem::take(&mut out.textures_delta));
         (actions, out)
     }
     fn touch(&mut self, at: egui::Pos2) -> Vec<OverlayAction> {
-        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
-        let mut out = self.frame(vec![egui::Event::PointerMoved(at), button(true)]).0;
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let mut out = self
+            .frame(vec![egui::Event::PointerMoved(at), button(true)])
+            .0;
         out.extend(self.frame(vec![button(false)]).0);
         out.extend(self.frame(vec![egui::Event::PointerGone]).0);
         out
@@ -429,7 +564,14 @@ impl OverlayRig {
 fn desktop_overlay() {
     let rig = Rig::new();
     let ctx = egui::Context::default();
-    let mut o = OverlayRig { overlay: Overlay::new(&ctx), rig, ctx, insets: INSETS, time: 0.0, textures: Default::default() };
+    let mut o = OverlayRig {
+        overlay: Overlay::new(&ctx),
+        rig,
+        ctx,
+        insets: INSETS,
+        time: 0.0,
+        textures: Default::default(),
+    };
     let screen = Rig::screen();
     {
         let mut m = o.rig.engine.model();
@@ -437,11 +579,19 @@ fn desktop_overlay() {
         m.starting_since = Some(std::time::Instant::now());
     }
     o.frame(vec![]);
-    assert!(o.overlay.takes(screen.center()), "the loading screen blocks the desktop");
+    assert!(
+        o.overlay.takes(screen.center()),
+        "the loading screen blocks the desktop"
+    );
     let mut out = o.frame(vec![]).1;
     if let Ok(dir) = std::env::var("DROIDDESK_SHOTS") {
         out.textures_delta = std::mem::take(&mut o.textures);
-        save(&o.ctx, out, egui::Color32::TRANSPARENT, &format!("{dir}/12-loading.png"));
+        save(
+            &o.ctx,
+            out,
+            egui::Color32::TRANSPARENT,
+            &format!("{dir}/12-loading.png"),
+        );
     }
     o.rig.engine.model().session = SessionState::Running;
     o.frame(vec![]);
@@ -449,7 +599,10 @@ fn desktop_overlay() {
     for _ in 0..5 {
         o.frame(vec![]);
     }
-    assert!(!o.overlay.takes(screen.center()), "touches reach the desktop");
+    assert!(
+        !o.overlay.takes(screen.center()),
+        "touches reach the desktop"
+    );
     let handle = egui::pos2(screen.right() - 34.0, screen.bottom() - 50.0 - 34.0);
     assert!(o.overlay.takes(handle));
     assert!(o.touch(handle).is_empty());
@@ -457,8 +610,14 @@ fn desktop_overlay() {
     // The open pill: keyboard on the left, input mode in the middle, close on the right.
     let y = handle.y;
     let left = screen.right() - 8.0 - 248.0;
-    assert_eq!(o.touch(egui::pos2(left + 26.0, y)), [OverlayAction::ShowKeyboard]);
-    assert_eq!(o.touch(egui::pos2(left + 120.0, y)), [OverlayAction::NextInputMode]);
+    assert_eq!(
+        o.touch(egui::pos2(left + 26.0, y)),
+        [OverlayAction::ShowKeyboard]
+    );
+    assert_eq!(
+        o.touch(egui::pos2(left + 120.0, y)),
+        [OverlayAction::NextInputMode]
+    );
     o.touch(egui::pos2(left + 222.0, y));
     o.frame(vec![]);
     assert!(!o.overlay.takes(egui::pos2(left + 26.0, y)), "closed again");
@@ -474,7 +633,10 @@ fn desktop_overlay() {
     assert_eq!(ctrl.len(), 1, "{ctrl:?}");
     o.insets.keyboard = 0.0;
     let (released, _) = o.frame(vec![]);
-    assert!(matches!(&released[..], [OverlayAction::Keys(k)] if k.len() == 1), "{released:?}");
+    assert!(
+        matches!(&released[..], [OverlayAction::Keys(k)] if k.len() == 1),
+        "{released:?}"
+    );
 }
 
 /// Android removes the window whenever the app is hidden; icons and text must survive.
@@ -494,10 +656,16 @@ fn textures_survive_losing_the_window() {
     // egui does not send its textures twice.
     out.textures_delta.clear();
     r.paint(&ctx, out, egui::Color32::BLACK).unwrap();
-    let bright = r.pixels().chunks(4).filter(|p| p[0] > 200 && p[1] > 200 && p[2] > 200).count();
-    assert!(bright > 5000, "white text is drawn, got {bright} bright pixels");
+    let bright = r
+        .pixels()
+        .chunks(4)
+        .filter(|p| p[0] > 200 && p[1] > 200 && p[2] > 200)
+        .count();
+    assert!(
+        bright > 5000,
+        "white text is drawn, got {bright} bright pixels"
+    );
 }
-
 
 #[test]
 fn every_desktop_can_be_chosen_without_root_and_changed_later() {

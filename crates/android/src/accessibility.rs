@@ -56,7 +56,10 @@ impl ActionHandler for Requests {
 }
 
 /// Runs `f` with the adapter's kind of environment.
-fn bridge<T>(env: &mut JNIEnv, f: impl FnOnce(&mut jni22::Env) -> jni22::errors::Result<T>) -> Result<T> {
+fn bridge<T>(
+    env: &mut JNIEnv,
+    f: impl FnOnce(&mut jni22::Env) -> jni22::errors::Result<T>,
+) -> Result<T> {
     // SAFETY: the pointer is this thread's environment, valid for the whole call. Both crates
     // describe the same C structure.
     let mut other = unsafe { jni22::EnvUnowned::from_raw(env.get_raw().cast()) };
@@ -75,14 +78,23 @@ fn bridge<T>(env: &mut JNIEnv, f: impl FnOnce(&mut jni22::Env) -> jni22::errors:
 /// # Safety
 /// `raw` must be a valid reference for as long as the result is used. The result must not
 /// be deleted; it is wrapped so that dropping it does nothing.
-unsafe fn borrow<'l>(env: &jni22::Env<'l>, raw: jobject) -> std::mem::ManuallyDrop<jni22::objects::JObject<'l>> {
+unsafe fn borrow<'l>(
+    env: &jni22::Env<'l>,
+    raw: jobject,
+) -> std::mem::ManuallyDrop<jni22::objects::JObject<'l>> {
     // SAFETY: passed on to the caller.
     std::mem::ManuallyDrop::new(unsafe { jni22::objects::JObject::from_raw(env, raw.cast()) })
 }
 
 /// Android asks who describes the contents of a view.
-pub fn provider<'l>(env: &mut JNIEnv<'l>, kind: i32, surface: Option<Arc<Surface>>) -> Result<JObject<'l>> {
-    let (Some(slot), Some(surface)) = (slot(kind), surface) else { return Ok(JObject::null()) };
+pub fn provider<'l>(
+    env: &mut JNIEnv<'l>,
+    kind: i32,
+    surface: Option<Arc<Surface>>,
+) -> Result<JObject<'l>> {
+    let (Some(slot), Some(surface)) = (slot(kind), surface) else {
+        return Ok(JObject::null());
+    };
     lock(slot).get_or_insert_default();
     surface.describe(kind);
     new(env, NODES, "(I)V", &[JValue::Int(kind)])
@@ -111,7 +123,9 @@ pub fn update(kind: i32, tree: TreeUpdate) {
 
 /// Must run without locks: Android may ask back at once.
 fn raise(env: &mut JNIEnv, kind: i32, events: Option<QueuedEvents>) {
-    let (Some(events), Some(host)) = (events, crate::entry::view_of(kind)) else { return };
+    let (Some(events), Some(host)) = (events, crate::entry::view_of(kind)) else {
+        return;
+    };
     let r = bridge(env, |env| {
         // SAFETY: `host` is a global reference that outlives this closure.
         let host = unsafe { borrow(env, host.as_obj().as_raw()) };
@@ -121,23 +135,37 @@ fn raise(env: &mut JNIEnv, kind: i32, events: Option<QueuedEvents>) {
 }
 
 pub fn node_info(env: &mut JNIEnv, kind: i32, id: i32, focus: bool) -> Result<jobject> {
-    let (Some(slot), Some(host)) = (slot(kind), crate::entry::view_of(kind)) else { return Ok(std::ptr::null_mut()) };
+    let (Some(slot), Some(host)) = (slot(kind), crate::entry::view_of(kind)) else {
+        return Ok(std::ptr::null_mut());
+    };
     let mut slot = lock(slot);
-    let Some(a) = &mut *slot else { return Ok(std::ptr::null_mut()) };
+    let Some(a) = &mut *slot else {
+        return Ok(std::ptr::null_mut());
+    };
     bridge(env, |env| {
         // SAFETY: as in `raise`.
         let host = unsafe { borrow(env, host.as_obj().as_raw()) };
         let info = if focus {
             a.adapter.find_focus(&mut Later, env, &host, id)?
         } else {
-            a.adapter.create_accessibility_node_info(&mut Later, env, &host, id)?
+            a.adapter
+                .create_accessibility_node_info(&mut Later, env, &host, id)?
         };
         Ok(info.into_raw().cast())
     })
 }
 
-pub fn perform(env: &mut JNIEnv, kind: i32, id: i32, action: i32, arguments: &JObject, surface: Option<Arc<Surface>>) -> Result<bool> {
-    let (Some(slot), Some(surface)) = (slot(kind), surface) else { return Ok(false) };
+pub fn perform(
+    env: &mut JNIEnv,
+    kind: i32,
+    id: i32,
+    action: i32,
+    arguments: &JObject,
+    surface: Option<Arc<Surface>>,
+) -> Result<bool> {
+    let (Some(slot), Some(surface)) = (slot(kind), surface) else {
+        return Ok(false);
+    };
     let raw = arguments.as_raw();
     let action_of = |env: &mut JNIEnv, action: i32| {
         bridge(env, |env| {
@@ -146,11 +174,19 @@ pub fn perform(env: &mut JNIEnv, kind: i32, id: i32, action: i32, arguments: &JO
             PlatformAction::from_java(env, action, &arguments)
         })
     };
-    let Some(platform) = action_of(env, action)? else { return Ok(false) };
-    let focus = if action == ACTION_ACCESSIBILITY_FOCUS { action_of(env, ACTION_FOCUS)? } else { None };
+    let Some(platform) = action_of(env, action)? else {
+        return Ok(false);
+    };
+    let focus = if action == ACTION_ACCESSIBILITY_FOCUS {
+        action_of(env, ACTION_FOCUS)?
+    } else {
+        None
+    };
     let (events, requests) = {
         let mut slot = lock(slot);
-        let Some(a) = &mut *slot else { return Ok(false) };
+        let Some(a) = &mut *slot else {
+            return Ok(false);
+        };
         let mut requests = Requests::default();
         let events = a.adapter.perform_action(&mut requests, id, &platform);
         // The adapter keeps its numbers to itself. An input-focus request that is never sent
@@ -164,7 +200,13 @@ pub fn perform(env: &mut JNIEnv, kind: i32, id: i32, action: i32, arguments: &JO
         (events, requests)
     };
     let done = events.is_some() || !requests.0.is_empty();
-    surface.events(requests.0.into_iter().map(egui::Event::AccessKitActionRequest).collect());
+    surface.events(
+        requests
+            .0
+            .into_iter()
+            .map(egui::Event::AccessKitActionRequest)
+            .collect(),
+    );
     raise(env, kind, events);
     Ok(done)
 }
@@ -184,6 +226,11 @@ pub fn hover(env: &mut JNIEnv, kind: i32, action: i32, x: f32, y: f32) -> bool {
 /// Names a view that has no virtual contents.
 pub fn describe_view(env: &mut JNIEnv, view: &JObject, text: &str) -> Result<()> {
     let text = jvm::jstr(env, text)?;
-    let r = env.call_method(view, "setContentDescription", "(Ljava/lang/CharSequence;)V", &[(&text).into()]);
+    let r = env.call_method(
+        view,
+        "setContentDescription",
+        "(Ljava/lang/CharSequence;)V",
+        &[(&text).into()],
+    );
     jvm::check(env, r)?.v().map_err(err)
 }

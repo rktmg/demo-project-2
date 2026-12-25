@@ -37,7 +37,12 @@ pub struct Task {
 
 impl Task {
     pub fn new(status: impl Into<String>) -> Self {
-        Self { fraction: 0.0, status: status.into(), log: LogBuffer::new(40_000), cancelling: false }
+        Self {
+            fraction: 0.0,
+            status: status.into(),
+            log: LogBuffer::new(40_000),
+            cancelling: false,
+        }
     }
 }
 
@@ -174,7 +179,10 @@ impl Model {
             asides: vec![],
             package_task: None,
             store: Store::default(),
-            terminal: Terminal { log: LogBuffer::new(60_000), running: false },
+            terminal: Terminal {
+                log: LogBuffer::new(60_000),
+                running: false,
+            },
             storage: None,
             measuring_storage: false,
             snapshots: vec![],

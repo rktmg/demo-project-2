@@ -12,11 +12,16 @@ pub struct Snapshot {
 impl Snapshot {
     /// egui sends the whole tree every time.
     pub fn new(update: &TreeUpdate) -> Self {
-        Self { nodes: update.nodes.iter().cloned().collect() }
+        Self {
+            nodes: update.nodes.iter().cloned().collect(),
+        }
     }
 
     fn parent(&self, id: NodeId) -> Option<NodeId> {
-        self.nodes.iter().find(|(_, n)| n.children().contains(&id)).map(|(p, _)| *p)
+        self.nodes
+            .iter()
+            .find(|(_, n)| n.children().contains(&id))
+            .map(|(p, _)| *p)
     }
 
     /// The reader moved to `id`. If that is outside the visible part of its list, this is the
@@ -29,7 +34,12 @@ impl Snapshot {
             if node.role() == Role::ScrollView {
                 let view = node.bounds()?;
                 let inside = bounds.y0 >= view.y0 - 1.0 && bounds.y1 <= view.y1 + 1.0;
-                return (!inside).then_some(ActionRequest { action: Action::ScrollIntoView, target_tree: TreeId::ROOT, target_node: id, data: None });
+                return (!inside).then_some(ActionRequest {
+                    action: Action::ScrollIntoView,
+                    target_tree: TreeId::ROOT,
+                    target_node: id,
+                    data: None,
+                });
             }
             at = parent;
         }

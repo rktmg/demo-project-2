@@ -131,7 +131,10 @@ impl SettingsStore {
             }),
             Err(_) => Settings::default(),
         };
-        Self { path, current: Arc::new(Mutex::new(settings.sanitized())) }
+        Self {
+            path,
+            current: Arc::new(Mutex::new(settings.sanitized())),
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, Settings> {
@@ -148,7 +151,8 @@ impl SettingsStore {
         change(&mut next);
         let next = next.sanitized();
         if next != *guard {
-            let json = serde_json::to_vec_pretty(&next).map_err(|e| droiddesk_core::Error::other(e.to_string()))?;
+            let json = serde_json::to_vec_pretty(&next)
+                .map_err(|e| droiddesk_core::Error::other(e.to_string()))?;
             fsutil::write_atomic(&self.path, &json)?;
             *guard = next.clone();
         }
@@ -177,12 +181,20 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let file = d.path().join("s.json");
         let store = SettingsStore::open(&file);
-        store.update(|s| { s.theme = ThemeMode::Light; s.display_scale = 9999; }).unwrap();
+        store
+            .update(|s| {
+                s.theme = ThemeMode::Light;
+                s.display_scale = 9999;
+            })
+            .unwrap();
         let again = SettingsStore::open(&file).get();
         assert_eq!((again.theme, again.display_scale), (ThemeMode::Light, 300));
         std::fs::write(&file, r#"{"theme":"system","unknown":1}"#).unwrap();
         let partial = SettingsStore::open(&file).get();
-        assert_eq!((partial.theme, partial.display_scale), (ThemeMode::System, DEFAULT_DISPLAY_SCALE));
+        assert_eq!(
+            (partial.theme, partial.display_scale),
+            (ThemeMode::System, DEFAULT_DISPLAY_SCALE)
+        );
     }
 
     #[test]
@@ -191,7 +203,10 @@ mod tests {
         let file = d.path().join("s.json");
         std::fs::write(&file, "{oops").unwrap();
         assert_eq!(SettingsStore::open(&file).get(), Settings::default());
-        assert_eq!(std::fs::read_to_string(d.path().join("s.json.damaged")).unwrap(), "{oops");
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("s.json.damaged")).unwrap(),
+            "{oops"
+        );
     }
 
     #[test]
@@ -208,10 +223,22 @@ mod tests {
         std::thread::scope(|scope| {
             for i in 0..8 {
                 let store = store.clone();
-                scope.spawn(move || store.update(|s| { s.store_packages.insert(format!("p{i}")); }).unwrap());
+                scope.spawn(move || {
+                    store
+                        .update(|s| {
+                            s.store_packages.insert(format!("p{i}"));
+                        })
+                        .unwrap()
+                });
             }
         });
-        assert_eq!(SettingsStore::open(d.path().join("s.json")).get().store_packages.len(), 8);
+        assert_eq!(
+            SettingsStore::open(d.path().join("s.json"))
+                .get()
+                .store_packages
+                .len(),
+            8
+        );
     }
 
     #[test]
@@ -222,12 +249,27 @@ mod tests {
         std::fs::write(prefs.join("FlutterSharedPreferences.xml"), r#"<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map><string name="flutter.theme_mode">light</string><boolean name="flutter.autoStartDesktop" value="true" />
 <long name="flutter.update_last_check" value="1767225600000" /><string name="flutter.update_skipped_tag">v1.3.1</string></map>"#).unwrap();
-        std::fs::write(prefs.join("package_store.xml"), r#"<map><set name="installed"><string>gimp</string><string>vlc</string></set></map>"#).unwrap();
-        std::fs::write(prefs.join("desktop_integration.xml"), r#"<map><string name="dock_packages">com.android.chrome,org.x</string></map>"#).unwrap();
-        std::fs::write(prefs.join("desktop_input.xml"), r#"<map><int name="mode" value="3" /></map>"#).unwrap();
+        std::fs::write(
+            prefs.join("package_store.xml"),
+            r#"<map><set name="installed"><string>gimp</string><string>vlc</string></set></map>"#,
+        )
+        .unwrap();
+        std::fs::write(
+            prefs.join("desktop_integration.xml"),
+            r#"<map><string name="dock_packages">com.android.chrome,org.x</string></map>"#,
+        )
+        .unwrap();
+        std::fs::write(
+            prefs.join("desktop_input.xml"),
+            r#"<map><int name="mode" value="3" /></map>"#,
+        )
+        .unwrap();
         let store = SettingsStore::open(d.path().join("s.json"));
         let s = store.import_legacy(&prefs).unwrap();
-        assert_eq!((s.theme, s.auto_start_desktop, s.input_mode), (ThemeMode::Light, true, InputMode::Direct));
+        assert_eq!(
+            (s.theme, s.auto_start_desktop, s.input_mode),
+            (ThemeMode::Light, true, InputMode::Direct)
+        );
         assert_eq!(s.update_last_check, 1767225600000);
         assert_eq!(s.update_skipped_tag.as_deref(), Some("v1.3.1"));
         assert!(s.store_packages.contains("gimp") && s.store_packages.len() == 2);

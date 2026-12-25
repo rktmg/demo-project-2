@@ -22,37 +22,84 @@ pub fn show(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
         widgets::card(ui, p, |ui| {
             ui.label(RichText::new("Linux uses").size(14.0).color(p.muted));
             ui.label(RichText::new(format_bytes(linux)).size(36.0));
-            let (bar, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 14.0), Sense::hover());
+            let (bar, _) =
+                ui.allocate_exact_size(egui::vec2(ui.available_width(), 14.0), Sense::hover());
             ui.painter().rect_filled(bar, 7.0, p.raised);
             let mut left = bar.left();
             let total = s.device_total.max(1) as f32;
             let other = s.device_total.saturating_sub(s.device_free + linux);
-            for (bytes, color) in [(s.system, PRIMARY), (s.home, SUCCESS), (s.cache, WARNING), (other, p.muted)] {
+            for (bytes, color) in [
+                (s.system, PRIMARY),
+                (s.home, SUCCESS),
+                (s.cache, WARNING),
+                (other, p.muted),
+            ] {
                 let width = bar.width() * bytes as f32 / total;
-                let part = egui::Rect::from_min_size(egui::pos2(left, bar.top()), egui::vec2(width, bar.height()));
-                ui.painter().with_clip_rect(bar).rect_filled(part, 0.0, color);
+                let part = egui::Rect::from_min_size(
+                    egui::pos2(left, bar.top()),
+                    egui::vec2(width, bar.height()),
+                );
+                ui.painter()
+                    .with_clip_rect(bar)
+                    .rect_filled(part, 0.0, color);
                 left += width;
             }
-            let summary = format!("{} packages · {} free of {}", s.packages, format_bytes(s.device_free), format_bytes(s.device_total));
+            let summary = format!(
+                "{} packages · {} free of {}",
+                s.packages,
+                format_bytes(s.device_free),
+                format_bytes(s.device_total)
+            );
             ui.label(RichText::new(summary).size(13.5).color(p.muted));
         });
         ui.add_space(4.0);
         widgets::list(ui, p, |ui| {
             for (color, name, hint, bytes) in [
-                (PRIMARY, "Linux system", "Desktop and installed packages", s.system),
+                (
+                    PRIMARY,
+                    "Linux system",
+                    "Desktop and installed packages",
+                    s.system,
+                ),
                 (SUCCESS, "Your files", "Linux home folder", s.home),
                 (WARNING, "Package cache", "Downloaded installers", s.cache),
                 (p.muted, "Other apps and Android", "", other_bytes(&s)),
             ] {
-                widgets::row(ui, p, Lead::Icon(icon::CIRCLE, color), name, hint, Trail::Value(&format_bytes(bytes)));
+                widgets::row(
+                    ui,
+                    p,
+                    Lead::Icon(icon::CIRCLE, color),
+                    name,
+                    hint,
+                    Trail::Value(&format_bytes(bytes)),
+                );
             }
         });
         ui.add_space(8.0);
-        let label = if s.cache > 0 { format!("Free {}", format_bytes(s.cache)) } else { "Nothing to clean".into() };
-        if widgets::button(ui, p, &label, Kind::Primary, s.cache > 0 && m.package_task.is_none()).clicked() {
+        let label = if s.cache > 0 {
+            format!("Free {}", format_bytes(s.cache))
+        } else {
+            "Nothing to clean".into()
+        };
+        if widgets::button(
+            ui,
+            p,
+            &label,
+            Kind::Primary,
+            s.cache > 0 && m.package_task.is_none(),
+        )
+        .clicked()
+        {
             actions.push(Box::new(|a| a.engine.clean_packages()));
         }
-        widgets::wrapped(ui, RichText::new("Removes downloaded installers only. Installed apps and your files stay.").size(13.5).color(p.muted));
+        widgets::wrapped(
+            ui,
+            RichText::new(
+                "Removes downloaded installers only. Installed apps and your files stay.",
+            )
+            .size(13.5)
+            .color(p.muted),
+        );
         wrong_owners(ui, p, m, actions);
         earlier_systems(ui, p, m, actions);
     });
@@ -68,7 +115,15 @@ fn wrong_owners(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
         let text = "This Linux system was installed by DroidDesk 1.3.1, which gave its files the wrong owner. The desktop works, but su, passwd and mount do not work for other users.";
         widgets::wrapped(ui, RichText::new(text).size(14.0).color(p.muted));
         let idle = m.snapshot_busy.is_none() && m.setup.is_none() && m.package_task.is_none();
-        if widgets::button(ui, p, m.snapshot_busy.as_deref().unwrap_or("Repair"), Kind::Quiet, idle).clicked() {
+        if widgets::button(
+            ui,
+            p,
+            m.snapshot_busy.as_deref().unwrap_or("Repair"),
+            Kind::Quiet,
+            idle,
+        )
+        .clicked()
+        {
             actions.push(Box::new(|a| {
                 a.confirm = Some(Confirm {
                     title: "Repair system files?".into(),
@@ -132,5 +187,6 @@ pub fn earlier_systems(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Action
 }
 
 fn other_bytes(s: &droiddesk_runtime::storage::StorageInfo) -> u64 {
-    s.device_total.saturating_sub(s.device_free + s.system + s.home + s.cache)
+    s.device_total
+        .saturating_sub(s.device_free + s.system + s.home + s.cache)
 }

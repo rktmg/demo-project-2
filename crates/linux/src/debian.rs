@@ -15,7 +15,10 @@ const BASE: &str = "var/lib/proot-distro";
 /// Root filesystem locations of current and legacy proot-distro releases.
 fn rootfs_candidates(paths: &AppPaths) -> [PathBuf; 2] {
     let base = paths.prefix().join(BASE);
-    [base.join("containers/debian/rootfs"), base.join("installed-rootfs/debian")]
+    [
+        base.join("containers/debian/rootfs"),
+        base.join("installed-rootfs/debian"),
+    ]
 }
 
 pub fn rootfs(paths: &AppPaths) -> Option<PathBuf> {
@@ -45,8 +48,12 @@ pub fn unpack(paths: &AppPaths, install: impl FnOnce() -> Result<()>) -> Result<
     }
     for place in &places {
         if aside::state(place, |_| false)? == State::Unusable {
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-            let kept = place.with_file_name(format!("debian-previous-{}", crate::snapshot::stamp(now)));
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            let kept =
+                place.with_file_name(format!("debian-previous-{}", crate::snapshot::stamp(now)));
             std::fs::rename(place, &kept).context("set the old Debian aside")?;
             log::warn!("kept a damaged Debian as {}", kept.display());
         }
@@ -69,7 +76,11 @@ pub fn clear_download_cache(paths: &AppPaths) -> Result<()> {
 /// The proot package ships with Termux's library path compiled in.
 pub fn relocate_proot(paths: &AppPaths) -> Result<bool> {
     let proot = paths.bin().join("proot");
-    if proot.is_file() { elf::patch_file(&proot, &paths.lib()) } else { Ok(false) }
+    if proot.is_file() {
+        elf::patch_file(&proot, &paths.lib())
+    } else {
+        Ok(false)
+    }
 }
 
 /// `proot-distro login debian` with our X socket and loader, followed by `command`.
@@ -84,7 +95,10 @@ pub fn login(paths: &AppPaths, base_env: &droiddesk_process::Env, command: &[&st
         .arg("--env")
         .arg(format!("PROOT_LOADER={}", loader.join("loader").display()))
         .arg("--env")
-        .arg(format!("PROOT_LOADER_32={}", loader.join("loader32").display()))
+        .arg(format!(
+            "PROOT_LOADER_32={}",
+            loader.join("loader32").display()
+        ))
         .args(["--", "env", "DISPLAY=:0", "TERM=xterm-256color"])
         .args(command.iter().copied())
         .envs(base_env)
@@ -93,14 +107,17 @@ pub fn login(paths: &AppPaths, base_env: &droiddesk_process::Env, command: &[&st
 
 /// Visible GUI applications inside the container, as (name, command).
 pub fn gui_apps(paths: &AppPaths) -> Vec<(String, String)> {
-    let Some(root) = rootfs(paths) else { return vec![] };
-    let mut apps: Vec<(String, String)> = ["usr/share/applications", "usr/local/share/applications"]
-        .iter()
-        .flat_map(|d| crate::desktop_entry::list(&root.join(d)))
-        .filter_map(|f| DesktopEntry::read(&f))
-        .filter(|e| !e.is_hidden())
-        .filter_map(|e| Some((e.get("Name")?.to_owned(), e.get("Exec")?.to_owned())))
-        .collect();
+    let Some(root) = rootfs(paths) else {
+        return vec![];
+    };
+    let mut apps: Vec<(String, String)> =
+        ["usr/share/applications", "usr/local/share/applications"]
+            .iter()
+            .flat_map(|d| crate::desktop_entry::list(&root.join(d)))
+            .filter_map(|f| DesktopEntry::read(&f))
+            .filter(|e| !e.is_hidden())
+            .filter_map(|e| Some((e.get("Name")?.to_owned(), e.get("Exec")?.to_owned())))
+            .collect();
     apps.sort_by_key(|(name, _)| name.to_lowercase());
     apps
 }
@@ -120,9 +137,21 @@ mod tests {
             fsutil::write(&p.bin().join("proot-distro"), "").unwrap();
             assert!(is_installed(&p));
             let apps = root.join("usr/share/applications");
-            fsutil::write(&apps.join("b.desktop"), "[Desktop Entry]\nName=zeta\nExec=z\n").unwrap();
-            fsutil::write(&apps.join("a.desktop"), "[Desktop Entry]\nName=Alpha\nExec=a\n").unwrap();
-            fsutil::write(&apps.join("h.desktop"), "[Desktop Entry]\nName=Hidden\nExec=h\nNoDisplay=true\n").unwrap();
+            fsutil::write(
+                &apps.join("b.desktop"),
+                "[Desktop Entry]\nName=zeta\nExec=z\n",
+            )
+            .unwrap();
+            fsutil::write(
+                &apps.join("a.desktop"),
+                "[Desktop Entry]\nName=Alpha\nExec=a\n",
+            )
+            .unwrap();
+            fsutil::write(
+                &apps.join("h.desktop"),
+                "[Desktop Entry]\nName=Hidden\nExec=h\nNoDisplay=true\n",
+            )
+            .unwrap();
             let names: Vec<_> = gui_apps(&p).into_iter().map(|a| a.0).collect();
             assert_eq!(names, ["Alpha", "zeta"]);
         }
@@ -152,7 +181,12 @@ mod tests {
         std::fs::remove_file(root.join("etc/os-release")).unwrap();
         fsutil::write(&root.join("root/thesis"), "mine").unwrap();
         assert!(unpack(&p, || fail("half")).is_err());
-        let kept = std::fs::read_dir(root.parent().unwrap()).unwrap().flatten().next().unwrap().path();
+        let kept = std::fs::read_dir(root.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .next()
+            .unwrap()
+            .path();
         assert_eq!(std::fs::read(kept.join("root/thesis")).unwrap(), b"mine");
     }
 }

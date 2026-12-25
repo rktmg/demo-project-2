@@ -35,8 +35,13 @@ impl Parser {
             }
             let line = std::mem::take(&mut self.line);
             let text = String::from_utf8_lossy(&line);
-            match text.strip_prefix(TAG).and_then(|r| r.trim_end().split_once(' ')) {
-                Some((fraction, status)) if report => progress.step(fraction.parse().unwrap_or(0.0), status),
+            match text
+                .strip_prefix(TAG)
+                .and_then(|r| r.trim_end().split_once(' '))
+            {
+                Some((fraction, status)) if report => {
+                    progress.step(fraction.parse().unwrap_or(0.0), status)
+                }
                 _ => progress.log(&text),
             }
         }

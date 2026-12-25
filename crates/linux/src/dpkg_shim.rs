@@ -16,7 +16,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// upgrade puts a new binary at `program`; it then becomes the new `real`.
 pub fn take_over(program: &Path, real: &Path, helper: &Path) -> Result<()> {
     if let Ok(meta) = fs::symlink_metadata(program) {
-        let old_wrapper = meta.is_file() && fs::read(program).is_ok_and(|d| d.starts_with(b"#!/system/bin/sh"));
+        let old_wrapper =
+            meta.is_file() && fs::read(program).is_ok_and(|d| d.starts_with(b"#!/system/bin/sh"));
         if meta.is_file() && !old_wrapper {
             fs::rename(program, real).context(format!("keep {}", real.display()))?;
         }
@@ -47,7 +48,9 @@ pub fn run(paths: &AppPaths, args: &[OsString]) -> Result<i32> {
     let cwd = std::env::current_dir().unwrap_or_else(|_| paths.prefix());
     let root = paths.dpkg_root();
     // One second earlier: inode times are coarser than the clock.
-    let started = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64 - 1);
+    let started = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64 - 1);
     let mut cmd = Command::new(paths.bin().join("dpkg.real"));
     cmd.arg("--force-not-root")
         .arg("--force-script-chrootless")
@@ -58,7 +61,10 @@ pub fn run(paths: &AppPaths, args: &[OsString]) -> Result<i32> {
     prepend(&mut cmd, "PATH", &paths.bin());
     prepend(&mut cmd, "LD_LIBRARY_PATH", &paths.lib());
     let hook = crate::env::hook_path(paths);
-    if hook.is_file() && !std::env::var_os("LD_PRELOAD").is_some_and(|v| v.to_string_lossy().contains("libdroiddesk_hook")) {
+    if hook.is_file()
+        && !std::env::var_os("LD_PRELOAD")
+            .is_some_and(|v| v.to_string_lossy().contains("libdroiddesk_hook"))
+    {
         prepend(&mut cmd, "LD_PRELOAD", &hook);
     }
     let status = cmd.status().context("run dpkg")?;
@@ -88,9 +94,23 @@ mod tests {
     fn caller_supplied_roots_are_dropped() {
         let d = tempfile::tempdir().unwrap();
         fs::write(d.path().join("my pkg_1.deb"), "").unwrap();
-        let got = rewrite_args(&os(&["--root=/x", "--admindir", "/y", "--unpack", "my pkg_1.deb", "/abs.deb", "xfce4"]), d.path());
+        let got = rewrite_args(
+            &os(&[
+                "--root=/x",
+                "--admindir",
+                "/y",
+                "--unpack",
+                "my pkg_1.deb",
+                "/abs.deb",
+                "xfce4",
+            ]),
+            d.path(),
+        );
         let abs = d.path().join("my pkg_1.deb");
-        assert_eq!(got, os(&["--unpack", abs.to_str().unwrap(), "/abs.deb", "xfce4"]));
+        assert_eq!(
+            got,
+            os(&["--unpack", abs.to_str().unwrap(), "/abs.deb", "xfce4"])
+        );
     }
 
     #[test]
@@ -111,13 +131,20 @@ mod tests {
         assert_eq!(lines[0], p.prefix().to_str().unwrap());
         assert!(lines.contains(&format!("--root={}", p.dpkg_root().display()).as_str()));
         assert_eq!(&lines[lines.len() - 2..], ["--configure", "-a"]);
-        assert_eq!(fs::read_to_string(script).unwrap(), format!("#!{}/bin/sh\n", p.prefix().display()));
+        assert_eq!(
+            fs::read_to_string(script).unwrap(),
+            format!("#!{}/bin/sh\n", p.prefix().display())
+        );
     }
 
     #[test]
     fn take_over_handles_first_install_upgrade_and_old_wrapper() {
         let d = tempfile::tempdir().unwrap();
-        let (prog, real, helper) = (d.path().join("dpkg"), d.path().join("dpkg.real"), d.path().join("h"));
+        let (prog, real, helper) = (
+            d.path().join("dpkg"),
+            d.path().join("dpkg.real"),
+            d.path().join("h"),
+        );
         fs::write(&prog, "v1").unwrap();
         take_over(&prog, &real, &helper).unwrap();
         take_over(&prog, &real, &helper).unwrap();

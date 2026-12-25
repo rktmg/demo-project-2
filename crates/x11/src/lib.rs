@@ -31,7 +31,9 @@ pub fn xkb_root(paths: &AppPaths) -> Option<PathBuf> {
 
 /// Environment the server must see before it is started.
 pub fn server_env(paths: &AppPaths) -> Result<Vec<(&'static str, String)>> {
-    let xkb = xkb_root(paths).ok_or_else(|| Error::NotReady("X keyboard data is missing; finish the Linux setup first".into()))?;
+    let xkb = xkb_root(paths).ok_or_else(|| {
+        Error::NotReady("X keyboard data is missing; finish the Linux setup first".into())
+    })?;
     let tmp = paths.tmp().display().to_string();
     Ok(vec![
         ("TMPDIR", tmp.clone()),
@@ -52,10 +54,16 @@ pub fn prepare_socket(paths: &AppPaths) -> Result<()> {
 /// Connects like any X11 client and returns the first screen's size in pixels.
 pub fn screen_size(socket: &Path, limit: Duration) -> Result<(u16, u16)> {
     let mut stream = UnixStream::connect(socket).context("connect to the X server")?;
-    stream.set_read_timeout(Some(limit)).context("set timeout")?;
-    stream.set_write_timeout(Some(limit)).context("set timeout")?;
+    stream
+        .set_read_timeout(Some(limit))
+        .context("set timeout")?;
+    stream
+        .set_write_timeout(Some(limit))
+        .context("set timeout")?;
     // Little-endian, protocol 11.0, no authorization.
-    stream.write_all(&[b'l', 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0]).context("X11 setup request")?;
+    stream
+        .write_all(&[b'l', 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        .context("X11 setup request")?;
     let mut head = [0u8; 8];
     stream.read_exact(&mut head).context("X11 setup reply")?;
     let mut body = vec![0u8; usize::from(u16::from_le_bytes([head[6], head[7]])) * 4];

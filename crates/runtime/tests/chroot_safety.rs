@@ -26,14 +26,37 @@ fn setup_never_replaces_an_existing_system() {
     inside(&base, "chmod 700 /; mv /etc /etc.lost");
     for _ in 0..2 {
         engine.start_setup(true, Distro::Ubuntu, DesktopEnv::Xfce4);
-        wait(&engine, "asks", 60, |m| m.setup_question.is_some() || m.setup_error.is_some());
+        wait(&engine, "asks", 60, |m| {
+            m.setup_question.is_some() || m.setup_error.is_some()
+        });
         engine.answer_setup(false);
     }
-    let files: Vec<_> = std::fs::read_dir(base.join("app/files")).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
-    assert!(!files.iter().any(|f| f.contains("previous") || f.contains("staging")), "{files:?}");
-    let helper = format!("{} -c 'mv {r}/etc.lost {r}/etc && chmod 755 {r}'", "su", r = root.display());
-    assert!(std::process::Command::new("sh").arg("-c").arg(helper).status().unwrap().success());
-    assert_eq!(inside(&base, "cat /root/thesis; rm /root/thesis"), "important\n");
+    let files: Vec<_> = std::fs::read_dir(base.join("app/files"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().into_string().unwrap())
+        .collect();
+    assert!(
+        !files
+            .iter()
+            .any(|f| f.contains("previous") || f.contains("staging")),
+        "{files:?}"
+    );
+    let helper = format!(
+        "{} -c 'mv {r}/etc.lost {r}/etc && chmod 755 {r}'",
+        "su",
+        r = root.display()
+    );
+    assert!(std::process::Command::new("sh")
+        .arg("-c")
+        .arg(helper)
+        .status()
+        .unwrap()
+        .success());
+    assert_eq!(
+        inside(&base, "cat /root/thesis; rm /root/thesis"),
+        "important\n"
+    );
 }
 
 /// Version 2.1.0 lost a file here and opened `.ssh` to everybody.
@@ -97,7 +120,11 @@ fn begin(engine: &Engine, base: &Path) {
     withdraw(base);
     publish(base, "1.0");
     engine.install_package("dd-slow");
-    wait(engine, "script runs", 60, |m| m.package_task.as_ref().is_some_and(|t| t.task.log.as_str().contains("working 2")));
+    wait(engine, "script runs", 60, |m| {
+        m.package_task
+            .as_ref()
+            .is_some_and(|t| t.task.log.as_str().contains("working 2"))
+    });
 }
 
 fn state_of(base: &Path) -> String {
@@ -111,28 +138,52 @@ fn stopping_linux_leaves_package_work_alone() {
     let (base, engine, _) = common::start();
     begin(&engine, &base);
     engine.stop_session();
-    wait(&engine, "stopped", 60, |m| m.session == SessionState::Stopped);
-    assert!(engine.model().package_task.is_some(), "the installation goes on");
+    wait(&engine, "stopped", 60, |m| {
+        m.session == SessionState::Stopped
+    });
+    assert!(
+        engine.model().package_task.is_some(),
+        "the installation goes on"
+    );
     // Nothing may take the system away from under it either.
     let files = base.join("app/files");
-    let helper = format!("{h} root {f} {l} set-aside", h = base.join("lib/libdroiddesk_helper.so").display(), f = files.display(), l = base.join("lib").display());
-    assert!(!std::process::Command::new("su").args(["-c", &helper]).status().unwrap().success());
+    let helper = format!(
+        "{h} root {f} {l} set-aside",
+        h = base.join("lib/libdroiddesk_helper.so").display(),
+        f = files.display(),
+        l = base.join("lib").display()
+    );
+    assert!(!std::process::Command::new("su")
+        .args(["-c", &helper])
+        .status()
+        .unwrap()
+        .success());
     wait(&engine, "installed", 60, |m| m.package_task.is_none());
-    assert_eq!(engine.model().notice.as_ref().map(|n| n.tone), Some(Tone::Success));
+    assert_eq!(
+        engine.model().notice.as_ref().map(|n| n.tone),
+        Some(Tone::Success)
+    );
     assert_eq!(state_of(&base), "1.0\nii 0\n");
 
     // The same for a package tool that the user started in a terminal.
     publish(&base, "2.0");
     engine.terminal_submit("apt-get install -y dd-slow");
-    wait(&engine, "script runs", 60, |m| m.terminal.log.as_str().contains("working 2"));
+    wait(&engine, "script runs", 60, |m| {
+        m.terminal.log.as_str().contains("working 2")
+    });
     engine.stop_session();
-    wait(&engine, "stopped", 60, |m| m.session == SessionState::Stopped);
+    wait(&engine, "stopped", 60, |m| {
+        m.session == SessionState::Stopped
+    });
     assert_eq!(state_of(&base), "2.0\nii 0\n");
 
     // Ctrl-C in the terminal ends other programs at once, and lets dpkg finish.
     publish(&base, "3.0");
     engine.terminal_submit("apt-get install -y dd-slow");
-    wait(&engine, "script runs", 60, |m| m.terminal.log.as_str().contains("3.0") && m.terminal.log.as_str().matches("working 2").count() == 2);
+    wait(&engine, "script runs", 60, |m| {
+        m.terminal.log.as_str().contains("3.0")
+            && m.terminal.log.as_str().matches("working 2").count() == 2
+    });
     engine.terminal_interrupt();
     wait(&engine, "terminal", 60, |m| !m.terminal.running);
     assert_eq!(state_of(&base), "3.0\nii 0\n");
@@ -152,10 +203,20 @@ fn cancelling_tells_what_really_happened() {
     begin(&engine, &base);
     engine.cancel_package_task();
     std::thread::sleep(Duration::from_millis(300));
-    assert!(engine.model().package_task.is_some(), "dpkg finishes what it began");
+    assert!(
+        engine.model().package_task.is_some(),
+        "dpkg finishes what it began"
+    );
     wait(&engine, "ended", 60, |m| m.package_task.is_none());
     // Too late to cancel: it is installed, and the message says so.
-    assert_eq!(engine.model().notice.as_ref().map(|n| (n.tone, n.text.contains("installed"))), Some((Tone::Success, true)));
+    assert_eq!(
+        engine
+            .model()
+            .notice
+            .as_ref()
+            .map(|n| (n.tone, n.text.contains("installed"))),
+        Some((Tone::Success, true))
+    );
     assert_eq!(state_of(&base), "1.0\nii 0\n");
     withdraw(&base);
 }
@@ -172,20 +233,50 @@ fn an_interrupted_upgrade_is_repaired_or_reported() {
     inside(&base, CUT_OFF);
     engine.repair_packages();
     wait(&engine, "repaired", 120, |m| m.package_task.is_none());
-    assert_eq!(engine.model().notice.as_ref().map(|n| n.tone), Some(Tone::Success));
-    assert_eq!(inside(&base, "cat /usr/share/dd-slow/version; dpkg --audit | wc -l"), "1.0\n0\n");
+    assert_eq!(
+        engine.model().notice.as_ref().map(|n| n.tone),
+        Some(Tone::Success)
+    );
+    assert_eq!(
+        inside(
+            &base,
+            "cat /usr/share/dd-slow/version; dpkg --audit | wc -l"
+        ),
+        "1.0\n0\n"
+    );
 
     // The package cannot be fetched: every message has to be a failure.
     inside(&base, CUT_OFF);
-    inside(&base, "mv /var/tmp/dd-repo/dd-slow.deb /var/tmp/dd-kept.deb; apt-get clean");
+    inside(
+        &base,
+        "mv /var/tmp/dd-repo/dd-slow.deb /var/tmp/dd-kept.deb; apt-get clean",
+    );
     engine.upgrade_all();
     wait(&engine, "ended", 600, |m| m.package_task.is_none());
-    let notice = engine.model().notice.as_ref().map(|n| (n.tone, n.text.clone())).unwrap();
-    assert!(notice.0 == Tone::Error && notice.1.contains("dd-slow"), "{notice:?}");
-    wait(&engine, "shown", 20, |m| m.store.incomplete.as_ref().is_some_and(|i| i == &["dd-slow"]));
-    inside(&base, "mv /var/tmp/dd-kept.deb /var/tmp/dd-repo/dd-slow.deb");
+    let notice = engine
+        .model()
+        .notice
+        .as_ref()
+        .map(|n| (n.tone, n.text.clone()))
+        .unwrap();
+    assert!(
+        notice.0 == Tone::Error && notice.1.contains("dd-slow"),
+        "{notice:?}"
+    );
+    wait(&engine, "shown", 20, |m| {
+        m.store
+            .incomplete
+            .as_ref()
+            .is_some_and(|i| i == &["dd-slow"])
+    });
+    inside(
+        &base,
+        "mv /var/tmp/dd-kept.deb /var/tmp/dd-repo/dd-slow.deb",
+    );
     engine.repair_packages();
-    wait(&engine, "repaired", 120, |m| m.package_task.is_none() && m.store.incomplete.is_none());
+    wait(&engine, "repaired", 120, |m| {
+        m.package_task.is_none() && m.store.incomplete.is_none()
+    });
     withdraw(&base);
 }
 
@@ -196,8 +287,12 @@ fn an_interrupted_upgrade_is_repaired_or_reported() {
 fn the_desktop_is_found_again_after_the_app_ended() {
     let (base, first, _) = common::start();
     first.start_session();
-    wait(&first, "desktop running", 60, |m| m.session == SessionState::Running);
-    let programs = || inside(&base, "ps -C xfce4-session,xfwm4 -o stat=,pid= | grep -v ^Z | awk '{print $2}' | tr '\\n' ' '");
+    wait(&first, "desktop running", 60, |m| {
+        m.session == SessionState::Running
+    });
+    let programs = || {
+        inside(&base, "ps -C xfce4-session,xfwm4 -o stat=,pid= | grep -v ^Z | awk '{print $2}' | tr '\\n' ' '")
+    };
     let before = programs();
     assert_eq!(before.split_whitespace().count(), 2, "{before}");
 
@@ -206,10 +301,15 @@ fn the_desktop_is_found_again_after_the_app_ended() {
     wait(&second, "found", 30, |m| m.session == SessionState::Running);
     second.start_session();
     std::thread::sleep(Duration::from_millis(500));
-    assert_eq!((second.model().session, programs()), (SessionState::Running, before));
+    assert_eq!(
+        (second.model().session, programs()),
+        (SessionState::Running, before)
+    );
     drop(launched);
     second.stop_session();
-    wait(&second, "stopped", 60, |m| m.session == SessionState::Stopped);
+    wait(&second, "stopped", 60, |m| {
+        m.session == SessionState::Stopped
+    });
     assert_eq!(programs(), "");
 
     // Traces of a session that is gone, for example after a restart of the phone.
@@ -218,7 +318,11 @@ fn the_desktop_is_found_again_after_the_app_ended() {
     wait(&third, "looked", 30, |m| m.desktop.is_some());
     assert_eq!(third.model().session, SessionState::Stopped);
     third.start_session();
-    wait(&third, "desktop running", 60, |m| m.session == SessionState::Running);
+    wait(&third, "desktop running", 60, |m| {
+        m.session == SessionState::Running
+    });
     third.stop_session();
-    wait(&third, "stopped", 60, |m| m.session == SessionState::Stopped);
+    wait(&third, "stopped", 60, |m| {
+        m.session == SessionState::Stopped
+    });
 }

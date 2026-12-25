@@ -133,12 +133,19 @@ impl App {
 
     /// Android's back gesture. False means the app has nothing left to close.
     pub fn back(&mut self) -> bool {
-        if self.confirm.take().is_some() || std::mem::take(&mut self.adding_to_dock) || self.page.take().is_some() {
+        if self.confirm.take().is_some()
+            || std::mem::take(&mut self.adding_to_dock)
+            || self.page.take().is_some()
+        {
             return true;
         }
         let (question, prompt, failed) = {
             let m = self.engine.model();
-            (m.setup_question.is_some(), m.update.prompt, m.setup_error.is_some() || m.setup_done)
+            (
+                m.setup_question.is_some(),
+                m.update.prompt,
+                m.setup_error.is_some() || m.setup_done,
+            )
         };
         if question {
             self.engine.answer_setup(false);
@@ -181,13 +188,19 @@ impl App {
                 self.tab_bar(ui, &p, insets.bottom);
             }
             // Panels end at the tab bar; without one, keep clear of the keyboard or gesture bar.
-            let reserve = if welcome || self.page.is_some() || insets.keyboard > 0.0 { bottom + 8.0 } else { 0.0 };
-            let frame = egui::Frame::new().fill(p.background).inner_margin(egui::Margin {
-                left: 16,
-                right: 16,
-                top: (insets.top + 8.0).min(120.0) as i8,
-                bottom: 0,
-            });
+            let reserve = if welcome || self.page.is_some() || insets.keyboard > 0.0 {
+                bottom + 8.0
+            } else {
+                0.0
+            };
+            let frame = egui::Frame::new()
+                .fill(p.background)
+                .inner_margin(egui::Margin {
+                    left: 16,
+                    right: 16,
+                    top: (insets.top + 8.0).min(120.0) as i8,
+                    bottom: 0,
+                });
             if reserve > 0.0 {
                 // A margin is limited to 127 points, less than a keyboard.
                 egui::Panel::bottom("reserve")
@@ -238,13 +251,35 @@ impl App {
                 let rect = ui.max_rect();
                 let width = rect.width() / tabs.len() as f32;
                 for (i, (tab, glyph, label)) in tabs.into_iter().enumerate() {
-                    let part = egui::Rect::from_min_size(rect.min + vec2(width * i as f32, 0.0), vec2(width, 62.0));
-                    let response = ui.interact(part, ui.scope_id().with(label), egui::Sense::click());
-                    widgets::describe(&response, egui::Role::Tab, label, |n| n.set_selected(tab == self.tab));
-                    let color = if tab == self.tab { theme::PRIMARY } else { p.muted };
+                    let part = egui::Rect::from_min_size(
+                        rect.min + vec2(width * i as f32, 0.0),
+                        vec2(width, 62.0),
+                    );
+                    let response =
+                        ui.interact(part, ui.scope_id().with(label), egui::Sense::click());
+                    widgets::describe(&response, egui::Role::Tab, label, |n| {
+                        n.set_selected(tab == self.tab)
+                    });
+                    let color = if tab == self.tab {
+                        theme::PRIMARY
+                    } else {
+                        p.muted
+                    };
                     let c = part.center();
-                    ui.painter().text(c - vec2(0.0, 9.0), Align2::CENTER_CENTER, glyph, FontId::proportional(24.0), color);
-                    ui.painter().text(c + vec2(0.0, 15.0), Align2::CENTER_CENTER, label, FontId::proportional(12.0), color);
+                    ui.painter().text(
+                        c - vec2(0.0, 9.0),
+                        Align2::CENTER_CENTER,
+                        glyph,
+                        FontId::proportional(24.0),
+                        color,
+                    );
+                    ui.painter().text(
+                        c + vec2(0.0, 15.0),
+                        Align2::CENTER_CENTER,
+                        label,
+                        FontId::proportional(12.0),
+                        color,
+                    );
                     if response.clicked() {
                         self.open(tab);
                     }
@@ -271,7 +306,9 @@ impl App {
 
     fn notice(&self, ctx: &Context, p: &Palette, m: &Model, insets: Insets) {
         const VISIBLE: Duration = Duration::from_millis(4500);
-        let Some(n) = m.notice.as_ref().filter(|n| n.at.elapsed() < VISIBLE) else { return };
+        let Some(n) = m.notice.as_ref().filter(|n| n.at.elapsed() < VISIBLE) else {
+            return;
+        };
         ctx.request_repaint_after(VISIBLE - n.at.elapsed());
         let (glyph, color) = match n.tone {
             Tone::Info => (icon::INFO, theme::PRIMARY),
@@ -280,16 +317,27 @@ impl App {
         };
         egui::Area::new(egui::Id::unique("notice"))
             .order(egui::Order::Tooltip)
-            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -(insets.bottom.max(insets.keyboard) + 76.0)))
+            .anchor(
+                Align2::CENTER_BOTTOM,
+                vec2(0.0, -(insets.bottom.max(insets.keyboard) + 76.0)),
+            )
             .interactable(false)
             .show(ctx, |ui| {
-                egui::Frame::new().fill(p.raised).corner_radius(14.0).inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
-                    ui.set_max_width(ctx.content_rect().width() - 64.0);
-                    ui.horizontal_top(|ui| {
-                        widgets::glyph(ui, glyph, 20.0, color);
-                        widgets::status(ui, RichText::new(droiddesk_core::text::tail(&n.text, 300)).size(14.5), false);
+                egui::Frame::new()
+                    .fill(p.raised)
+                    .corner_radius(14.0)
+                    .inner_margin(egui::Margin::symmetric(16, 12))
+                    .show(ui, |ui| {
+                        ui.set_max_width(ctx.content_rect().width() - 64.0);
+                        ui.horizontal_top(|ui| {
+                            widgets::glyph(ui, glyph, 20.0, color);
+                            widgets::status(
+                                ui,
+                                RichText::new(droiddesk_core::text::tail(&n.text, 300)).size(14.5),
+                                false,
+                            );
+                        });
                     });
-                });
             });
     }
 
@@ -300,7 +348,19 @@ impl App {
                 widgets::heading(ui, RichText::new(&c.title).size(20.0), 1);
                 widgets::wrapped(ui, RichText::new(&c.body).size(15.0).color(p.muted));
                 ui.add_space(6.0);
-                if widgets::button(ui, p, &c.action, if c.danger { Kind::Danger } else { Kind::Primary }, true).clicked() {
+                if widgets::button(
+                    ui,
+                    p,
+                    &c.action,
+                    if c.danger {
+                        Kind::Danger
+                    } else {
+                        Kind::Primary
+                    },
+                    true,
+                )
+                .clicked()
+                {
                     answer = Some(true);
                 }
                 if widgets::button(ui, p, "Cancel", Kind::Quiet, true).clicked() {
@@ -323,9 +383,11 @@ impl App {
 /// Modal panel in the middle of the screen.
 pub fn sheet(ctx: &Context, id: &str, add: impl FnOnce(&mut egui::Ui)) {
     let frame = egui::Frame::window(&ctx.global_style()).inner_margin(20);
-    egui::Modal::new(egui::Id::unique(id)).frame(frame).show(ctx, |ui| {
-        ui.set_width((ctx.content_rect().width() - 88.0).min(420.0));
-        ui.spacing_mut().item_spacing.y = 10.0;
-        add(ui);
-    });
+    egui::Modal::new(egui::Id::unique(id))
+        .frame(frame)
+        .show(ctx, |ui| {
+            ui.set_width((ctx.content_rect().width() - 88.0).min(420.0));
+            ui.spacing_mut().item_spacing.y = 10.0;
+            add(ui);
+        });
 }

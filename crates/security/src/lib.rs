@@ -15,36 +15,54 @@ pub fn is_safe_package_name(name: &str) -> bool {
     let b = name.as_bytes();
     (1..=128).contains(&b.len())
         && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit())
-        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'+' | b'.' | b'-'))
+        && b.iter().all(|c| {
+            c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'+' | b'.' | b'-')
+        })
 }
 
 /// Android application id, as sent over the launcher socket.
 pub fn is_safe_android_package(name: &str) -> bool {
-    (1..=255).contains(&name.len()) && name.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.'))
+    (1..=255).contains(&name.len())
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.'))
 }
 
 /// Icon or desktop-file id used to build file names and URLs.
 pub fn is_safe_icon_name(name: &str) -> bool {
     (1..=128).contains(&name.len())
         && !name.starts_with('.')
-        && name.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'+' | b'-'))
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'+' | b'-'))
 }
 
 /// `apt-cache search` pattern typed by the user.
 pub fn is_safe_search(query: &str) -> bool {
     query.len() <= 60
-        && query.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'.' | b'_' | b' ' | b'-'))
+        && query
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'.' | b'_' | b' ' | b'-'))
 }
 
 /// `DroidDesk-YYYYMMDD-HHMMSS.tar.gz`, or `.zip` from earlier versions
 pub fn is_snapshot_name(name: &str) -> bool {
     let rest = name.strip_prefix("DroidDesk-").unwrap_or_default();
-    rest.strip_suffix(".tar.gz").or_else(|| rest.strip_suffix(".zip")).is_some_and(is_stamp)
+    rest.strip_suffix(".tar.gz")
+        .or_else(|| rest.strip_suffix(".zip"))
+        .is_some_and(is_stamp)
 }
 
 /// `YYYYMMDD-HHMMSS`
 pub fn is_stamp(stamp: &str) -> bool {
-    stamp.len() == 15 && stamp.bytes().enumerate().all(|(i, c)| if i == 8 { c == b'-' } else { c.is_ascii_digit() })
+    stamp.len() == 15
+        && stamp.bytes().enumerate().all(|(i, c)| {
+            if i == 8 {
+                c == b'-'
+            } else {
+                c.is_ascii_digit()
+            }
+        })
 }
 
 /// Joins an archive entry onto `root`, refusing absolute paths and `..`.
@@ -63,7 +81,12 @@ pub fn safe_join_path(root: &Path, entry: &Path) -> Result<PathBuf> {
                 pushed = true;
             }
             Component::CurDir => {}
-            _ => return Err(Error::Invalid(format!("archive entry escapes the target directory: {}", entry.display()))),
+            _ => {
+                return Err(Error::Invalid(format!(
+                    "archive entry escapes the target directory: {}",
+                    entry.display()
+                )))
+            }
         }
     }
     if entry.as_os_str().as_encoded_bytes().contains(&0) || !pushed {
@@ -74,13 +97,20 @@ pub fn safe_join_path(root: &Path, entry: &Path) -> Result<PathBuf> {
 
 /// Refuses to write below `root` through a symlink that an archive created earlier.
 pub fn ensure_no_symlink_parents(root: &Path, target: &Path) -> Result<()> {
-    let relative = target.strip_prefix(root).map_err(|_| Error::Invalid("target outside of root".into()))?;
+    let relative = target
+        .strip_prefix(root)
+        .map_err(|_| Error::Invalid("target outside of root".into()))?;
     let mut current = root.to_path_buf();
-    let Some(parent) = relative.parent() else { return Ok(()) };
+    let Some(parent) = relative.parent() else {
+        return Ok(());
+    };
     for part in parent.components() {
         current.push(part);
         if std::fs::symlink_metadata(&current).is_ok_and(|m| m.file_type().is_symlink()) {
-            return Err(Error::Invalid(format!("archive writes through a symlink: {}", current.display())));
+            return Err(Error::Invalid(format!(
+                "archive writes through a symlink: {}",
+                current.display()
+            )));
         }
     }
     Ok(())
@@ -142,8 +172,13 @@ pub fn newest_in_checksums(list: &str, start: &str, end: &str) -> Option<(String
             let name = name.trim_start_matches([' ', '*']).trim_end();
             let name = name.rsplit('/').next()?;
             let point = name.strip_prefix(start)?.strip_suffix(end)?;
-            let point = if point.is_empty() { 0 } else { point.strip_prefix('.')?.parse::<u32>().ok()? };
-            (sum.len() == 64 && sum.bytes().all(|c| c.is_ascii_hexdigit())).then(|| (point, name.to_owned(), sum.to_ascii_lowercase()))
+            let point = if point.is_empty() {
+                0
+            } else {
+                point.strip_prefix('.')?.parse::<u32>().ok()?
+            };
+            (sum.len() == 64 && sum.bytes().all(|c| c.is_ascii_hexdigit()))
+                .then(|| (point, name.to_owned(), sum.to_ascii_lowercase()))
         })
         .max_by_key(|(point, ..)| *point)
         .map(|(_, name, sum)| (name, sum))
@@ -157,8 +192,12 @@ pub struct Peer {
 }
 
 pub fn peer(socket: impl AsFd) -> Result<Peer> {
-    let cred = rustix::net::sockopt::socket_peercred(socket).map_err(|e| Error::io("SO_PEERCRED", e.into()))?;
-    Ok(Peer { uid: cred.uid.as_raw(), pid: cred.pid.as_raw_nonzero().get() })
+    let cred = rustix::net::sockopt::socket_peercred(socket)
+        .map_err(|e| Error::io("SO_PEERCRED", e.into()))?;
+    Ok(Peer {
+        uid: cred.uid.as_raw(),
+        pid: cred.pid.as_raw_nonzero().get(),
+    })
 }
 
 /// The app's own processes always; root only when the chroot runtime is in use.
@@ -182,7 +221,16 @@ mod tests {
         for ok in ["xfce4", "libc++", "g++-14", "a", "0ad"] {
             assert!(is_safe_package_name(ok), "{ok}");
         }
-        for bad in ["", "-y", "Firefox", "a b", "a;id", "--root=/", "a/b", &"a".repeat(129)] {
+        for bad in [
+            "",
+            "-y",
+            "Firefox",
+            "a b",
+            "a;id",
+            "--root=/",
+            "a/b",
+            &"a".repeat(129),
+        ] {
             assert!(!is_safe_package_name(bad), "{bad}");
         }
     }
@@ -191,17 +239,33 @@ mod tests {
     fn other_names() {
         assert!(is_safe_android_package("com.android.chrome"));
         assert!(!is_safe_android_package("com.x/;reboot"));
-        assert!(is_safe_icon_name("org.xfce.terminal") && !is_safe_icon_name("../x") && !is_safe_icon_name(".."));
+        assert!(
+            is_safe_icon_name("org.xfce.terminal")
+                && !is_safe_icon_name("../x")
+                && !is_safe_icon_name("..")
+        );
         assert!(is_safe_search("libre office") && !is_safe_search("x'; id"));
-        assert!(is_snapshot_name("DroidDesk-20260801-101112.zip") && is_snapshot_name("DroidDesk-20260801-101112.tar.gz"));
-        assert!(!is_snapshot_name("DroidDesk-20260801-101112.tar") && !is_snapshot_name("20260801-101112.zip"));
-        assert!(!is_snapshot_name("DroidDesk-20260801-101112.zip/../x") && !is_snapshot_name("DroidDesk-2026080-1101112.zip"));
+        assert!(
+            is_snapshot_name("DroidDesk-20260801-101112.zip")
+                && is_snapshot_name("DroidDesk-20260801-101112.tar.gz")
+        );
+        assert!(
+            !is_snapshot_name("DroidDesk-20260801-101112.tar")
+                && !is_snapshot_name("20260801-101112.zip")
+        );
+        assert!(
+            !is_snapshot_name("DroidDesk-20260801-101112.zip/../x")
+                && !is_snapshot_name("DroidDesk-2026080-1101112.zip")
+        );
     }
 
     #[test]
     fn archive_entries_stay_inside() {
         let root = Path::new("/r");
-        assert_eq!(safe_join(root, "./usr/bin/x").unwrap(), Path::new("/r/usr/bin/x"));
+        assert_eq!(
+            safe_join(root, "./usr/bin/x").unwrap(),
+            Path::new("/r/usr/bin/x")
+        );
         for bad in ["../x", "/etc/passwd", "a/../../b", "", "."] {
             assert!(safe_join(root, bad).is_err(), "{bad}");
         }
@@ -217,7 +281,10 @@ mod tests {
 
     #[test]
     fn checksums() {
-        assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
         let line = |c: &str, name: &str| format!("{} *{name}\n", c.repeat(64));
         let list = [
             line("b", "base-24.04.10-arm64.tar.gz"),
@@ -228,8 +295,20 @@ mod tests {
         ]
         .concat();
         let newest = newest_in_checksums(&list, "base-24.04", "-arm64.tar.gz");
-        assert_eq!(newest, Some(("base-24.04.10-arm64.tar.gz".into(), "b".repeat(64))));
-        assert_eq!(newest_in_checksums(&line("e", "kali-minimal-arm64.tar.xz"), "kali-minimal", "-arm64.tar.xz").unwrap().0, "kali-minimal-arm64.tar.xz");
+        assert_eq!(
+            newest,
+            Some(("base-24.04.10-arm64.tar.gz".into(), "b".repeat(64)))
+        );
+        assert_eq!(
+            newest_in_checksums(
+                &line("e", "kali-minimal-arm64.tar.xz"),
+                "kali-minimal",
+                "-arm64.tar.xz"
+            )
+            .unwrap()
+            .0,
+            "kali-minimal-arm64.tar.xz"
+        );
         assert_eq!(newest_in_checksums(&list, "missing", "-arm64.tar.gz"), None);
     }
 
@@ -239,7 +318,10 @@ mod tests {
         let p = peer(&a).unwrap();
         assert_eq!(p.uid, own_uid());
         assert!(is_trusted_peer(p, own_uid(), false));
-        let stranger = Peer { uid: 10_999, pid: 1 };
+        let stranger = Peer {
+            uid: 10_999,
+            pid: 1,
+        };
         assert!(!is_trusted_peer(stranger, 10_123, true));
         assert!(!is_trusted_peer(Peer { uid: 0, pid: 1 }, 10_123, false));
         assert!(is_trusted_peer(Peer { uid: 0, pid: 1 }, 10_123, true));

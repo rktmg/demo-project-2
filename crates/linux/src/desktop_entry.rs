@@ -11,7 +11,10 @@ pub struct DesktopEntry {
 
 impl DesktopEntry {
     pub fn application(name: &str, exec: &str) -> Self {
-        Self::default().with("Type", "Application").with("Name", name).with("Exec", exec)
+        Self::default()
+            .with("Type", "Application")
+            .with("Name", name)
+            .with("Exec", exec)
     }
 
     pub fn with(mut self, key: &str, value: &str) -> Self {
@@ -31,11 +34,15 @@ impl DesktopEntry {
     }
 
     pub fn get(&self, key: &str) -> Option<&str> {
-        self.fields.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+        self.fields
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
     }
 
     fn flag(&self, key: &str) -> bool {
-        self.get(key).is_some_and(|v| v.eq_ignore_ascii_case("true"))
+        self.get(key)
+            .is_some_and(|v| v.eq_ignore_ascii_case("true"))
     }
 
     pub fn is_hidden(&self) -> bool {
@@ -119,7 +126,11 @@ pub fn exec_args(exec: &str) -> Vec<String> {
 
 /// Quotes one argument for an `Exec` value.
 pub fn exec_quote(arg: &str) -> String {
-    if !arg.is_empty() && arg.bytes().all(|c| c.is_ascii_alphanumeric() || b"/._-+:@,=".contains(&c)) {
+    if !arg.is_empty()
+        && arg
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"/._-+:@,=".contains(&c))
+    {
         return arg.to_owned();
     }
     let mut out = String::from("\"");
@@ -143,7 +154,12 @@ pub fn list(dir: &Path) -> Vec<PathBuf> {
     let mut out = vec![];
     let mut dirs = vec![(dir.to_path_buf(), 0)];
     while let Some((dir, depth)) = dirs.pop() {
-        for path in std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()) {
+        for path in std::fs::read_dir(&dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+        {
             if path.is_dir() && depth < 1 {
                 dirs.push((path, depth + 1));
             } else if path.extension().is_some_and(|e| e == "desktop") && path.is_file() {
@@ -162,7 +178,10 @@ mod tests {
     #[test]
     fn parses_only_the_main_group() {
         let e = DesktopEntry::parse("# c\n[Other]\nName=no\n[Desktop Entry]\nName=GIMP\nName[de]=G\nExec=gimp-3.0 %U\nNoDisplay=True\n[Desktop Action x]\nExec=evil\n");
-        assert_eq!((e.get("Name"), e.get("Exec")), (Some("GIMP"), Some("gimp-3.0 %U")));
+        assert_eq!(
+            (e.get("Name"), e.get("Exec")),
+            (Some("GIMP"), Some("gimp-3.0 %U"))
+        );
         assert!(e.is_hidden());
     }
 
@@ -176,8 +195,19 @@ mod tests {
 
     #[test]
     fn exec_round_trip() {
-        assert_eq!(exec_args(r#"env A="b c" app --x %U 100%%"#), ["env", "A=b c", "app", "--x", "100%"]);
-        for arg in ["plain", "with space", "quo\"te", "$HOME", "back\\slash", "50%", ""] {
+        assert_eq!(
+            exec_args(r#"env A="b c" app --x %U 100%%"#),
+            ["env", "A=b c", "app", "--x", "100%"]
+        );
+        for arg in [
+            "plain",
+            "with space",
+            "quo\"te",
+            "$HOME",
+            "back\\slash",
+            "50%",
+            "",
+        ] {
             assert_eq!(exec_args(&exec_quote(arg)), [arg], "{arg}");
         }
     }

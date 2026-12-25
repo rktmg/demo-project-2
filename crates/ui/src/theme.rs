@@ -47,7 +47,11 @@ pub fn palette(mode: ThemeMode, system_dark: bool) -> Palette {
 
 pub fn apply(ctx: &egui::Context, p: &Palette) {
     let mut style = (*ctx.global_style()).clone();
-    let mut v = if p.dark { Visuals::dark() } else { Visuals::light() };
+    let mut v = if p.dark {
+        Visuals::dark()
+    } else {
+        Visuals::light()
+    };
     v.panel_fill = p.background;
     v.window_fill = p.card;
     v.extreme_bg_color = p.raised;
@@ -57,7 +61,13 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
     v.hyperlink_color = PRIMARY;
     v.window_corner_radius = CornerRadius::same(18);
     v.window_stroke = Stroke::new(1.0_f32, p.border);
-    for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+    for w in [
+        &mut v.widgets.noninteractive,
+        &mut v.widgets.inactive,
+        &mut v.widgets.hovered,
+        &mut v.widgets.active,
+        &mut v.widgets.open,
+    ] {
         w.corner_radius = CornerRadius::same(10);
         w.bg_stroke = Stroke::NONE;
         w.expansion = 0.0;
@@ -73,7 +83,10 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
         (TextStyle::Body, font(16.0)),
         (TextStyle::Button, font(16.0)),
         (TextStyle::Small, font(13.5)),
-        (TextStyle::Monospace, FontId::new(13.0, FontFamily::Monospace)),
+        (
+            TextStyle::Monospace,
+            FontId::new(13.0, FontFamily::Monospace),
+        ),
     ]
     .into();
     style.spacing.item_spacing = egui::vec2(8.0, 8.0);

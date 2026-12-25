@@ -53,11 +53,17 @@ impl Viewport {
         if self.width <= 0.0 || self.height <= 0.0 {
             return pt(1.0, 1.0);
         }
-        pt(self.source_width / self.width, self.source_height / self.height)
+        pt(
+            self.source_width / self.width,
+            self.source_height / self.height,
+        )
     }
     pub fn to_desktop(&self, p: Point) -> Point {
         let s = self.scale();
-        pt((p.x - self.left) * s.x + self.source_left, (p.y - self.top) * s.y + self.source_top)
+        pt(
+            (p.x - self.left) * s.x + self.source_left,
+            (p.y - self.top) * s.y + self.source_top,
+        )
     }
 }
 

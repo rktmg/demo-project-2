@@ -31,7 +31,9 @@ impl State {
         }
     }
     pub fn from_id(id: &str) -> Option<Self> {
-        [Self::Absent, Self::Ready, Self::Unusable].into_iter().find(|s| s.id() == id.trim())
+        [Self::Absent, Self::Ready, Self::Unusable]
+            .into_iter()
+            .find(|s| s.id() == id.trim())
     }
 }
 
@@ -49,7 +51,11 @@ pub fn state(root: &Path, ready: impl Fn(&Path) -> bool) -> Result<State> {
         return Ok(State::Unusable);
     }
     let mut entries = fs::read_dir(root).context(format!("look into {}", root.display()))?;
-    Ok(if entries.next().is_none() { State::Absent } else { State::Unusable })
+    Ok(if entries.next().is_none() {
+        State::Absent
+    } else {
+        State::Unusable
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,15 +75,25 @@ fn folder(mode: RuntimeMode) -> &'static str {
 }
 
 fn parse(name: &str) -> Option<Aside> {
-    [RuntimeMode::Chroot, RuntimeMode::Native].into_iter().find_map(|mode| {
-        let stamp = name.strip_prefix(folder(mode))?.strip_prefix(MIDDLE)?;
-        droiddesk_security::is_stamp(stamp).then(|| Aside { name: name.into(), mode, stamp: stamp.into() })
-    })
+    [RuntimeMode::Chroot, RuntimeMode::Native]
+        .into_iter()
+        .find_map(|mode| {
+            let stamp = name.strip_prefix(folder(mode))?.strip_prefix(MIDDLE)?;
+            droiddesk_security::is_stamp(stamp).then(|| Aside {
+                name: name.into(),
+                mode,
+                stamp: stamp.into(),
+            })
+        })
 }
 
 /// Newest first.
 pub fn list(files: &Path) -> Vec<Aside> {
-    let names = fs::read_dir(files).into_iter().flatten().flatten().filter_map(|e| parse(e.file_name().to_str()?));
+    let names = fs::read_dir(files)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| parse(e.file_name().to_str()?));
     let mut all: Vec<_> = names.collect();
     all.sort_by(|a, b| b.stamp.cmp(&a.stamp).then(a.name.cmp(&b.name)));
     all
@@ -101,9 +117,14 @@ pub fn set_aside(files: &Path, mode: RuntimeMode) -> Result<Option<String>> {
     if fs::remove_dir(&root).is_ok() {
         return Ok(None);
     }
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
     // Two within one second must not meet: `rename` would replace an empty folder.
-    let name = (now..).map(|t| format!("{}{MIDDLE}{}", folder(mode), stamp(t))).find(|n| !fsutil::lexists(&files.join(n)));
+    let name = (now..)
+        .map(|t| format!("{}{MIDDLE}{}", folder(mode), stamp(t)))
+        .find(|n| !fsutil::lexists(&files.join(n)));
     let name = name.ok_or_else(|| Error::other("no free name"))?;
     fs::rename(&root, files.join(&name)).context("set the old Linux system aside")?;
     fsutil::sync_dir(files)?;
@@ -173,9 +194,15 @@ mod tests {
         // Within the same second.
         let second = set_aside(files, RuntimeMode::Chroot).unwrap().unwrap();
         assert_ne!(first, second);
-        assert_eq!(list(files).into_iter().map(|a| a.name).collect::<Vec<_>>(), [second.clone(), first.clone()]);
+        assert_eq!(
+            list(files).into_iter().map(|a| a.name).collect::<Vec<_>>(),
+            [second.clone(), first.clone()]
+        );
         put_back(files, &first, RuntimeMode::Chroot).unwrap();
-        assert_eq!((note("rootfs"), note(&second)), ("first".into(), "second".into()));
+        assert_eq!(
+            (note("rootfs"), note(&second)),
+            ("first".into(), "second".into())
+        );
         put_back(files, &second, RuntimeMode::Chroot).unwrap();
         assert_eq!(note("rootfs"), "second");
         let left = list(files);
@@ -189,18 +216,40 @@ mod tests {
     #[test]
     fn only_systems_that_were_set_aside_can_be_deleted() {
         let d = tempfile::tempdir().unwrap();
-        for f in ["rootfs/x", "home/x", "usr/x", "usr-previous-20261225-010203/x", "rootfs-previous-now/x"] {
+        for f in [
+            "rootfs/x",
+            "home/x",
+            "usr/x",
+            "usr-previous-20261225-010203/x",
+            "rootfs-previous-now/x",
+        ] {
             fsutil::write(&d.path().join(f), "x").unwrap();
         }
-        for bad in ["rootfs", "home", "usr", "", ".", "..", "rootfs-previous-now", "rootfs-previous-20261225-010203/../../home"] {
+        for bad in [
+            "rootfs",
+            "home",
+            "usr",
+            "",
+            ".",
+            "..",
+            "rootfs-previous-now",
+            "rootfs-previous-20261225-010203/../../home",
+        ] {
             for mode in [RuntimeMode::Chroot, RuntimeMode::Native] {
                 assert!(delete(d.path(), bad, mode).is_err(), "{bad}");
                 assert!(put_back(d.path(), bad, mode).is_err(), "{bad}");
             }
         }
         let old = "usr-previous-20261225-010203";
-        assert!(delete(d.path(), old, RuntimeMode::Chroot).is_err(), "belongs to the other runtime");
+        assert!(
+            delete(d.path(), old, RuntimeMode::Chroot).is_err(),
+            "belongs to the other runtime"
+        );
         delete(d.path(), old, RuntimeMode::Native).unwrap();
-        assert!(!d.path().join(old).exists() && d.path().join("usr/x").exists() && d.path().join("home/x").exists());
+        assert!(
+            !d.path().join(old).exists()
+                && d.path().join("usr/x").exists()
+                && d.path().join("home/x").exists()
+        );
     }
 }

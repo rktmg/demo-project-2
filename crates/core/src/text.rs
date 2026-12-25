@@ -73,7 +73,12 @@ enum Esc {
 
 impl LogBuffer {
     pub fn new(cap: usize) -> Self {
-        Self { text: String::new(), cap, state: Esc::Ground, pending: Vec::new() }
+        Self {
+            text: String::new(),
+            cap,
+            state: Esc::Ground,
+            pending: Vec::new(),
+        }
     }
     pub fn as_str(&self) -> &str {
         &self.text

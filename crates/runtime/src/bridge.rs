@@ -38,7 +38,11 @@ impl Bridge {
         Self::start_named(LAUNCHER_SOCKET, allow_root, handle)
     }
 
-    fn start_named(name: &str, allow_root: bool, handle: impl Fn(Request) + Send + 'static) -> Result<Self> {
+    fn start_named(
+        name: &str,
+        allow_root: bool,
+        handle: impl Fn(Request) + Send + 'static,
+    ) -> Result<Self> {
         let address = SocketAddr::from_abstract_name(name).context("launcher socket name")?;
         let listener = UnixListener::bind_addr(&address).context("bind launcher socket")?;
         let stop = Arc::new(AtomicBool::new(false));
@@ -56,7 +60,10 @@ impl Bridge {
                 }
             })
             .context("start launcher bridge")?;
-        Ok(Self { stop, name: name.to_owned() })
+        Ok(Self {
+            stop,
+            name: name.to_owned(),
+        })
     }
 }
 
@@ -94,7 +101,10 @@ mod tests {
 
     #[test]
     fn requests_are_validated() {
-        assert_eq!(parse("com.android.chrome\n"), Some(Request::App("com.android.chrome".into())));
+        assert_eq!(
+            parse("com.android.chrome\n"),
+            Some(Request::App("com.android.chrome".into()))
+        );
         assert_eq!(parse("action:wifi"), Some(Request::Setting("wifi".into())));
         for bad in ["", "a b", "x;y", "action:", "action:../x", "/bin/sh"] {
             assert_eq!(parse(bad), None, "{bad}");
@@ -117,8 +127,14 @@ mod tests {
                 })
                 .expect("the name is free again after drop");
             let address = SocketAddr::from_abstract_name(&name).unwrap();
-            UnixStream::connect_addr(&address).unwrap().write_all(b"org.x\n").unwrap();
-            assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), Request::App("org.x".into()));
+            UnixStream::connect_addr(&address)
+                .unwrap()
+                .write_all(b"org.x\n")
+                .unwrap();
+            assert_eq!(
+                rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+                Request::App("org.x".into())
+            );
             drop(bridge);
         }
     }

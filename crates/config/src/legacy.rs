@@ -16,35 +16,48 @@ pub(crate) struct Legacy {
 
 /// Calls `f` with (name, text-or-value attribute, child strings) of every preference.
 fn each(dir: &Path, file: &str, mut f: impl FnMut(&str, &str, Vec<String>)) {
-    let Ok(xml) = std::fs::read_to_string(dir.join(file)) else { return };
+    let Ok(xml) = std::fs::read_to_string(dir.join(file)) else {
+        return;
+    };
     let doc = match roxmltree::Document::parse(&xml) {
         Ok(doc) => doc,
         Err(e) => return log::warn!("ignoring damaged {file}: {e}"),
     };
     for node in doc.root_element().children().filter(|n| n.is_element()) {
-        let Some(name) = node.attribute("name") else { continue };
+        let Some(name) = node.attribute("name") else {
+            continue;
+        };
         let value = node.attribute("value").or(node.text()).unwrap_or_default();
-        let items = node.children().filter(|n| n.has_tag_name("string")).filter_map(|n| n.text()).map(str::to_owned).collect();
+        let items = node
+            .children()
+            .filter(|n| n.has_tag_name("string"))
+            .filter_map(|n| n.text())
+            .map(str::to_owned)
+            .collect();
         f(name, value, items);
     }
 }
 
 pub(crate) fn read(dir: &Path) -> Legacy {
     let mut out = Legacy::default();
-    each(dir, "FlutterSharedPreferences.xml", |name, value, _| match name {
-        "flutter.theme_mode" => {
-            out.theme = match value {
-                "light" => Some(ThemeMode::Light),
-                "system" => Some(ThemeMode::System),
-                "dark" => Some(ThemeMode::Dark),
-                _ => None,
+    each(
+        dir,
+        "FlutterSharedPreferences.xml",
+        |name, value, _| match name {
+            "flutter.theme_mode" => {
+                out.theme = match value {
+                    "light" => Some(ThemeMode::Light),
+                    "system" => Some(ThemeMode::System),
+                    "dark" => Some(ThemeMode::Dark),
+                    _ => None,
+                }
             }
-        }
-        "flutter.autoStartDesktop" => out.auto_start = value.parse().ok(),
-        "flutter.update_last_check" => out.last_check = value.parse().ok(),
-        "flutter.update_skipped_tag" => out.skipped_tag = Some(value.to_owned()),
-        _ => {}
-    });
+            "flutter.autoStartDesktop" => out.auto_start = value.parse().ok(),
+            "flutter.update_last_check" => out.last_check = value.parse().ok(),
+            "flutter.update_skipped_tag" => out.skipped_tag = Some(value.to_owned()),
+            _ => {}
+        },
+    );
     each(dir, "package_store.xml", |name, _, items| {
         if name == "installed" {
             out.packages = items;
@@ -52,7 +65,13 @@ pub(crate) fn read(dir: &Path) -> Legacy {
     });
     each(dir, "desktop_integration.xml", |name, value, _| {
         if name == "dock_packages" {
-            out.dock = Some(value.split(',').filter(|s| !s.is_empty()).map(str::to_owned).collect());
+            out.dock = Some(
+                value
+                    .split(',')
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .collect(),
+            );
         }
     });
     each(dir, "desktop_input.xml", |name, value, _| {

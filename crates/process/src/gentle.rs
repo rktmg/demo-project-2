@@ -15,7 +15,14 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 /// Programs that change the package database.
-const TOOLS: &[&str] = &["apt", "apt-get", "aptitude", "dpkg", "dpkg.real", "unattended-upgr"];
+const TOOLS: &[&str] = &[
+    "apt",
+    "apt-get",
+    "aptitude",
+    "dpkg",
+    "dpkg.real",
+    "unattended-upgr",
+];
 /// What dpkg starts for its own work. Everything else below it is an installation script.
 const DPKG_PARTS: &[&str] = &["dpkg", "dpkg.real", "dpkg-deb", "dpkg-split", "tar", "rm"];
 /// No output and no processor time for this long means that it hangs.
@@ -34,7 +41,10 @@ struct Watch {
 
 impl Watch {
     fn new() -> Self {
-        Self { used: 0, since: Instant::now() }
+        Self {
+            used: 0,
+            since: Instant::now(),
+        }
     }
     fn output(&mut self) {
         self.since = Instant::now();
@@ -52,7 +62,11 @@ impl Watch {
 
 /// Runs a package tool to its end. When `cancelled` turns true, apt is asked to stop; the result
 /// is an ordinary [`Output`] and only the package database tells what was still done.
-pub fn run_package_tool(spec: &CommandSpec, cancelled: &dyn Fn() -> bool, on_output: &mut dyn FnMut(&[u8])) -> Result<Output> {
+pub fn run_package_tool(
+    spec: &CommandSpec,
+    cancelled: &dyn Fn() -> bool,
+    on_output: &mut dyn FnMut(&[u8]),
+) -> Result<Output> {
     let mut watch = Watch::new();
     let mut asked = false;
     follow(spec, on_output, &mut |pid, heard| {
@@ -74,7 +88,12 @@ pub fn run_package_tool(spec: &CommandSpec, cancelled: &dyn Fn() -> bool, on_out
 
 /// Runs a program that supervises a package tool as another user. `on_cancel` tells it to stop;
 /// we wait for it in any case, because the work goes on without us.
-pub fn run_supervised(spec: &CommandSpec, cancelled: &dyn Fn() -> bool, on_cancel: &dyn Fn(), on_output: &mut dyn FnMut(&[u8])) -> Result<Output> {
+pub fn run_supervised(
+    spec: &CommandSpec,
+    cancelled: &dyn Fn() -> bool,
+    on_cancel: &dyn Fn(),
+    on_output: &mut dyn FnMut(&[u8]),
+) -> Result<Output> {
     let mut asked = false;
     follow(spec, on_output, &mut |_, _| {
         if !asked && cancelled() {
@@ -85,7 +104,11 @@ pub fn run_supervised(spec: &CommandSpec, cancelled: &dyn Fn() -> bool, on_cance
 }
 
 /// Collects the output until the program ends. Calls `tick(pid, there was output)` meanwhile.
-fn follow(spec: &CommandSpec, on_output: &mut dyn FnMut(&[u8]), tick: &mut dyn FnMut(i32, bool)) -> Result<Output> {
+fn follow(
+    spec: &CommandSpec,
+    on_output: &mut dyn FnMut(&[u8]),
+    tick: &mut dyn FnMut(i32, bool),
+) -> Result<Output> {
     let (mut child, reader) = spec.spawn_merged(Stdio::null())?;
     let pid = child.id() as i32;
     let rx = read_in_background(reader);
@@ -124,7 +147,10 @@ fn follow(spec: &CommandSpec, on_output: &mut dyn FnMut(&[u8]), tick: &mut dyn F
         }
     };
     log::debug!("{} finished: {status}", spec.name());
-    Ok(Output { status, text: String::from_utf8_lossy(&kept).into_owned() })
+    Ok(Output {
+        status,
+        text: String::from_utf8_lossy(&kept).into_owned(),
+    })
 }
 
 /// Asks every apt among `pids` to stop. While it downloads, it ends at once; while dpkg works, it
@@ -140,11 +166,18 @@ fn interrupt(pids: &[i32]) {
 
 /// Ends the installation scripts that dpkg waits for, or, if there is no dpkg, everything.
 fn unstick(pids: &[i32]) {
-    let dpkg: HashSet<i32> = pids.iter().copied().filter(|&p| is_dpkg(&tree::name(p))).collect();
+    let dpkg: HashSet<i32> = pids
+        .iter()
+        .copied()
+        .filter(|&p| is_dpkg(&tree::name(p)))
+        .collect();
     let stuck: Vec<i32> = if dpkg.is_empty() {
         pids.to_vec()
     } else {
-        let scripts = pids.iter().filter(|&&p| tree::parent(p).is_some_and(|q| dpkg.contains(&q)) && !DPKG_PARTS.contains(&tree::name(p).as_str()));
+        let scripts = pids.iter().filter(|&&p| {
+            tree::parent(p).is_some_and(|q| dpkg.contains(&q))
+                && !DPKG_PARTS.contains(&tree::name(p).as_str())
+        });
         scripts.flat_map(|&p| tree::with_descendants(p)).collect()
     };
     tree::terminate(&stuck, Duration::from_secs(5));
@@ -153,7 +186,10 @@ fn unstick(pids: &[i32]) {
 /// The package tools among `pids`, with everything they started.
 pub fn package_work(pids: &[i32]) -> Vec<i32> {
     // One that has ended keeps its name until its parent takes notice.
-    let tools = pids.iter().copied().filter(|&p| TOOLS.contains(&tree::name(p).as_str()) && tree::is_alive(p));
+    let tools = pids
+        .iter()
+        .copied()
+        .filter(|&p| TOOLS.contains(&tree::name(p).as_str()) && tree::is_alive(p));
     let all: HashSet<i32> = tools.flat_map(tree::with_descendants).collect();
     all.into_iter().collect()
 }
@@ -180,14 +216,22 @@ pub fn finish_package_work(list: &dyn Fn() -> Vec<i32>, limit: Duration) -> Resu
         if watch.idle(&work) >= IDLE {
             match stage {
                 // It asks something in a window. Without the window it gives up by itself.
-                1 => tree::terminate(&all.iter().copied().filter(|p| !work.contains(p)).collect::<Vec<_>>(), Duration::from_secs(2)),
+                1 => tree::terminate(
+                    &all.iter()
+                        .copied()
+                        .filter(|p| !work.contains(p))
+                        .collect::<Vec<_>>(),
+                    Duration::from_secs(2),
+                ),
                 _ => unstick(&work),
             }
             stage += 1;
             watch = Watch::new();
         }
         if start.elapsed() >= limit {
-            return Err(Error::NotReady("a package operation is still running; it finishes by itself".into()));
+            return Err(Error::NotReady(
+                "a package operation is still running; it finishes by itself".into(),
+            ));
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -199,7 +243,11 @@ pub struct PackageLock(#[allow(dead_code)] OwnedFd);
 
 impl PackageLock {
     /// Waits until `file` is free; `None` if `give_up` turned true before.
-    pub fn wait(file: &std::path::Path, give_up: &dyn Fn() -> bool, on_wait: &mut dyn FnMut()) -> Result<Option<Self>> {
+    pub fn wait(
+        file: &std::path::Path,
+        give_up: &dyn Fn() -> bool,
+        on_wait: &mut dyn FnMut(),
+    ) -> Result<Option<Self>> {
         let mut told = false;
         loop {
             if let Some(lock) = Self::try_new(file)? {
@@ -216,7 +264,12 @@ impl PackageLock {
     }
 
     fn try_new(file: &std::path::Path) -> Result<Option<Self>> {
-        let f = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(file);
+        let f = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(file);
         let f = f.context(format!("open {}", file.display()))?;
         match rustix::fs::flock(&f, rustix::fs::FlockOperation::NonBlockingLockExclusive) {
             Ok(()) => {}
@@ -224,7 +277,8 @@ impl PackageLock {
             Err(e) => return Err(Error::io("lock package operations", e.into())),
         }
         f.set_len(0).context("write lock file")?;
-        std::os::unix::fs::FileExt::write_all_at(&f, std::process::id().to_string().as_bytes(), 0).context("write lock file")?;
+        std::os::unix::fs::FileExt::write_all_at(&f, std::process::id().to_string().as_bytes(), 0)
+            .context("write lock file")?;
         Ok(Some(Self(f.into())))
     }
 
@@ -232,7 +286,9 @@ impl PackageLock {
     pub fn holder(file: &std::path::Path) -> Option<i32> {
         let f = std::fs::File::open(file).ok()?;
         match rustix::fs::flock(&f, rustix::fs::FlockOperation::NonBlockingLockShared) {
-            Err(rustix::io::Errno::WOULDBLOCK) => std::fs::read_to_string(file).ok()?.trim().parse().ok(),
+            Err(rustix::io::Errno::WOULDBLOCK) => {
+                std::fs::read_to_string(file).ok()?.trim().parse().ok()
+            }
             _ => None,
         }
     }
@@ -262,7 +318,10 @@ mod tests {
             self.0.path()
         }
         fn spec(&self, name: &str, script: &str) -> CommandSpec {
-            CommandSpec::new(self.dir().join(name)).args(["-c", script]).env("PATH", "/usr/bin:/bin").env("T", self.dir().display().to_string())
+            CommandSpec::new(self.dir().join(name))
+                .args(["-c", script])
+                .env("PATH", "/usr/bin:/bin")
+                .env("T", self.dir().display().to_string())
         }
         fn has(&self, file: &str) -> bool {
             self.dir().join(file).exists()
@@ -278,7 +337,12 @@ mod tests {
     fn a_download_stops_at_once() {
         let t = Tools::new();
         let start = Instant::now();
-        let out = run_package_tool(&t.spec("apt-get", "echo Get:1; while :; do sleep 0.1; done"), &later(200), &mut |_| {}).unwrap();
+        let out = run_package_tool(
+            &t.spec("apt-get", "echo Get:1; while :; do sleep 0.1; done"),
+            &later(200),
+            &mut |_| {},
+        )
+        .unwrap();
         assert!(!out.success() && start.elapsed() < Duration::from_secs(10));
     }
 
@@ -297,7 +361,12 @@ mod tests {
         let dpkg = "$T/script -c 'sleep 60; touch $T/late'; echo script gave $?; touch $T/recorded";
         let mut child = t.spec("dpkg", dpkg).command().spawn().unwrap();
         let pid = child.id() as i32;
-        crate::wait_until(Duration::from_secs(5), Duration::from_millis(10), &crate::CancelToken::new(), || tree::with_descendants(pid).len() > 2);
+        crate::wait_until(
+            Duration::from_secs(5),
+            Duration::from_millis(10),
+            &crate::CancelToken::new(),
+            || tree::with_descendants(pid).len() > 2,
+        );
         unstick(&tree::with_descendants(pid));
         assert!(child.wait().unwrap().success(), "dpkg itself goes on");
         assert!(t.has("recorded") && !t.has("late"));
@@ -309,9 +378,17 @@ mod tests {
         let script = "$T/dpkg -c 'for i in 1 2 3 4 5 6 7 8; do sleep 0.1; done; touch $T/done' & sleep 60 & wait";
         let mut session = t.spec("script", script).command().spawn().unwrap();
         let pid = session.id() as i32;
-        crate::wait_until(Duration::from_secs(5), Duration::from_millis(10), &crate::CancelToken::new(), || !package_work(&tree::with_descendants(pid)).is_empty());
+        crate::wait_until(
+            Duration::from_secs(5),
+            Duration::from_millis(10),
+            &crate::CancelToken::new(),
+            || !package_work(&tree::with_descendants(pid)).is_empty(),
+        );
         let list = || tree::with_descendants(pid);
-        assert!(finish_package_work(&list, Duration::from_millis(100)).is_err(), "never by force");
+        assert!(
+            finish_package_work(&list, Duration::from_millis(100)).is_err(),
+            "never by force"
+        );
         finish_package_work(&list, Duration::from_secs(20)).unwrap();
         assert!(t.has("done"));
         tree::kill_tree(pid, Duration::from_millis(100));
@@ -325,10 +402,19 @@ mod tests {
         let script = "sleep 60 | $T/dpkg -c 'read answer; touch $T/gave-up'; sleep 60";
         let mut session = t.spec("script", script).command().spawn().unwrap();
         let pid = session.id() as i32;
-        crate::wait_until(Duration::from_secs(5), Duration::from_millis(10), &crate::CancelToken::new(), || !package_work(&tree::with_descendants(pid)).is_empty());
+        crate::wait_until(
+            Duration::from_secs(5),
+            Duration::from_millis(10),
+            &crate::CancelToken::new(),
+            || !package_work(&tree::with_descendants(pid)).is_empty(),
+        );
         let tool = package_work(&tree::with_descendants(pid));
         let all = tree::with_descendants(pid);
-        finish_package_work(&|| all.iter().copied().filter(|&p| tree::is_alive(p)).collect(), Duration::from_secs(30)).unwrap();
+        finish_package_work(
+            &|| all.iter().copied().filter(|&p| tree::is_alive(p)).collect(),
+            Duration::from_secs(30),
+        )
+        .unwrap();
         assert!(t.has("gave-up") && tool.iter().all(|&p| !tree::is_alive(p)));
         session.wait().unwrap();
     }
@@ -344,8 +430,13 @@ mod tests {
             asked.cancel();
         });
         let start = Instant::now();
-        let spec = t.spec("dpkg", "for i in 1 2 3 4 5 6 7 8; do sleep 0.1; done; touch $T/done");
-        assert!(crate::run(&spec, &token, &mut |_| {}).unwrap_err().is_cancelled());
+        let spec = t.spec(
+            "dpkg",
+            "for i in 1 2 3 4 5 6 7 8; do sleep 0.1; done; touch $T/done",
+        );
+        assert!(crate::run(&spec, &token, &mut |_| {})
+            .unwrap_err()
+            .is_cancelled());
         assert!(t.has("done") && start.elapsed() < Duration::from_secs(6));
     }
 
@@ -354,14 +445,23 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let file = d.path().join("lock");
         assert_eq!(PackageLock::holder(&file), None);
-        let first = PackageLock::wait(&file, &|| false, &mut || {}).unwrap().unwrap();
+        let first = PackageLock::wait(&file, &|| false, &mut || {})
+            .unwrap()
+            .unwrap();
         assert_eq!(PackageLock::holder(&file), Some(std::process::id() as i32));
         let waited = Arc::new(AtomicBool::new(false));
         let w = waited.clone();
-        assert!(PackageLock::wait(&file, &|| waited.load(Ordering::SeqCst), &mut || w.store(true, Ordering::SeqCst)).unwrap().is_none());
+        assert!(
+            PackageLock::wait(&file, &|| waited.load(Ordering::SeqCst), &mut || w
+                .store(true, Ordering::SeqCst))
+            .unwrap()
+            .is_none()
+        );
         drop(first);
         assert_eq!(PackageLock::holder(&file), None);
-        assert!(PackageLock::wait(&file, &|| true, &mut || {}).unwrap().is_some());
+        assert!(PackageLock::wait(&file, &|| true, &mut || {})
+            .unwrap()
+            .is_some());
         let mode = std::fs::metadata(&file).unwrap().permissions().mode();
         assert!(mode & 0o400 != 0);
     }

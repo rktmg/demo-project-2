@@ -31,13 +31,23 @@ pub fn find_su() -> Option<PathBuf> {
 }
 
 fn find_su_in(path_var: Option<&OsStr>, fallbacks: &[&str]) -> Option<PathBuf> {
-    let from_path = path_var.into_iter().flat_map(std::env::split_paths).map(|dir| dir.join("su"));
-    from_path.chain(fallbacks.iter().map(PathBuf::from)).find(|p| p.is_file())
+    let from_path = path_var
+        .into_iter()
+        .flat_map(std::env::split_paths)
+        .map(|dir| dir.join("su"));
+    from_path
+        .chain(fallbacks.iter().map(PathBuf::from))
+        .find(|p| p.is_file())
 }
 
 /// Asks `su` for uid 0. This may show the superuser prompt, so allow time for an answer.
 pub fn probe(su: &Path, timeout: Duration) -> bool {
-    let child = Command::new(su).args(["-c", "id -u"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+    let child = Command::new(su)
+        .args(["-c", "id -u"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
     let Ok(mut child) = child else { return false };
     let deadline = Instant::now() + timeout;
     loop {
@@ -51,7 +61,9 @@ pub fn probe(su: &Path, timeout: Duration) -> bool {
             }
         }
     }
-    child.wait_with_output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "0")
+    child
+        .wait_with_output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "0")
 }
 
 /// The single string `su -c` expects, with every argument quoted.
@@ -92,13 +104,22 @@ mod tests {
     #[test]
     fn path_lookup_prefers_path_variable() {
         let (d, su) = fake_su("");
-        assert_eq!(find_su_in(Some(d.path().as_os_str()), &["/bin/sh"]), Some(su));
-        assert_eq!(find_su_in(None, &["/nonexistent", "/bin/sh"]), Some("/bin/sh".into()));
+        assert_eq!(
+            find_su_in(Some(d.path().as_os_str()), &["/bin/sh"]),
+            Some(su)
+        );
+        assert_eq!(
+            find_su_in(None, &["/nonexistent", "/bin/sh"]),
+            Some("/bin/sh".into())
+        );
         assert_eq!(find_su_in(None, &["/nonexistent"]), None);
     }
 
     #[test]
     fn command_line_is_fully_quoted() {
-        assert_eq!(command_line(Path::new("/a b/h"), &["exec", "x'y"]), r#"'/a b/h' 'exec' 'x'"'"'y'"#);
+        assert_eq!(
+            command_line(Path::new("/a b/h"), &["exec", "x'y"]),
+            r#"'/a b/h' 'exec' 'x'"'"'y'"#
+        );
     }
 }

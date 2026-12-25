@@ -8,12 +8,18 @@ use std::time::{Duration, Instant};
 
 /// Refuses 0 (own group), negative values (groups, everyone) and init.
 fn target(pid: i32) -> Option<Pid> {
-    if pid > 1 { Pid::from_raw(pid) } else { None }
+    if pid > 1 {
+        Pid::from_raw(pid)
+    } else {
+        None
+    }
 }
 
 /// (pid, parent) of every process we may see.
 fn processes() -> Vec<(i32, i32)> {
-    let Ok(dir) = std::fs::read_dir("/proc") else { return vec![] };
+    let Ok(dir) = std::fs::read_dir("/proc") else {
+        return vec![];
+    };
     dir.flatten()
         .filter_map(|e| e.file_name().to_str()?.parse::<i32>().ok())
         .filter_map(|pid| {
@@ -53,13 +59,21 @@ pub fn with_descendants(root: i32) -> Vec<i32> {
 
 /// Name of the program, at most 15 characters. Empty if the process is gone.
 pub fn name(pid: i32) -> String {
-    std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default().trim_end().to_owned()
+    std::fs::read_to_string(format!("/proc/{pid}/comm"))
+        .unwrap_or_default()
+        .trim_end()
+        .to_owned()
 }
 
 /// Fields of `/proc/<pid>/stat` from the state on.
 fn stat(pid: i32) -> Option<Vec<String>> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    Some(stat[stat.rfind(')')? + 1..].split_whitespace().map(str::to_owned).collect())
+    Some(
+        stat[stat.rfind(')')? + 1..]
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect(),
+    )
 }
 
 pub fn parent(pid: i32) -> Option<i32> {
@@ -68,7 +82,13 @@ pub fn parent(pid: i32) -> Option<i32> {
 
 /// Processor time used so far, with that of children that have ended.
 pub fn cpu_ticks(pids: &[i32]) -> u64 {
-    let used = |pid: &i32| -> Option<u64> { stat(*pid)?.get(11..15)?.iter().map(|t| t.parse::<u64>().ok()).sum() };
+    let used = |pid: &i32| -> Option<u64> {
+        stat(*pid)?
+            .get(11..15)?
+            .iter()
+            .map(|t| t.parse::<u64>().ok())
+            .sum()
+    };
     pids.iter().filter_map(used).sum()
 }
 
@@ -85,7 +105,12 @@ pub fn is_alive(pid: i32) -> bool {
     // A zombie still accepts signals but runs nothing.
     std::fs::read_to_string(format!("/proc/{pid}/stat"))
         .ok()
-        .and_then(|s| s[s.rfind(')')? + 1..].split_whitespace().next().map(|state| state != "Z"))
+        .and_then(|s| {
+            s[s.rfind(')')? + 1..]
+                .split_whitespace()
+                .next()
+                .map(|state| state != "Z")
+        })
         .unwrap_or(false)
 }
 
@@ -143,7 +168,9 @@ fn exe(pid: i32) -> Option<PathBuf> {
 /// what is returned here, and that must never be the whole device.
 pub fn running_in_root(root: &Path) -> Vec<i32> {
     let id = |path: &Path| std::fs::metadata(path).ok().map(|m| (m.dev(), m.ino()));
-    let (Some(wanted), own) = (id(root), id(Path::new("/"))) else { return vec![] };
+    let (Some(wanted), own) = (id(root), id(Path::new("/"))) else {
+        return vec![];
+    };
     if Some(wanted) == own {
         return vec![];
     }
@@ -161,7 +188,9 @@ pub fn all_running(names: &[&str]) -> bool {
         .filter_map(|(pid, _)| std::fs::read_to_string(format!("/proc/{pid}/comm")).ok())
         .map(|c| c.trim_end().to_owned())
         .collect();
-    names.iter().all(|n| running.contains(&n[..n.len().min(15)]))
+    names
+        .iter()
+        .all(|n| running.contains(&n[..n.len().min(15)]))
 }
 
 /// Sends SIGKILL to programs installed below `dir` with one of these names. Limited to a
@@ -170,7 +199,10 @@ pub fn kill_named_from(dir: &Path, names: &[&str]) {
     for pid in running_from(dir, &HashSet::new()) {
         let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
         // The kernel keeps 15 characters.
-        if names.iter().any(|n| n[..n.len().min(15)] == *comm.trim_end()) {
+        if names
+            .iter()
+            .any(|n| n[..n.len().min(15)] == *comm.trim_end())
+        {
             signal(pid, Signal::KILL);
         }
     }
@@ -180,7 +212,10 @@ pub fn kill_named_from(dir: &Path, names: &[&str]) {
 pub fn kill_with_argument(text: &str) {
     let own = std::process::id() as i32;
     for (pid, _) in processes() {
-        if pid != own && std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| String::from_utf8_lossy(&c).contains(text)) {
+        if pid != own
+            && std::fs::read(format!("/proc/{pid}/cmdline"))
+                .is_ok_and(|c| String::from_utf8_lossy(&c).contains(text))
+        {
             signal(pid, Signal::KILL);
         }
     }

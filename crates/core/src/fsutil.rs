@@ -35,10 +35,14 @@ pub fn write(path: &Path, data: impl AsRef<[u8]>) -> Result<()> {
 /// Swaps in new contents while keeping the permission bits. Uses a rename, so a program that
 /// is currently running from `path` keeps its old inode instead of failing with ETXTBSY.
 pub fn replace_contents(path: &Path, data: &[u8]) -> Result<()> {
-    let mode = fs::metadata(path).context(format!("stat {}", path.display()))?.permissions();
+    let mode = fs::metadata(path)
+        .context(format!("stat {}", path.display()))?
+        .permissions();
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let tmp = path.with_file_name(format!(".{name}.dd-new"));
-    let result = fs::write(&tmp, data).and_then(|_| fs::set_permissions(&tmp, mode)).and_then(|_| fs::rename(&tmp, path));
+    let result = fs::write(&tmp, data)
+        .and_then(|_| fs::set_permissions(&tmp, mode))
+        .and_then(|_| fs::rename(&tmp, path));
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
     }
@@ -47,11 +51,14 @@ pub fn replace_contents(path: &Path, data: &[u8]) -> Result<()> {
 
 /// Makes a rename or a new name in `dir` survive a sudden loss of power.
 pub fn sync_dir(dir: &Path) -> Result<()> {
-    fs::File::open(dir).and_then(|d| d.sync_all()).context(format!("sync {}", dir.display()))
+    fs::File::open(dir)
+        .and_then(|d| d.sync_all())
+        .context(format!("sync {}", dir.display()))
 }
 
 pub fn set_mode(path: &Path, mode: u32) -> Result<()> {
-    fs::set_permissions(path, fs::Permissions::from_mode(mode)).context(format!("chmod {}", path.display()))
+    fs::set_permissions(path, fs::Permissions::from_mode(mode))
+        .context(format!("chmod {}", path.display()))
 }
 
 pub fn is_executable(path: &Path) -> bool {
@@ -68,7 +75,9 @@ pub fn remove_any(path: &Path) -> Result<()> {
     match fs::symlink_metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(crate::Error::io(format!("stat {}", path.display()), e)),
-        Ok(m) if m.is_dir() => fs::remove_dir_all(path).context(format!("remove {}", path.display())),
+        Ok(m) if m.is_dir() => {
+            fs::remove_dir_all(path).context(format!("remove {}", path.display()))
+        }
         Ok(_) => fs::remove_file(path).context(format!("remove {}", path.display())),
     }
 }
@@ -89,7 +98,9 @@ pub fn replace_symlink(target: &Path, link: &Path) -> Result<()> {
 pub fn walk_files(root: &Path, visit: &mut dyn FnMut(&Path, &fs::Metadata)) {
     let mut stack: Vec<PathBuf> = vec![root.to_path_buf()];
     while let Some(path) = stack.pop() {
-        let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
         if meta.is_dir() {
             if let Ok(entries) = fs::read_dir(&path) {
                 stack.extend(entries.flatten().map(|e| e.path()));

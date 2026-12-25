@@ -16,7 +16,16 @@ use std::path::Path;
 use std::process::{Command, ExitCode};
 
 pub fn main(args: Vec<OsString>) -> ExitCode {
-    let name = args.first().map(|a| Path::new(a).file_name().unwrap_or(a).to_string_lossy().into_owned()).unwrap_or_default();
+    let name = args
+        .first()
+        .map(|a| {
+            Path::new(a)
+                .file_name()
+                .unwrap_or(a)
+                .to_string_lossy()
+                .into_owned()
+        })
+        .unwrap_or_default();
     let rest = args.get(1..).unwrap_or_default();
     let result = match name.as_str() {
         "dpkg" => installed_paths().and_then(|p| dpkg_shim::run(&p, rest)),
@@ -26,7 +35,9 @@ pub fn main(args: Vec<OsString>) -> ExitCode {
         "debian-apps" => installed_paths().and_then(|p| debian_apps(&p, &text(rest))),
         _ => match text(rest).split_first() {
             Some((cmd, args)) if cmd == "root" => root::run(args),
-            _ => Err(Error::Invalid("droiddesk-helper is started by DroidDesk; see docs/ARCHITECTURE.md".into())),
+            _ => Err(Error::Invalid(
+                "droiddesk-helper is started by DroidDesk; see docs/ARCHITECTURE.md".into(),
+            )),
         },
     };
     match result {
@@ -39,13 +50,17 @@ pub fn main(args: Vec<OsString>) -> ExitCode {
 }
 
 fn text(args: &[OsString]) -> Vec<String> {
-    args.iter().map(|a| a.to_string_lossy().into_owned()).collect()
+    args.iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect()
 }
 
 /// `<files>/usr/libexec/droiddesk/helper` tells where the app's files are.
 fn installed_paths() -> Result<AppPaths> {
     // The kernel resolves the links in `bin` already; some emulators do not.
-    let exe = std::env::current_exe().and_then(std::fs::canonicalize).context("locate helper")?;
+    let exe = std::env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .context("locate helper")?;
     paths_of(&exe).ok_or_else(|| Error::NotReady("the helper is not installed in a prefix".into()))
 }
 
@@ -67,14 +82,21 @@ fn exec(spec: &CommandSpec) -> Error {
 
 fn exec_debian(paths: &AppPaths, command: &[&str]) -> Result<i32> {
     if !debian::is_installed(paths) {
-        return Err(Error::NotReady("Debian is not installed. Add it from DroidDesk's app store.".into()));
+        return Err(Error::NotReady(
+            "Debian is not installed. Add it from DroidDesk's app store.".into(),
+        ));
     }
     std::fs::create_dir_all(paths.tmp().join("proot")).context("create proot directory")?;
     Err(exec(&debian::login(paths, &Env::new(), command)))
 }
 
 fn debian_apps(paths: &AppPaths, args: &[String]) -> Result<i32> {
-    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+    match args
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
         [] | ["gui"] => {
             for (name, command) in debian::gui_apps(paths) {
                 println!("{name:<32} {command}");
@@ -85,7 +107,8 @@ fn debian_apps(paths: &AppPaths, args: &[String]) -> Result<i32> {
         ["--manual"] => exec_debian(paths, &["apt-mark", "showmanual"]),
         // Used by the menu entries that DroidDesk creates.
         ["--run", id] => {
-            let root = debian::rootfs(paths).ok_or_else(|| Error::NotReady("Debian is not installed".into()))?;
+            let root = debian::rootfs(paths)
+                .ok_or_else(|| Error::NotReady("Debian is not installed".into()))?;
             let app = menu_bridge::app_command(&root, id)?;
             let env: Vec<String> = app.env.iter().map(|(k, v)| format!("{k}={v}")).collect();
             let mut command = vec!["env"];

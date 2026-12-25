@@ -35,7 +35,9 @@ mod nr {
 unsafe fn syscall3(n: usize, a: usize, b: usize, c: usize) -> isize {
     let ret: isize;
     // SAFETY: Linux AArch64 convention: number in x8, arguments and result in x0..x2.
-    unsafe { asm!("svc 0", in("x8") n, inlateout("x0") a as isize => ret, in("x1") b, in("x2") c, options(nostack)) };
+    unsafe {
+        asm!("svc 0", in("x8") n, inlateout("x0") a as isize => ret, in("x1") b, in("x2") c, options(nostack))
+    };
     ret
 }
 
@@ -104,7 +106,9 @@ unsafe extern "C" fn start(stack: *const usize) -> ! {
         if c == 0 {
             break;
         }
-        if len + 1 >= request.len() || !(c.is_ascii_alphanumeric() || c == b'.' || c == b'_' || c == b':') {
+        if len + 1 >= request.len()
+            || !(c.is_ascii_alphanumeric() || c == b'.' || c == b'_' || c == b':')
+        {
             fail(b"droiddesk-launch: invalid name\n");
         }
         if let Some(slot) = request.get_mut(len) {
@@ -115,7 +119,10 @@ unsafe extern "C" fn start(stack: *const usize) -> ! {
     if let Some(slot) = request.get_mut(len) {
         *slot = b'\n';
     }
-    let mut addr = SockAddr { family: AF_UNIX, path: [0; 108] };
+    let mut addr = SockAddr {
+        family: AF_UNIX,
+        path: [0; 108],
+    };
     for (to, from) in addr.path.iter_mut().zip(SOCKET) {
         *to = *from;
     }
@@ -125,7 +132,15 @@ unsafe extern "C" fn start(stack: *const usize) -> ! {
         fail(b"droiddesk-launch: no socket\n");
     }
     // SAFETY: `addr` is a valid sockaddr_un and the length covers family plus name.
-    if unsafe { syscall3(nr::CONNECT, fd as usize, &raw const addr as usize, 2 + SOCKET.len()) } < 0 {
+    if unsafe {
+        syscall3(
+            nr::CONNECT,
+            fd as usize,
+            &raw const addr as usize,
+            2 + SOCKET.len(),
+        )
+    } < 0
+    {
         fail(b"droiddesk-launch: DroidDesk is not running\n");
     }
     if !write_all(fd as usize, request.get(..=len).unwrap_or(&[])) {

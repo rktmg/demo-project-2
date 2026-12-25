@@ -38,13 +38,23 @@ pub struct Database {
 impl Database {
     /// `info_dir` enables [`Package::gui`], which needs the per-package file lists.
     pub fn read(status: &Path, info_dir: Option<PathBuf>) -> Self {
-        let text = std::fs::read(status).map(|d| String::from_utf8_lossy(&d).into_owned()).unwrap_or_default();
-        let mut db = Self { info_dir, ..Self::default() };
+        let text = std::fs::read(status)
+            .map(|d| String::from_utf8_lossy(&d).into_owned())
+            .unwrap_or_default();
+        let mut db = Self {
+            info_dir,
+            ..Self::default()
+        };
         // dpkg empties this folder at the end of every run.
-        db.journal = std::fs::read_dir(status.with_file_name("updates")).is_ok_and(|mut d| d.next().is_some());
+        db.journal = std::fs::read_dir(status.with_file_name("updates"))
+            .is_ok_and(|mut d| d.next().is_some());
         for paragraph in text.split("\n\n") {
             let field = |name: &str| {
-                paragraph.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix(':')).map(str::trim).unwrap_or_default()
+                paragraph
+                    .lines()
+                    .find_map(|l| l.strip_prefix(name)?.strip_prefix(':'))
+                    .map(str::trim)
+                    .unwrap_or_default()
             };
             let (name, state) = (field("Package"), field("Status"));
             if name.is_empty() {
@@ -72,7 +82,8 @@ impl Database {
                 section,
                 installed,
                 gui: false,
-                core: field("Essential") == "yes" || matches!(field("Priority"), "required" | "important"),
+                core: field("Essential") == "yes"
+                    || matches!(field("Priority"), "required" | "important"),
             };
             // Multi-arch duplicates: an installed one wins.
             match db.packages.get(name) {
@@ -102,11 +113,18 @@ impl Database {
 
     pub fn get(&self, name: &str) -> Option<Package> {
         let (package, installed) = self.packages.get(name)?;
-        installed.then(|| Package { gui: self.provides_menu_entry(name), ..package.clone() })
+        installed.then(|| Package {
+            gui: self.provides_menu_entry(name),
+            ..package.clone()
+        })
     }
 
     pub fn installed_names(&self) -> Vec<String> {
-        self.packages.iter().filter(|(_, p)| p.1).map(|(n, _)| n.clone()).collect()
+        self.packages
+            .iter()
+            .filter(|(_, p)| p.1)
+            .map(|(n, _)| n.clone())
+            .collect()
     }
 
     pub fn installed_count(&self) -> usize {
@@ -115,7 +133,9 @@ impl Database {
 
     /// Files of a package as recorded by dpkg.
     pub fn files(&self, name: &str) -> Vec<String> {
-        let Some(dir) = &self.info_dir else { return vec![] };
+        let Some(dir) = &self.info_dir else {
+            return vec![];
+        };
         ["", ":arm64", ":aarch64"]
             .iter()
             .find_map(|arch| std::fs::read_to_string(dir.join(format!("{name}{arch}.list"))).ok())
@@ -124,7 +144,10 @@ impl Database {
     }
 
     pub fn menu_entries(&self, name: &str) -> Vec<String> {
-        self.files(name).into_iter().filter(|f| f.contains("/share/applications/") && f.ends_with(".desktop")).collect()
+        self.files(name)
+            .into_iter()
+            .filter(|f| f.contains("/share/applications/") && f.ends_with(".desktop"))
+            .collect()
     }
 
     fn provides_menu_entry(&self, name: &str) -> bool {
@@ -160,7 +183,11 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let info = d.path().join("info");
         std::fs::create_dir(&info).unwrap();
-        std::fs::write(info.join("gimp.list"), "/.\n/data/data/com.termux/files/usr/share/applications/gimp.desktop\n").unwrap();
+        std::fs::write(
+            info.join("gimp.list"),
+            "/.\n/data/data/com.termux/files/usr/share/applications/gimp.desktop\n",
+        )
+        .unwrap();
         let status = d.path().join("status");
         std::fs::write(
             &status,
@@ -171,7 +198,10 @@ mod tests {
         assert_eq!(db.installed_names(), ["gimp"]);
         assert!(db.has_unfinished() && !db.is_installed("half") && !db.is_installed("old"));
         let gimp = db.get("gimp").unwrap();
-        assert_eq!((gimp.version.as_str(), gimp.gui, gimp.section.as_str()), ("3.0", true, "Development"));
+        assert_eq!(
+            (gimp.version.as_str(), gimp.gui, gimp.section.as_str()),
+            ("3.0", true, "Development")
+        );
         assert!(db.get("old").is_none());
     }
 
@@ -185,7 +215,13 @@ mod tests {
         )
         .unwrap();
         let db = Database::read(&status, None);
-        assert_eq!((db.damaged(), db.unfinished()), (&["font", "lib"].map(String::from)[..], &["font", "lib", "a"].map(String::from)[..]));
+        assert_eq!(
+            (db.damaged(), db.unfinished()),
+            (
+                &["font", "lib"].map(String::from)[..],
+                &["font", "lib", "a"].map(String::from)[..]
+            )
+        );
         assert!(db.has_unfinished() && !db.is_installed("lib") && db.is_installed("b"));
         // The database looks complete, but the last steps are only in the journal.
         std::fs::write(&status, "Package: a\nStatus: install ok installed\n").unwrap();

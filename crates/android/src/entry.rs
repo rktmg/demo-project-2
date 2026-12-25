@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Library entry point, the native methods of every class, and the main activity.
 use crate::ime::{Edit, Ime};
-use crate::jvm::{self, call, call_bool, call_int, call_obj, class, context, err, jstr, lock, logged, new, post, static_call, string};
+use crate::jvm::{
+    self, call, call_bool, call_int, call_obj, class, context, err, jstr, lock, logged, new, post,
+    static_call, string,
+};
 use crate::platform::{own_intent, start, AndroidPlatform};
 use crate::surface::{self, Screen, Surface, Window};
 use crate::{accessibility, desktop, logger, service, trust};
@@ -44,7 +47,10 @@ fn main_surface() -> Option<Arc<Surface>> {
 }
 
 pub fn with_main_activity<T>(f: impl FnOnce(&JObject) -> Result<T>) -> Result<T> {
-    let activity = lock(&MAIN).as_ref().map(|m| m.activity.clone()).ok_or_else(|| Error::other("the app window is closed"))?;
+    let activity = lock(&MAIN)
+        .as_ref()
+        .map(|m| m.activity.clone())
+        .ok_or_else(|| Error::other("the app window is closed"))?;
     f(activity.as_obj())
 }
 
@@ -64,38 +70,109 @@ pub fn start_engine(env: &mut JNIEnv) -> Result<Engine> {
 
 /// Tag of the phone's language, such as `ne-NP`.
 fn language(env: &mut JNIEnv) -> Result<String> {
-    let locale = static_call(env, "java/util/Locale", "getDefault", "()Ljava/util/Locale;", &[])?.l().map_err(err)?;
+    let locale = static_call(
+        env,
+        "java/util/Locale",
+        "getDefault",
+        "()Ljava/util/Locale;",
+        &[],
+    )?
+    .l()
+    .map_err(err)?;
     let tag = call_obj(env, &locale, "toLanguageTag", "()Ljava/lang/String;", &[])?;
     Ok(string(env, &tag).unwrap_or_default())
 }
 
 pub fn density(env: &mut JNIEnv, context: &JObject) -> Result<f32> {
-    let resources = call_obj(env, context, "getResources", "()Landroid/content/res/Resources;", &[])?;
-    let metrics = call_obj(env, &resources, "getDisplayMetrics", "()Landroid/util/DisplayMetrics;", &[])?;
-    env.get_field(&metrics, "density", "F").and_then(|v| v.f()).map_err(err)
+    let resources = call_obj(
+        env,
+        context,
+        "getResources",
+        "()Landroid/content/res/Resources;",
+        &[],
+    )?;
+    let metrics = call_obj(
+        env,
+        &resources,
+        "getDisplayMetrics",
+        "()Landroid/util/DisplayMetrics;",
+        &[],
+    )?;
+    env.get_field(&metrics, "density", "F")
+        .and_then(|v| v.f())
+        .map_err(err)
 }
 
 /// Pixel density and whether the system uses dark mode.
 pub fn look(env: &mut JNIEnv, context: &JObject) -> (f32, bool) {
     let dark = |env: &mut JNIEnv| -> Result<bool> {
-        let resources = call_obj(env, context, "getResources", "()Landroid/content/res/Resources;", &[])?;
-        let config = call_obj(env, &resources, "getConfiguration", "()Landroid/content/res/Configuration;", &[])?;
-        let mode = env.get_field(&config, "uiMode", "I").and_then(|v| v.i()).map_err(err)?;
+        let resources = call_obj(
+            env,
+            context,
+            "getResources",
+            "()Landroid/content/res/Resources;",
+            &[],
+        )?;
+        let config = call_obj(
+            env,
+            &resources,
+            "getConfiguration",
+            "()Landroid/content/res/Configuration;",
+            &[],
+        )?;
+        let mode = env
+            .get_field(&config, "uiMode", "I")
+            .and_then(|v| v.i())
+            .map_err(err)?;
         Ok(mode & 0x30 == 0x20)
     };
-    (density(env, context).unwrap_or(2.0).max(0.5), dark(env).unwrap_or(true))
+    (
+        density(env, context).unwrap_or(2.0).max(0.5),
+        dark(env).unwrap_or(true),
+    )
 }
 
 /// Draw behind status bar, navigation bar and camera notch.
 pub fn transparent_bars(env: &mut JNIEnv, window: &JObject) -> Result<()> {
     // FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
-    call(env, window, "addFlags", "(I)V", &[JValue::Int(0x8000_0000u32 as i32)])?;
+    call(
+        env,
+        window,
+        "addFlags",
+        "(I)V",
+        &[JValue::Int(0x8000_0000u32 as i32)],
+    )?;
     call(env, window, "setStatusBarColor", "(I)V", &[JValue::Int(0)])?;
-    call(env, window, "setNavigationBarColor", "(I)V", &[JValue::Int(0)])?;
-    let attributes = call_obj(env, window, "getAttributes", "()Landroid/view/WindowManager$LayoutParams;", &[])?;
+    call(
+        env,
+        window,
+        "setNavigationBarColor",
+        "(I)V",
+        &[JValue::Int(0)],
+    )?;
+    let attributes = call_obj(
+        env,
+        window,
+        "getAttributes",
+        "()Landroid/view/WindowManager$LayoutParams;",
+        &[],
+    )?;
     // LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-    env.set_field(&attributes, "layoutInDisplayCutoutMode", "I", JValue::Int(1)).map_err(err)?;
-    call(env, window, "setAttributes", "(Landroid/view/WindowManager$LayoutParams;)V", &[(&attributes).into()]).map(drop)
+    env.set_field(
+        &attributes,
+        "layoutInDisplayCutoutMode",
+        "I",
+        JValue::Int(1),
+    )
+    .map_err(err)?;
+    call(
+        env,
+        window,
+        "setAttributes",
+        "(Landroid/view/WindowManager$LayoutParams;)V",
+        &[(&attributes).into()],
+    )
+    .map(drop)
 }
 
 // ── Clipboard and keyboard helpers ──
@@ -103,29 +180,61 @@ pub fn transparent_bars(env: &mut JNIEnv, window: &JObject) -> Result<()> {
 pub fn set_clipboard(env: &mut JNIEnv, text: &JObject) -> Result<()> {
     let label = jstr(env, "DroidDesk")?;
     let clip = static_call(
-        env, "android/content/ClipData", "newPlainText", "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/ClipData;",
+        env,
+        "android/content/ClipData",
+        "newPlainText",
+        "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/ClipData;",
         &[(&label).into(), text.into()],
     )?
     .l()
     .map_err(err)?;
     let clipboard = jvm::system_service(env, "clipboard")?;
-    call(env, &clipboard, "setPrimaryClip", "(Landroid/content/ClipData;)V", &[(&clip).into()]).map(drop)
+    call(
+        env,
+        &clipboard,
+        "setPrimaryClip",
+        "(Landroid/content/ClipData;)V",
+        &[(&clip).into()],
+    )
+    .map(drop)
 }
 
 pub fn clipboard_text(env: &mut JNIEnv) -> Result<Option<String>> {
     let clipboard = jvm::system_service(env, "clipboard")?;
-    let clip = call_obj(env, &clipboard, "getPrimaryClip", "()Landroid/content/ClipData;", &[])?;
+    let clip = call_obj(
+        env,
+        &clipboard,
+        "getPrimaryClip",
+        "()Landroid/content/ClipData;",
+        &[],
+    )?;
     if clip.is_null() || call_int(env, &clip, "getItemCount", &[]) == 0 {
         return Ok(None);
     }
-    let item = call_obj(env, &clip, "getItemAt", "(I)Landroid/content/ClipData$Item;", &[JValue::Int(0)])?;
-    let text = call_obj(env, &item, "coerceToText", "(Landroid/content/Context;)Ljava/lang/CharSequence;", &[context().into()])?;
+    let item = call_obj(
+        env,
+        &clip,
+        "getItemAt",
+        "(I)Landroid/content/ClipData$Item;",
+        &[JValue::Int(0)],
+    )?;
+    let text = call_obj(
+        env,
+        &item,
+        "coerceToText",
+        "(Landroid/content/Context;)Ljava/lang/CharSequence;",
+        &[context().into()],
+    )?;
     Ok(Some(desktop::chars(env, &text)))
 }
 
 pub fn restart_input(env: &mut JNIEnv, view: &JObject) -> Result<()> {
     let ime = jvm::system_service(env, "input_method")?;
-    let method = if jvm::sdk() >= 33 { "invalidateInput" } else { "restartInput" };
+    let method = if jvm::sdk() >= 33 {
+        "invalidateInput"
+    } else {
+        "restartInput"
+    };
     call(env, &ime, method, "(Landroid/view/View;)V", &[view.into()]).map(drop)
 }
 
@@ -134,17 +243,36 @@ pub fn show_keyboard(env: &mut JNIEnv, view: &JObject, show: bool) {
         let ime = jvm::system_service(env, "input_method")?;
         if show {
             call_bool(env, view, "requestFocus", "()Z", &[])?;
-            call(env, &ime, "restartInput", "(Landroid/view/View;)V", &[view.into()])?;
+            call(
+                env,
+                &ime,
+                "restartInput",
+                "(Landroid/view/View;)V",
+                &[view.into()],
+            )?;
             let view = env.new_global_ref(view).map_err(err)?;
             // The new connection has to be in place first.
             post(50, move |env| {
-                let shown = jvm::system_service(env, "input_method")
-                    .and_then(|ime| call_bool(env, &ime, "showSoftInput", "(Landroid/view/View;I)Z", &[view.as_obj().into(), JValue::Int(0)]));
+                let shown = jvm::system_service(env, "input_method").and_then(|ime| {
+                    call_bool(
+                        env,
+                        &ime,
+                        "showSoftInput",
+                        "(Landroid/view/View;I)Z",
+                        &[view.as_obj().into(), JValue::Int(0)],
+                    )
+                });
                 logged("show keyboard", shown);
             });
         } else {
             let token = call_obj(env, view, "getWindowToken", "()Landroid/os/IBinder;", &[])?;
-            call_bool(env, &ime, "hideSoftInputFromWindow", "(Landroid/os/IBinder;I)Z", &[(&token).into(), JValue::Int(0)])?;
+            call_bool(
+                env,
+                &ime,
+                "hideSoftInputFromWindow",
+                "(Landroid/os/IBinder;I)Z",
+                &[(&token).into(), JValue::Int(0)],
+            )?;
         }
         Ok(())
     })();
@@ -161,7 +289,11 @@ struct AppScreen {
 
 impl Screen for AppScreen {
     fn background(&self) -> egui::Color32 {
-        if self.app.is_dark() { egui::Color32::BLACK } else { egui::Color32::WHITE }
+        if self.app.is_dark() {
+            egui::Color32::BLACK
+        } else {
+            egui::Color32::WHITE
+        }
     }
     fn update(&mut self, ui: &mut egui::Ui, insets: Insets, dark: bool) {
         self.app.system_dark = dark;
@@ -201,22 +333,56 @@ fn app_bars(env: &mut JNIEnv, activity: &JObject, dark: bool) -> Result<()> {
     let decor = call_obj(env, &window, "getDecorView", "()Landroid/view/View;", &[])?;
     // LAYOUT_STABLE | LAYOUT_HIDE_NAVIGATION | LAYOUT_FULLSCREEN, plus LIGHT_STATUS_BAR | LIGHT_NAVIGATION_BAR
     let flags = 0x100 | 0x200 | 0x400 | if dark { 0 } else { 0x2000 | 0x10 };
-    call(env, &decor, "setSystemUiVisibility", "(I)V", &[JValue::Int(flags)]).map(drop)
+    call(
+        env,
+        &decor,
+        "setSystemUiVisibility",
+        "(I)V",
+        &[JValue::Int(flags)],
+    )
+    .map(drop)
 }
 
 fn main_create(env: &mut JNIEnv, activity: &JObject) -> Result<()> {
     let first = ENGINE.get().is_none();
     let engine = start_engine(env)?;
-    let view = new(env, glue::VIEW, "(Landroid/content/Context;I)V", &[activity.into(), JValue::Int(KIND_APP)])?;
+    let view = new(
+        env,
+        glue::VIEW,
+        "(Landroid/content/Context;I)V",
+        &[activity.into(), JValue::Int(KIND_APP)],
+    )?;
     for name in ["setFocusable", "setFocusableInTouchMode"] {
         call(env, &view, name, "(Z)V", &[JValue::Bool(1)])?;
     }
-    call(env, &view, "setDefaultFocusHighlightEnabled", "(Z)V", &[JValue::Bool(0)])?;
-    let holder = call_obj(env, &view, "getHolder", "()Landroid/view/SurfaceHolder;", &[])?;
-    call(env, &holder, "addCallback", "(Landroid/view/SurfaceHolder$Callback;)V", &[(&view).into()])?;
+    call(
+        env,
+        &view,
+        "setDefaultFocusHighlightEnabled",
+        "(Z)V",
+        &[JValue::Bool(0)],
+    )?;
+    let holder = call_obj(
+        env,
+        &view,
+        "getHolder",
+        "()Landroid/view/SurfaceHolder;",
+        &[],
+    )?;
+    call(
+        env,
+        &holder,
+        "addCallback",
+        "(Landroid/view/SurfaceHolder$Callback;)V",
+        &[(&view).into()],
+    )?;
     let (density, dark) = look(env, activity);
     let screen_engine = engine.clone();
-    let surface = Arc::new(Surface::start("app", density, dark, move |ctx| AppScreen { app: App::new(screen_engine.clone(), ctx), keyboard: false, dark: None }));
+    let surface = Arc::new(Surface::start("app", density, dark, move |ctx| AppScreen {
+        app: App::new(screen_engine.clone(), ctx),
+        keyboard: false,
+        dark: None,
+    }));
     let ui = MainUi {
         activity: env.new_global_ref(activity).map_err(err)?,
         view: env.new_global_ref(&view).map_err(err)?,
@@ -224,9 +390,21 @@ fn main_create(env: &mut JNIEnv, activity: &JObject) -> Result<()> {
     };
     let old = lock(&MAIN).replace(ui);
     drop(old);
-    call(env, activity, "setContentView", "(Landroid/view/View;)V", &[(&view).into()])?;
+    call(
+        env,
+        activity,
+        "setContentView",
+        "(Landroid/view/View;)V",
+        &[(&view).into()],
+    )?;
     app_bars(env, activity, dark)?;
-    let intent = call_obj(env, activity, "getIntent", "()Landroid/content/Intent;", &[])?;
+    let intent = call_obj(
+        env,
+        activity,
+        "getIntent",
+        "()Landroid/content/Intent;",
+        &[],
+    )?;
     let open = wants_desktop(env, &intent);
     if first {
         engine.launch(open);
@@ -244,12 +422,30 @@ fn wants_desktop(env: &mut JNIEnv, intent: &JObject) -> bool {
     if intent.is_null() {
         return false;
     }
-    let action = call_obj(env, intent, "getAction", "()Ljava/lang/String;", &[]).ok().and_then(|a| string(env, &a));
+    let action = call_obj(env, intent, "getAction", "()Ljava/lang/String;", &[])
+        .ok()
+        .and_then(|a| string(env, &a));
     let home = jstr(env, "android.intent.category.HOME")
-        .and_then(|c| call_bool(env, intent, "hasCategory", "(Ljava/lang/String;)Z", &[(&c).into()]))
+        .and_then(|c| {
+            call_bool(
+                env,
+                intent,
+                "hasCategory",
+                "(Ljava/lang/String;)Z",
+                &[(&c).into()],
+            )
+        })
         .unwrap_or(false);
     let pass = jstr(env, trust::PASS_KEY)
-        .and_then(|k| call_obj(env, intent, "getStringExtra", "(Ljava/lang/String;)Ljava/lang/String;", &[(&k).into()]))
+        .and_then(|k| {
+            call_obj(
+                env,
+                intent,
+                "getStringExtra",
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                &[(&k).into()],
+            )
+        })
         .ok()
         .and_then(|p| string(env, &p));
     // Asked only when it matters: it is a call to the system.
@@ -265,7 +461,13 @@ fn open_if_ready(engine: &Engine) {
 }
 
 fn main_new_intent(env: &mut JNIEnv, activity: &JObject, intent: &JObject) -> Result<()> {
-    call(env, activity, "setIntent", "(Landroid/content/Intent;)V", &[intent.into()])?;
+    call(
+        env,
+        activity,
+        "setIntent",
+        "(Landroid/content/Intent;)V",
+        &[intent.into()],
+    )?;
     if wants_desktop(env, intent) {
         if let Some(e) = engine() {
             open_if_ready(&e);
@@ -277,7 +479,9 @@ fn main_new_intent(env: &mut JNIEnv, activity: &JObject, intent: &JObject) -> Re
 // ── Views ──
 
 fn kind(env: &mut JNIEnv, obj: &JObject) -> i32 {
-    env.get_field(obj, "kind", "I").and_then(|v| v.i()).unwrap_or(-1)
+    env.get_field(obj, "kind", "I")
+        .and_then(|v| v.i())
+        .unwrap_or(-1)
 }
 
 /// The surface that draws a view of this kind.
@@ -302,17 +506,32 @@ pub fn view_of(kind: i32) -> Option<GlobalRef> {
 fn hover(env: &mut JNIEnv, view: &JObject, event: &JObject) -> Result<bool> {
     let kind = kind(env, view);
     if kind == KIND_X11 {
-        return super_call(env, view, glue::SURFACE_VIEW, "onHoverEvent", "(Landroid/view/MotionEvent;)Z", &[event.into()]);
+        return super_call(
+            env,
+            view,
+            glue::SURFACE_VIEW,
+            "onHoverEvent",
+            "(Landroid/view/MotionEvent;)Z",
+            &[event.into()],
+        );
     }
     let action = call_int(env, event, "getAction", &[]);
-    let (x, y) = (jvm::call_float(env, event, "getX", &[]), jvm::call_float(env, event, "getY", &[]));
+    let (x, y) = (
+        jvm::call_float(env, event, "getX", &[]),
+        jvm::call_float(env, event, "getY", &[]),
+    );
     let known = accessibility::hover(env, kind, action, x, y);
     // Where the overlay is empty, the desktop below is explored.
     let density = density(env, context()).unwrap_or(2.0);
     Ok(known && (kind != KIND_OVERLAY || desktop::overlay_takes(x, y, density)))
 }
 
-fn surface_changed(env: &mut JNIEnv, view: &JObject, holder: &JObject, size: (u32, u32)) -> Result<()> {
+fn surface_changed(
+    env: &mut JNIEnv,
+    view: &JObject,
+    holder: &JObject,
+    size: (u32, u32),
+) -> Result<()> {
     let kind = kind(env, view);
     if kind == KIND_X11 {
         return desktop::x11_surface_changed(env, view, holder, size);
@@ -331,14 +550,20 @@ fn touch(env: &mut JNIEnv, view: &JObject, event: &JObject) -> bool {
         return desktop::motion(env, event);
     }
     let action = call_int(env, event, "getActionMasked", &[]);
-    let (x, y) = (jvm::call_float(env, event, "getX", &[]), jvm::call_float(env, event, "getY", &[]));
+    let (x, y) = (
+        jvm::call_float(env, event, "getX", &[]),
+        jvm::call_float(env, event, "getY", &[]),
+    );
     let density = density(env, context()).unwrap_or(2.0);
     // Returning false for the first finger passes the whole gesture to the view below.
     if kind == KIND_OVERLAY && action == 0 && !desktop::overlay_takes(x, y, density) {
         return false;
     }
     if let Some(s) = surface_of(kind) {
-        s.events(surface::pointer_events(action, egui::pos2(x / density, y / density)));
+        s.events(surface::pointer_events(
+            action,
+            egui::pos2(x / density, y / density),
+        ));
     }
     true
 }
@@ -348,7 +573,9 @@ fn generic_motion(env: &mut JNIEnv, view: &JObject, event: &JObject) -> bool {
         KIND_X11 => desktop::motion(env, event),
         // ACTION_SCROLL: a mouse wheel scrolls the app's lists.
         KIND_APP if call_int(env, event, "getActionMasked", &[]) == 8 => {
-            let axis = |env: &mut JNIEnv, a: i32| jvm::call_float(env, event, "getAxisValue", &[JValue::Int(a)]);
+            let axis = |env: &mut JNIEnv, a: i32| {
+                jvm::call_float(env, event, "getAxisValue", &[JValue::Int(a)])
+            };
             let delta = egui::vec2(axis(env, 10), axis(env, 9));
             if let Some(s) = main_surface() {
                 s.events(vec![egui::Event::MouseWheel {
@@ -387,18 +614,35 @@ fn key_input(env: &mut JNIEnv, event: &JObject) -> Option<KeyInput> {
 fn insets_changed(env: &mut JNIEnv, view: &JObject, insets: &JObject) {
     let kind = kind(env, view);
     let get = |env: &mut JNIEnv, name: &str| call_int(env, insets, name, &[]);
-    let (top, bottom) = (get(env, "getStableInsetTop"), get(env, "getStableInsetBottom"));
+    let (top, bottom) = (
+        get(env, "getStableInsetTop"),
+        get(env, "getStableInsetBottom"),
+    );
     let keyboard = if jvm::sdk() >= 30 {
         let ime = |env: &mut JNIEnv| -> Result<i32> {
-            let mask = static_call(env, "android/view/WindowInsets$Type", "ime", "()I", &[])?.i().map_err(err)?;
-            let ime = call_obj(env, insets, "getInsets", "(I)Landroid/graphics/Insets;", &[JValue::Int(mask)])?;
-            env.get_field(&ime, "bottom", "I").and_then(|v| v.i()).map_err(err)
+            let mask = static_call(env, "android/view/WindowInsets$Type", "ime", "()I", &[])?
+                .i()
+                .map_err(err)?;
+            let ime = call_obj(
+                env,
+                insets,
+                "getInsets",
+                "(I)Landroid/graphics/Insets;",
+                &[JValue::Int(mask)],
+            )?;
+            env.get_field(&ime, "bottom", "I")
+                .and_then(|v| v.i())
+                .map_err(err)
         };
         logged("keyboard insets", ime(env)).unwrap_or(0)
     } else {
         let all = get(env, "getSystemWindowInsetBottom");
         // The navigation bar alone is not a keyboard.
-        if all > bottom { all } else { 0 }
+        if all > bottom {
+            all
+        } else {
+            0
+        }
     };
     let density = density(env, context()).unwrap_or(2.0);
     let px = |v: i32| v as f32 / density;
@@ -406,29 +650,54 @@ fn insets_changed(env: &mut JNIEnv, view: &JObject, insets: &JObject) {
         desktop::set_keyboard_open(keyboard > 0);
     }
     if let Some(s) = surface_of(kind) {
-        s.insets(Insets { top: px(top), bottom: px(bottom), keyboard: px(keyboard) });
+        s.insets(Insets {
+            top: px(top),
+            bottom: px(bottom),
+            keyboard: px(keyboard),
+        });
     }
 }
 
-fn input_connection<'l>(env: &mut JNIEnv<'l>, view: &JObject, info: &JObject) -> Result<JObject<'l>> {
+fn input_connection<'l>(
+    env: &mut JNIEnv<'l>,
+    view: &JObject,
+    info: &JObject,
+) -> Result<JObject<'l>> {
     let kind = kind(env, view);
     if kind == KIND_OVERLAY {
         return Ok(JObject::null());
     }
     // TYPE_CLASS_TEXT | TYPE_TEXT_FLAG_NO_SUGGESTIONS
-    env.set_field(info, "inputType", "I", JValue::Int(0x1 | 0x8_0000)).map_err(err)?;
+    env.set_field(info, "inputType", "I", JValue::Int(0x1 | 0x8_0000))
+        .map_err(err)?;
     // IME_FLAG_NO_FULLSCREEN | IME_FLAG_NO_EXTRACT_UI
-    env.set_field(info, "imeOptions", "I", JValue::Int(0x0200_0000 | 0x1000_0000)).map_err(err)?;
+    env.set_field(
+        info,
+        "imeOptions",
+        "I",
+        JValue::Int(0x0200_0000 | 0x1000_0000),
+    )
+    .map_err(err)?;
     lock(&IME)[kind as usize] = Some(Ime::default());
-    let connection = new(env, glue::INPUT, "(Landroid/view/View;Z)V", &[view.into(), JValue::Bool(0)])?;
-    env.set_field(&connection, "kind", "I", JValue::Int(kind)).map_err(err)?;
+    let connection = new(
+        env,
+        glue::INPUT,
+        "(Landroid/view/View;Z)V",
+        &[view.into(), JValue::Bool(0)],
+    )?;
+    env.set_field(&connection, "kind", "I", JValue::Int(kind))
+        .map_err(err)?;
     Ok(connection)
 }
 
 // ── Input connection ──
 
 /// Runs `f` on the text state of a connection, then applies its edits and cursor reports.
-fn edit<T>(env: &mut JNIEnv, connection: &JObject, f: impl FnOnce(&mut Ime) -> (T, Vec<Edit>, Vec<i32>)) -> T {
+fn edit<T>(
+    env: &mut JNIEnv,
+    connection: &JObject,
+    f: impl FnOnce(&mut Ime) -> (T, Vec<Edit>, Vec<i32>),
+) -> T {
     let kind = kind(env, connection);
     let (out, edits, reports) = {
         let mut all = lock(&IME);
@@ -469,12 +738,22 @@ fn apply(kind: i32, e: &Edit) {
 }
 
 fn report(env: &mut JNIEnv, kind: i32, positions: &[i32]) -> Result<()> {
-    let view = if kind == KIND_X11 { desktop::view() } else { lock(&MAIN).as_ref().map(|m| m.view.clone()) };
+    let view = if kind == KIND_X11 {
+        desktop::view()
+    } else {
+        lock(&MAIN).as_ref().map(|m| m.view.clone())
+    };
     let Some(view) = view else { return Ok(()) };
     let ime = jvm::system_service(env, "input_method")?;
     for p in positions {
         let p = JValue::Int(*p);
-        call(env, &ime, "updateSelection", "(Landroid/view/View;IIII)V", &[view.as_obj().into(), p, p, JValue::Int(-1), JValue::Int(-1)])?;
+        call(
+            env,
+            &ime,
+            "updateSelection",
+            "(Landroid/view/View;IIII)V",
+            &[view.as_obj().into(), p, p, JValue::Int(-1), JValue::Int(-1)],
+        )?;
     }
     Ok(())
 }
@@ -485,7 +764,12 @@ fn report(env: &mut JNIEnv, kind: i32, positions: &[i32]) -> Result<()> {
 // body in `guard`, because a panic must not cross into Java.
 
 /// Runs `f`; errors are logged, panics too, and `fallback` is returned instead.
-fn guard<'l, T>(mut env: JNIEnv<'l>, what: &str, fallback: T, f: impl FnOnce(&mut JNIEnv<'l>) -> Result<T>) -> T {
+fn guard<'l, T>(
+    mut env: JNIEnv<'l>,
+    what: &str,
+    fallback: T,
+    f: impl FnOnce(&mut JNIEnv<'l>) -> Result<T>,
+) -> T {
     let result = catch_unwind(AssertUnwindSafe(|| f(&mut env)));
     match result {
         Ok(Ok(v)) => v,
@@ -500,7 +784,14 @@ fn guard<'l, T>(mut env: JNIEnv<'l>, what: &str, fallback: T, f: impl FnOnce(&mu
 
 /// Calls the implementation Android's class has for an overridden method. Returns its result
 /// when that is a boolean.
-fn super_call(env: &mut JNIEnv, obj: &JObject, parent: &str, name: &str, sig: &str, args: &[JValue]) -> Result<bool> {
+fn super_call(
+    env: &mut JNIEnv,
+    obj: &JObject,
+    parent: &str,
+    name: &str,
+    sig: &str,
+    args: &[JValue],
+) -> Result<bool> {
     let class = env.find_class(parent);
     let class = jvm::check(env, class)?;
     let id = env.get_method_id(&class, name, sig);
@@ -514,10 +805,24 @@ fn super_call(env: &mut JNIEnv, obj: &JObject, parent: &str, name: &str, sig: &s
     let result = unsafe {
         let table = **raw;
         if sig.ends_with(")Z") {
-            table.CallNonvirtualBooleanMethodA.map(|f| f(raw, obj.as_raw(), class.as_raw(), id.into_raw(), args.as_ptr()) != 0)
+            table.CallNonvirtualBooleanMethodA.map(|f| {
+                f(
+                    raw,
+                    obj.as_raw(),
+                    class.as_raw(),
+                    id.into_raw(),
+                    args.as_ptr(),
+                ) != 0
+            })
         } else {
             table.CallNonvirtualVoidMethodA.map(|f| {
-                f(raw, obj.as_raw(), class.as_raw(), id.into_raw(), args.as_ptr());
+                f(
+                    raw,
+                    obj.as_raw(),
+                    class.as_raw(),
+                    id.into_raw(),
+                    args.as_ptr(),
+                );
                 false
             })
         }
@@ -531,17 +836,35 @@ type Obj<'l> = JObject<'l>;
 
 extern "system" fn task_run(env: Env, this: Obj) {
     guard(env, "task", (), |env| {
-        let id = env.get_field(&this, "id", "J").and_then(|v| v.j()).map_err(err)?;
+        let id = env
+            .get_field(&this, "id", "J")
+            .and_then(|v| v.j())
+            .map_err(err)?;
         jvm::run_job(env, id);
         Ok(())
     });
 }
 
 extern "system" fn view_surface_created(env: Env, this: Obj, holder: Obj) {
-    guard(env, "surfaceCreated", (), |env| if kind(env, &this) == KIND_X11 { desktop::x11_surface_created(env, &holder) } else { Ok(()) });
+    guard(env, "surfaceCreated", (), |env| {
+        if kind(env, &this) == KIND_X11 {
+            desktop::x11_surface_created(env, &holder)
+        } else {
+            Ok(())
+        }
+    });
 }
-extern "system" fn view_surface_changed(env: Env, this: Obj, holder: Obj, _format: jint, w: jint, h: jint) {
-    guard(env, "surfaceChanged", (), |env| surface_changed(env, &this, &holder, (w.max(1) as u32, h.max(1) as u32)));
+extern "system" fn view_surface_changed(
+    env: Env,
+    this: Obj,
+    holder: Obj,
+    _format: jint,
+    w: jint,
+    h: jint,
+) {
+    guard(env, "surfaceChanged", (), |env| {
+        surface_changed(env, &this, &holder, (w.max(1) as u32, h.max(1) as u32))
+    });
 }
 extern "system" fn view_surface_destroyed(env: Env, this: Obj, _holder: Obj) {
     guard(env, "surfaceDestroyed", (), |env| {
@@ -559,7 +882,9 @@ extern "system" fn view_touch(env: Env, this: Obj, event: Obj) -> jboolean {
     guard(env, "touch", 0, |env| Ok(touch(env, &this, &event).into()))
 }
 extern "system" fn view_generic_motion(env: Env, this: Obj, event: Obj) -> jboolean {
-    guard(env, "motion", 0, |env| Ok(generic_motion(env, &this, &event).into()))
+    guard(env, "motion", 0, |env| {
+        Ok(generic_motion(env, &this, &event).into())
+    })
 }
 extern "system" fn view_key_pre_ime(env: Env, this: Obj, event: Obj) -> jboolean {
     guard(env, "key", 0, |env| {
@@ -570,7 +895,15 @@ extern "system" fn view_key_pre_ime(env: Env, this: Obj, event: Obj) -> jboolean
                 }
             }
         }
-        super_call(env, &this, glue::SURFACE_VIEW, "dispatchKeyEventPreIme", "(Landroid/view/KeyEvent;)Z", &[(&event).into()]).map(Into::into)
+        super_call(
+            env,
+            &this,
+            glue::SURFACE_VIEW,
+            "dispatchKeyEventPreIme",
+            "(Landroid/view/KeyEvent;)Z",
+            &[(&event).into()],
+        )
+        .map(Into::into)
     })
 }
 fn view_key(env: Env, this: &Obj, code: jint, event: &Obj, name: &str) -> jboolean {
@@ -586,7 +919,15 @@ fn view_key(env: Env, this: &Obj, code: jint, event: &Obj, name: &str) -> jboole
                 }
             }
         }
-        super_call(env, this, glue::SURFACE_VIEW, name, "(ILandroid/view/KeyEvent;)Z", &[JValue::Int(code), event.into()]).map(Into::into)
+        super_call(
+            env,
+            this,
+            glue::SURFACE_VIEW,
+            name,
+            "(ILandroid/view/KeyEvent;)Z",
+            &[JValue::Int(code), event.into()],
+        )
+        .map(Into::into)
     })
 }
 extern "system" fn view_key_down(env: Env, this: Obj, code: jint, event: Obj) -> jboolean {
@@ -596,10 +937,14 @@ extern "system" fn view_key_up(env: Env, this: Obj, code: jint, event: Obj) -> j
     view_key(env, &this, code, &event, "onKeyUp")
 }
 extern "system" fn view_is_text_editor(env: Env, this: Obj) -> jboolean {
-    guard(env, "onCheckIsTextEditor", 0, |env| Ok((kind(env, &this) != KIND_OVERLAY).into()))
+    guard(env, "onCheckIsTextEditor", 0, |env| {
+        Ok((kind(env, &this) != KIND_OVERLAY).into())
+    })
 }
 extern "system" fn view_input_connection(env: Env, this: Obj, info: Obj) -> jobject {
-    guard(env, "input connection", std::ptr::null_mut(), |env| Ok(input_connection(env, &this, &info)?.into_raw()))
+    guard(env, "input connection", std::ptr::null_mut(), |env| {
+        Ok(input_connection(env, &this, &info)?.into_raw())
+    })
 }
 extern "system" fn view_insets(env: Env, this: Obj, insets: Obj) -> jobject {
     let same = insets.as_raw();
@@ -613,7 +958,9 @@ extern "system" fn view_clip_changed(env: Env, _this: Obj) {
     guard(env, "clipboard", (), desktop::clipboard_changed);
 }
 extern "system" fn view_hover(env: Env, this: Obj, event: Obj) -> jboolean {
-    guard(env, "hover", 0, |env| hover(env, &this, &event).map(Into::into))
+    guard(env, "hover", 0, |env| {
+        hover(env, &this, &event).map(Into::into)
+    })
 }
 extern "system" fn view_nodes(env: Env, this: Obj) -> jobject {
     guard(env, "accessibility", std::ptr::null_mut(), |env| {
@@ -633,7 +980,13 @@ extern "system" fn nodes_focus(env: Env, this: Obj, which: jint) -> jobject {
         accessibility::node_info(env, kind, which, true)
     })
 }
-extern "system" fn nodes_action(env: Env, this: Obj, id: jint, action: jint, arguments: Obj) -> jboolean {
+extern "system" fn nodes_action(
+    env: Env,
+    this: Obj,
+    id: jint,
+    action: jint,
+    arguments: Obj,
+) -> jboolean {
     guard(env, "accessibility action", 0, |env| {
         let kind = kind(env, &this);
         accessibility::perform(env, kind, id, action, &arguments, surface_of(kind)).map(Into::into)
@@ -643,10 +996,14 @@ extern "system" fn view_reset_ime(_env: Env, _this: Obj) {
     desktop::reset_ime();
 }
 extern "system" fn view_set_clipboard(env: Env, _this: Obj, text: Obj) {
-    guard(env, "clipboard from Linux", (), |env| desktop::clipboard_from_linux(env, &text));
+    guard(env, "clipboard from Linux", (), |env| {
+        desktop::clipboard_from_linux(env, &text)
+    });
 }
 extern "system" fn view_request_clipboard(env: Env, this: Obj) {
-    guard(env, "clipboard to Linux", (), |env| desktop::clipboard_to_linux(env, &this));
+    guard(env, "clipboard to Linux", (), |env| {
+        desktop::clipboard_to_linux(env, &this)
+    });
 }
 
 extern "system" fn ime_begin(env: Env, this: Obj) -> jboolean {
@@ -665,9 +1022,16 @@ extern "system" fn ime_end(env: Env, this: Obj) -> jboolean {
     })
 }
 extern "system" fn ime_text_around(env: Env, _this: Obj, _length: jint, _flags: jint) -> jobject {
-    guard(env, "ime", std::ptr::null_mut(), |env| Ok(jstr(env, " ")?.into_raw()))
+    guard(env, "ime", std::ptr::null_mut(), |env| {
+        Ok(jstr(env, " ")?.into_raw())
+    })
 }
-extern "system" fn ime_composing_region(_env: Env, _this: Obj, _start: jint, _end: jint) -> jboolean {
+extern "system" fn ime_composing_region(
+    _env: Env,
+    _this: Obj,
+    _start: jint,
+    _end: jint,
+) -> jboolean {
     1
 }
 extern "system" fn ime_compose(env: Env, this: Obj, text: Obj, _cursor: jint) -> jboolean {
@@ -710,13 +1074,17 @@ extern "system" fn ime_select(env: Env, this: Obj, start: jint, end: jint) -> jb
 }
 extern "system" fn ime_action(env: Env, this: Obj, _action: jint) -> jboolean {
     guard(env, "ime", 0, |env| {
-        edit(env, &this, |i| (i.finish_composing(), vec![Edit::Enter], vec![]));
+        edit(env, &this, |i| {
+            (i.finish_composing(), vec![Edit::Enter], vec![])
+        });
         Ok(1)
     })
 }
 extern "system" fn ime_key(env: Env, this: Obj, event: Obj) -> jboolean {
     guard(env, "ime", 0, |env| {
-        let Some(k) = key_input(env, &event) else { return Ok(0) };
+        let Some(k) = key_input(env, &event) else {
+            return Ok(0);
+        };
         let taken = if kind(env, &this) == KIND_X11 {
             desktop::key(k)
         } else {
@@ -730,21 +1098,43 @@ extern "system" fn ime_key(env: Env, this: Obj, event: Obj) -> jboolean {
         if taken {
             return Ok(1);
         }
-        super_call(env, &this, glue::INPUT_CONNECTION, "sendKeyEvent", "(Landroid/view/KeyEvent;)Z", &[(&event).into()]).map(Into::into)
+        super_call(
+            env,
+            &this,
+            glue::INPUT_CONNECTION,
+            "sendKeyEvent",
+            "(Landroid/view/KeyEvent;)Z",
+            &[(&event).into()],
+        )
+        .map(Into::into)
     })
 }
 
 extern "system" fn main_on_create(env: Env, this: Obj, state: Obj) {
     guard(env, "main activity", (), |env| {
         jvm::set_context(env, &this)?;
-        super_call(env, &this, glue::ACTIVITY, "onCreate", "(Landroid/os/Bundle;)V", &[(&state).into()])?;
+        super_call(
+            env,
+            &this,
+            glue::ACTIVITY,
+            "onCreate",
+            "(Landroid/os/Bundle;)V",
+            &[(&state).into()],
+        )?;
         desktop::preload()?;
         main_create(env, &this)
     });
 }
 extern "system" fn main_on_new_intent(env: Env, this: Obj, intent: Obj) {
     guard(env, "new intent", (), |env| {
-        super_call(env, &this, glue::ACTIVITY, "onNewIntent", "(Landroid/content/Intent;)V", &[(&intent).into()])?;
+        super_call(
+            env,
+            &this,
+            glue::ACTIVITY,
+            "onNewIntent",
+            "(Landroid/content/Intent;)V",
+            &[(&intent).into()],
+        )?;
         main_new_intent(env, &this, &intent)
     });
 }
@@ -762,7 +1152,10 @@ extern "system" fn main_on_destroy(env: Env, this: Obj) {
     guard(env, "destroy", (), |env| {
         super_call(env, &this, glue::ACTIVITY, "onDestroy", "()V", &[])?;
         let mut main = lock(&MAIN);
-        if main.as_ref().is_some_and(|m| env.is_same_object(m.activity.as_obj(), &this).unwrap_or(false)) {
+        if main.as_ref().is_some_and(|m| {
+            env.is_same_object(m.activity.as_obj(), &this)
+                .unwrap_or(false)
+        }) {
             *main = None;
             accessibility::forget(KIND_APP);
         }
@@ -771,7 +1164,14 @@ extern "system" fn main_on_destroy(env: Env, this: Obj) {
 }
 extern "system" fn main_on_configuration(env: Env, this: Obj, config: Obj) {
     guard(env, "configuration", (), |env| {
-        super_call(env, &this, glue::ACTIVITY, "onConfigurationChanged", "(Landroid/content/res/Configuration;)V", &[(&config).into()])?;
+        super_call(
+            env,
+            &this,
+            glue::ACTIVITY,
+            "onConfigurationChanged",
+            "(Landroid/content/res/Configuration;)V",
+            &[(&config).into()],
+        )?;
         let (density, dark) = look(env, &this);
         if let Some(s) = main_surface() {
             s.look(density, dark);
@@ -786,7 +1186,16 @@ extern "system" fn main_on_back(env: Env, this: Obj) {
             // Leaves the app running in the background, like the Home button.
             s.back(move || {
                 post(0, move |env| {
-                    logged("leave", call_bool(env, activity.as_obj(), "moveTaskToBack", "(Z)Z", &[JValue::Bool(1)]));
+                    logged(
+                        "leave",
+                        call_bool(
+                            env,
+                            activity.as_obj(),
+                            "moveTaskToBack",
+                            "(Z)Z",
+                            &[JValue::Bool(1)],
+                        ),
+                    );
                 });
             });
         }
@@ -797,7 +1206,14 @@ extern "system" fn main_on_back(env: Env, this: Obj) {
 extern "system" fn desk_on_create(env: Env, this: Obj, state: Obj) {
     guard(env, "desktop activity", (), |env| {
         jvm::set_context(env, &this)?;
-        super_call(env, &this, glue::ACTIVITY, "onCreate", "(Landroid/os/Bundle;)V", &[(&state).into()])?;
+        super_call(
+            env,
+            &this,
+            glue::ACTIVITY,
+            "onCreate",
+            "(Landroid/os/Bundle;)V",
+            &[(&state).into()],
+        )?;
         let created = desktop::create(env, &this);
         if created.is_err() {
             call(env, &this, "finish", "()V", &[])?;
@@ -829,14 +1245,28 @@ extern "system" fn desk_on_destroy(env: Env, this: Obj) {
 }
 extern "system" fn desk_on_configuration(env: Env, this: Obj, config: Obj) {
     guard(env, "configuration", (), |env| {
-        super_call(env, &this, glue::ACTIVITY, "onConfigurationChanged", "(Landroid/content/res/Configuration;)V", &[(&config).into()])?;
+        super_call(
+            env,
+            &this,
+            glue::ACTIVITY,
+            "onConfigurationChanged",
+            "(Landroid/content/res/Configuration;)V",
+            &[(&config).into()],
+        )?;
         desktop::look_changed(env, &this);
         Ok(())
     });
 }
 extern "system" fn desk_on_focus(env: Env, this: Obj, focused: jboolean) {
     guard(env, "focus", (), |env| {
-        super_call(env, &this, glue::ACTIVITY, "onWindowFocusChanged", "(Z)V", &[JValue::Bool(focused)])?;
+        super_call(
+            env,
+            &this,
+            glue::ACTIVITY,
+            "onWindowFocusChanged",
+            "(Z)V",
+            &[JValue::Bool(focused)],
+        )?;
         desktop::focus_changed(env, &this, focused != 0)
     });
 }
@@ -850,8 +1280,16 @@ extern "system" fn keep_on_create(env: Env, this: Obj) {
         service::keep_alive_create(env)
     });
 }
-extern "system" fn keep_on_start(env: Env, this: Obj, intent: Obj, _flags: jint, _id: jint) -> jint {
-    guard(env, "service command", (), |env| service::keep_alive_command(env, &this, &intent));
+extern "system" fn keep_on_start(
+    env: Env,
+    this: Obj,
+    intent: Obj,
+    _flags: jint,
+    _id: jint,
+) -> jint {
+    guard(env, "service command", (), |env| {
+        service::keep_alive_command(env, &this, &intent)
+    });
     START_NOT_STICKY
 }
 extern "system" fn keep_on_destroy(env: Env, this: Obj) {
@@ -873,7 +1311,13 @@ extern "system" fn x11_on_create(env: Env, this: Obj) {
         started
     });
 }
-extern "system" fn x11_on_start(_env: Env, _this: Obj, _intent: Obj, _flags: jint, _id: jint) -> jint {
+extern "system" fn x11_on_start(
+    _env: Env,
+    _this: Obj,
+    _intent: Obj,
+    _flags: jint,
+    _id: jint,
+) -> jint {
     START_NOT_STICKY
 }
 extern "system" fn x11_on_destroy(_env: Env, _this: Obj) {
@@ -968,9 +1412,17 @@ fn register(env: &mut JNIEnv) -> Result<()> {
     for c in glue::CLASSES {
         let mut methods = vec![];
         for m in c.methods.iter().filter(|m| m.body == Body::Native) {
-            let found = ours.iter().find(|(class, name, sig, _)| *class == c.name && *name == m.name && *sig == m.sig);
-            let (_, _, _, fn_ptr) = found.ok_or_else(|| Error::other(format!("{}.{}{} is not implemented", c.name, m.name, m.sig)))?;
-            methods.push(NativeMethod { name: m.name.into(), sig: m.sig.into(), fn_ptr: *fn_ptr });
+            let found = ours
+                .iter()
+                .find(|(class, name, sig, _)| *class == c.name && *name == m.name && *sig == m.sig);
+            let (_, _, _, fn_ptr) = found.ok_or_else(|| {
+                Error::other(format!("{}.{}{} is not implemented", c.name, m.name, m.sig))
+            })?;
+            methods.push(NativeMethod {
+                name: m.name.into(),
+                sig: m.sig.into(),
+                fn_ptr: *fn_ptr,
+            });
         }
         if !methods.is_empty() {
             let r = env.register_native_methods(class(c.name)?, &methods);

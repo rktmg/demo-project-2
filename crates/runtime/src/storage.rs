@@ -46,7 +46,11 @@ mod tests {
     fn parts_do_not_overlap() {
         let d = tempfile::tempdir().unwrap();
         let root = d.path().join("rootfs");
-        for (f, kb) in [("usr/bin/x", 100), ("root/doc", 40), ("var/cache/apt/a.deb", 200)] {
+        for (f, kb) in [
+            ("usr/bin/x", 100),
+            ("root/doc", 40),
+            ("var/cache/apt/a.deb", 200),
+        ] {
             write(&root.join(f), vec![7u8; kb * 1024]).unwrap();
         }
         let s = measure(d.path(), &root, &root.join("root"), &root.join("var"), 3);

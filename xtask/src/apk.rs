@@ -30,7 +30,11 @@ fn le32(v: usize) -> [u8; 4] {
 }
 
 fn zip(files: &[Entry]) -> Zip {
-    let mut z = Zip { entries: vec![], directory: vec![], count: files.len() as u16 };
+    let mut z = Zip {
+        entries: vec![],
+        directory: vec![],
+        count: files.len() as u16,
+    };
     for f in files {
         let mut crc = Crc::new();
         crc.update(&f.data);
@@ -101,7 +105,10 @@ fn pem_block(pem: &str, label: &str) -> Option<Vec<u8>> {
 fn base64(text: &str) -> Option<Vec<u8>> {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let (mut out, mut acc, mut bits) = (vec![], 0u32, 0);
-    for c in text.bytes().filter(|c| !c.is_ascii_whitespace() && *c != b'=') {
+    for c in text
+        .bytes()
+        .filter(|c| !c.is_ascii_whitespace() && *c != b'=')
+    {
         acc = acc << 6 | ALPHABET.iter().position(|a| *a == c)? as u32;
         bits += 6;
         if bits >= 8 {
@@ -117,8 +124,10 @@ impl Signer {
     /// `key` is an unencrypted PKCS#8 key (RSA or P-256) and `certificate` an X.509 certificate,
     /// both PEM.
     pub fn from_pem(key: &str, certificate: &str) -> Result<Self, String> {
-        let der = pem_block(key, "PRIVATE KEY").ok_or("the key is not an unencrypted PKCS#8 PEM file (BEGIN PRIVATE KEY)")?;
-        let certificate = pem_block(certificate, "CERTIFICATE").ok_or("the certificate is not a PEM file")?;
+        let der = pem_block(key, "PRIVATE KEY")
+            .ok_or("the key is not an unencrypted PKCS#8 PEM file (BEGIN PRIVATE KEY)")?;
+        let certificate =
+            pem_block(certificate, "CERTIFICATE").ok_or("the certificate is not a PEM file")?;
         let key = sig::EcdsaKeyPair::from_pkcs8(&sig::ECDSA_P256_SHA256_ASN1_SIGNING, &der)
             .map(Key::Ec)
             .or_else(|_| sig::RsaKeyPair::from_pkcs8(&der).map(Key::Rsa))
@@ -128,9 +137,12 @@ impl Signer {
 
     /// Self-signed key for development builds, as (key, certificate) PEM.
     pub fn generate() -> Result<(String, String), String> {
-        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).map_err(|e| e.to_string())?;
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
+            .map_err(|e| e.to_string())?;
         let mut params = rcgen::CertificateParams::default();
-        params.distinguished_name.push(rcgen::DnType::CommonName, "DroidDesk development build");
+        params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, "DroidDesk development build");
         params.not_before = rcgen::date_time_ymd(2024, 1, 1);
         params.not_after = rcgen::date_time_ymd(2054, 1, 1);
         let certificate = params.self_signed(&key).map_err(|e| e.to_string())?;
@@ -150,7 +162,8 @@ impl Signer {
             Key::Ec(k) => k.sign(&rng, data).expect("sign").as_ref().to_vec(),
             Key::Rsa(k) => {
                 let mut out = vec![0; k.public_modulus_len()];
-                k.sign(&sig::RSA_PKCS1_SHA256, &rng, data, &mut out).expect("sign");
+                k.sign(&sig::RSA_PKCS1_SHA256, &rng, data, &mut out)
+                    .expect("sign");
                 out
             }
         }
@@ -204,7 +217,12 @@ pub fn build(files: &[Entry], signer: &Signer) -> Vec<u8> {
 
     // Block: size, (length, id, value) pairs, size, magic.
     const V2: u32 = 0x7109_871a;
-    let pair = [&((value.len() + 4) as u64).to_le_bytes()[..], &V2.to_le_bytes(), &value].concat();
+    let pair = [
+        &((value.len() + 4) as u64).to_le_bytes()[..],
+        &V2.to_le_bytes(),
+        &value,
+    ]
+    .concat();
     let size = ((pair.len() + 24) as u64).to_le_bytes();
     let block = [&size[..], &pair, &size, b"APK Sig Block 42"].concat();
 
@@ -228,11 +246,18 @@ mod tests {
 
     #[test]
     fn stored_entries_are_aligned() {
-        let files: Vec<Entry> = (0..9).map(|i| Entry { name: "n".repeat(i + 1), data: vec![i as u8; 5 + i], store: true }).collect();
+        let files: Vec<Entry> = (0..9)
+            .map(|i| Entry {
+                name: "n".repeat(i + 1),
+                data: vec![i as u8; 5 + i],
+                store: true,
+            })
+            .collect();
         let z = zip(&files);
         let mut at = 0;
         for f in &files {
-            let extra = u16::from_le_bytes(z.entries[at + 28..at + 30].try_into().unwrap()) as usize;
+            let extra =
+                u16::from_le_bytes(z.entries[at + 28..at + 30].try_into().unwrap()) as usize;
             let data = at + 30 + f.name.len() + extra;
             assert_eq!(data % 4, 0);
             assert_eq!(z.entries[data..data + f.data.len()], f.data);
@@ -244,7 +269,13 @@ mod tests {
     fn output_is_reproducible_apart_from_the_signature() {
         let (key, cert) = Signer::generate().unwrap();
         let signer = Signer::from_pem(&key, &cert).unwrap();
-        let files = || vec![Entry { name: "a".into(), data: vec![1; 3000], store: false }];
+        let files = || {
+            vec![Entry {
+                name: "a".into(),
+                data: vec![1; 3000],
+                store: false,
+            }]
+        };
         let (a, b) = (build(&files(), &signer), build(&files(), &signer));
         assert_eq!(zip(&files()).entries, zip(&files()).entries);
         // ECDSA signatures are randomised and vary by a few bytes in length.

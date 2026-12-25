@@ -38,10 +38,12 @@ impl<'a> Bytes<'a> {
         Ok(a)
     }
     fn u16(&mut self) -> Res<usize> {
-        self.take(2).map(|b| usize::from(u16::from_be_bytes([b[0], b[1]])))
+        self.take(2)
+            .map(|b| usize::from(u16::from_be_bytes([b[0], b[1]])))
     }
     fn u32(&mut self) -> Res<usize> {
-        self.take(4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize)
+        self.take(4)
+            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize)
     }
 }
 
@@ -72,7 +74,10 @@ fn parse_class(data: &[u8]) -> Res<(String, Class)> {
     let class = |i: usize| names.get(&i).and_then(|n| texts.get(n)).cloned();
     b.take(2)?;
     let name = class(b.u16()?).ok_or("class without a name")?;
-    let mut out = Class { parents: class(b.u16()?).into_iter().collect(), members: BTreeSet::new() };
+    let mut out = Class {
+        parents: class(b.u16()?).into_iter().collect(),
+        members: BTreeSet::new(),
+    };
     for _ in 0..b.u16()? {
         out.parents.extend(class(b.u16()?));
     }
@@ -96,11 +101,15 @@ fn parse_class(data: &[u8]) -> Res<(String, Class)> {
 
 impl Api {
     fn load(jar: &Path) -> Res<Self> {
-        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(read(jar)?)).map_err(|e| format!("{}: {e}", jar.display()))?;
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(read(jar)?))
+            .map_err(|e| format!("{}: {e}", jar.display()))?;
         let mut api = Self::default();
         for i in 0..zip.len() {
             let mut f = zip.by_index(i).map_err(|e| e.to_string())?;
-            if f.name().map_err(|e| format!("{}: {e}", jar.display()))?.ends_with(".class") {
+            if f.name()
+                .map_err(|e| format!("{}: {e}", jar.display()))?
+                .ends_with(".class")
+            {
                 let mut data = vec![];
                 f.read_to_end(&mut data).map_err(|e| e.to_string())?;
                 let (name, class) = parse_class(&data)?;
@@ -108,21 +117,34 @@ impl Api {
             }
         }
         for c in droiddesk_glue::CLASSES {
-            let parents = std::iter::once(c.parent).chain(c.interfaces.iter().copied()).map(str::to_owned).collect();
-            let members = c.methods.iter().map(|m| (m.name.to_owned(), m.sig.to_owned()));
-            let members = members.chain(c.field.map(|(n, d)| (n.to_owned(), d.to_owned()))).collect();
+            let parents = std::iter::once(c.parent)
+                .chain(c.interfaces.iter().copied())
+                .map(str::to_owned)
+                .collect();
+            let members = c
+                .methods
+                .iter()
+                .map(|m| (m.name.to_owned(), m.sig.to_owned()));
+            let members = members
+                .chain(c.field.map(|(n, d)| (n.to_owned(), d.to_owned())))
+                .collect();
             api.0.insert(c.name.to_owned(), Class { parents, members });
         }
         Ok(api)
     }
 
     fn has(&self, class: &str, name: &str, sig: &str) -> bool {
-        let Some(c) = self.0.get(class) else { return false };
-        c.members.contains(&(name.to_owned(), sig.to_owned())) || (name != "<init>" && c.parents.iter().any(|p| self.has(p, name, sig)))
+        let Some(c) = self.0.get(class) else {
+            return false;
+        };
+        c.members.contains(&(name.to_owned(), sig.to_owned()))
+            || (name != "<init>" && c.parents.iter().any(|p| self.has(p, name, sig)))
     }
 
     fn anywhere(&self, name: &str, sig: impl Fn(&str) -> bool) -> bool {
-        self.0.values().any(|c| c.members.iter().any(|(n, d)| n == name && sig(d)))
+        self.0
+            .values()
+            .any(|c| c.members.iter().any(|(n, d)| n == name && sig(d)))
     }
 }
 
@@ -135,7 +157,9 @@ fn literals(source: &str) -> Vec<(usize, usize, &str)> {
         let code = line.split("//").next().unwrap_or(line);
         let mut at = 0;
         while let Some(start) = code[at..].find('"').map(|i| at + i) {
-            let Some(end) = code[start + 1..].find('"').map(|i| start + 1 + i) else { break };
+            let Some(end) = code[start + 1..].find('"').map(|i| start + 1 + i) else {
+                break;
+            };
             out.push((rest + start, rest + end + 1, &code[start + 1..end]));
             at = end + 1;
         }
@@ -146,51 +170,90 @@ fn literals(source: &str) -> Vec<(usize, usize, &str)> {
 
 /// Only what may stand between two arguments that belong together.
 fn adjacent(between: &str) -> bool {
-    let t: String = between.replace("jni_str!", "").replace("jni_sig!", "").chars().filter(|c| !c.is_whitespace()).collect();
+    let t: String = between
+        .replace("jni_str!", "")
+        .replace("jni_sig!", "")
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
     !t.is_empty() && t.chars().all(|c| "(),".contains(c)) && t.matches(',').count() == 1
 }
 
 fn is_class(text: &str) -> bool {
-    text.contains('/') && !text.contains(['(', ' ', '.', ':']) && !text.starts_with('/') && !text.ends_with(';')
+    text.contains('/')
+        && !text.contains(['(', ' ', '.', ':'])
+        && !text.starts_with('/')
+        && !text.ends_with(';')
 }
 
 fn check_source(api: &Api, file: &str, source: &str, problems: &mut Vec<String>) -> usize {
     let all = literals(source);
     let mut checked = 0;
     let guarded = |at: usize, name: &str| {
-        let from = source[..at].char_indices().rev().nth(600).map_or(0, |(i, _)| i);
-        NEWER.iter().any(|(n, sdk)| *n == name && source[from..at].contains(&format!("sdk() >= {sdk}")))
+        let from = source[..at]
+            .char_indices()
+            .rev()
+            .nth(600)
+            .map_or(0, |(i, _)| i);
+        NEWER
+            .iter()
+            .any(|(n, sdk)| *n == name && source[from..at].contains(&format!("sdk() >= {sdk}")))
     };
     for (i, &(at, end, text)) in all.iter().enumerate() {
-        let previous = i.checked_sub(1).map(|p| all[p]).filter(|p| adjacent(&source[p.1..at]));
+        let previous = i
+            .checked_sub(1)
+            .map(|p| all[p])
+            .filter(|p| adjacent(&source[p.1..at]));
         let is_method = text.starts_with('(') && text.contains(')');
         let is_field = !is_method
             && previous.is_some()
-            && (matches!(text, "I" | "Z" | "F" | "J") || (text.starts_with('L') && text.ends_with(';')))
+            && (matches!(text, "I" | "Z" | "F" | "J")
+                || (text.starts_with('L') && text.ends_with(';')))
             && source[..at].rfind("_field").is_some_and(|f| at - f < 200);
         if !is_method && !is_field {
             // `call_int` and `call_float` build their signature.
             let before = source[..at].trim_end();
-            let kind = [("call_int(", 'I'), ("call_float(", 'F')].into_iter().find(|(f, _)| {
-                before.rfind(f).is_some_and(|p| !before[p..].contains([';', '"', '{']) && before.ends_with(','))
-            });
+            let kind = [("call_int(", 'I'), ("call_float(", 'F')]
+                .into_iter()
+                .find(|(f, _)| {
+                    before.rfind(f).is_some_and(|p| {
+                        !before[p..].contains([';', '"', '{']) && before.ends_with(',')
+                    })
+                });
             if let Some((_, result)) = kind {
                 checked += 1;
-                let fits = |d: &str| d.ends_with(result) && d[1..].split(')').next().is_some_and(|p| p.chars().all(|c| c == 'I'));
+                let fits = |d: &str| {
+                    d.ends_with(result)
+                        && d[1..]
+                            .split(')')
+                            .next()
+                            .is_some_and(|p| p.chars().all(|c| c == 'I'))
+                };
                 if !api.anywhere(text, fits) && !guarded(at, text) {
                     problems.push(format!("{file}: {text}: no such method returning {result}"));
                 }
             }
             continue;
         }
-        let Some((name_at, _, name)) = previous else { continue };
+        let Some((name_at, _, name)) = previous else {
+            continue;
+        };
         checked += 1;
         let (ok, shown) = if is_class(name) && is_method {
-            (api.has(name, "<init>", text), format!("{name}.<init>{text}"))
+            (
+                api.has(name, "<init>", text),
+                format!("{name}.<init>{text}"),
+            )
         } else {
-            let class = i.checked_sub(2).map(|p| all[p]).filter(|p| adjacent(&source[p.1..name_at]) && is_class(p.2));
+            let class = i
+                .checked_sub(2)
+                .map(|p| all[p])
+                .filter(|p| adjacent(&source[p.1..name_at]) && is_class(p.2));
             match class {
-                Some((_, _, class)) => (api.has(class, name, text) || guarded(at, class), format!("{class}.{name}{text}")),
+                Some((_, _, class)) => (
+                    api.has(class, name, text) || guarded(at, class),
+                    format!("{class}.{name}{text}"),
+                ),
                 None => (api.anywhere(name, |d| d == text), format!("{name}{text}")),
             }
         };
@@ -202,7 +265,10 @@ fn check_source(api: &Api, file: &str, source: &str, problems: &mut Vec<String>)
 }
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) -> Res<()> {
-    for e in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
+    for e in std::fs::read_dir(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .flatten()
+    {
         let p = e.path();
         if p.is_dir() {
             sources(&p, out)?;
@@ -216,10 +282,17 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) -> Res<()> {
 
 /// Source folder of the accessibility adapter, which calls Android on its own.
 fn adapter() -> Res<PathBuf> {
-    let out = Command::new("cargo").args(["metadata", "--format-version=1"]).current_dir(root()).output().map_err(|e| e.to_string())?;
+    let out = Command::new("cargo")
+        .args(["metadata", "--format-version=1"])
+        .current_dir(root())
+        .output()
+        .map_err(|e| e.to_string())?;
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
     let packages = v["packages"].as_array().ok_or("cargo metadata")?;
-    let p = packages.iter().find(|p| p["name"] == "accesskit_android").ok_or("accesskit_android is not a dependency")?;
+    let p = packages
+        .iter()
+        .find(|p| p["name"] == "accesskit_android")
+        .ok_or("accesskit_android is not a dependency")?;
     Ok(Path::new(p["manifest_path"].as_str().ok_or("manifest_path")?).with_file_name("src"))
 }
 
@@ -236,7 +309,12 @@ pub fn check(jar: &Path) -> Res<()> {
             continue;
         }
         let source = String::from_utf8(read(f)?).map_err(|e| e.to_string())?;
-        checked += check_source(&api, &f.file_name().unwrap_or_default().to_string_lossy(), &source, &mut problems);
+        checked += check_source(
+            &api,
+            &f.file_name().unwrap_or_default().to_string_lossy(),
+            &source,
+            &mut problems,
+        );
     }
     for c in droiddesk_glue::CLASSES {
         for parent in std::iter::once(c.parent).chain(c.interfaces.iter().copied()) {
@@ -247,18 +325,32 @@ pub fn check(jar: &Path) -> Res<()> {
             };
             // An override with a mistyped signature would never be called.
             // libXlorie adds an overload of its own.
-            for m in c.methods.iter().filter(|m| m.name != "<init>" && m.body != droiddesk_glue::Body::Xlorie) {
+            for m in c
+                .methods
+                .iter()
+                .filter(|m| m.name != "<init>" && m.body != droiddesk_glue::Body::Xlorie)
+            {
                 if p.members.iter().any(|(n, _)| n == m.name) && !api.has(parent, m.name, m.sig) {
-                    problems.push(format!("{}.{}{}: {parent} declares it differently", c.name, m.name, m.sig));
+                    problems.push(format!(
+                        "{}.{}{}: {parent} declares it differently",
+                        c.name, m.name, m.sig
+                    ));
                 }
             }
         }
     }
     if problems.is_empty() {
-        println!("{checked} names checked, all exist in {} or are guarded", jar.display());
+        println!(
+            "{checked} names checked, all exist in {} or are guarded",
+            jar.display()
+        );
         return Ok(());
     }
-    Err(format!("missing from {}:\n  {}", jar.display(), problems.join("\n  ")))
+    Err(format!(
+        "missing from {}:\n  {}",
+        jar.display(),
+        problems.join("\n  ")
+    ))
 }
 
 #[cfg(test)]
@@ -268,11 +360,20 @@ mod tests {
     fn api() -> Api {
         let class = |parents: &[&str], members: &[(&str, &str)]| Class {
             parents: parents.iter().map(|p| (*p).to_owned()).collect(),
-            members: members.iter().map(|(n, d)| ((*n).to_owned(), (*d).to_owned())).collect(),
+            members: members
+                .iter()
+                .map(|(n, d)| ((*n).to_owned(), (*d).to_owned()))
+                .collect(),
         };
         Api(HashMap::from([
-            ("a/Base".to_owned(), class(&[], &[("size", "()I"), ("<init>", "(I)V")])),
-            ("a/View".to_owned(), class(&["a/Base"], &[("<init>", "()V"), ("kind", "I")])),
+            (
+                "a/Base".to_owned(),
+                class(&[], &[("size", "()I"), ("<init>", "(I)V")]),
+            ),
+            (
+                "a/View".to_owned(),
+                class(&["a/Base"], &[("<init>", "()V"), ("kind", "I")]),
+            ),
         ]))
     }
 
@@ -285,14 +386,29 @@ mod tests {
     #[test]
     fn finds_wrong_names() {
         assert!(problems(r#"new(env, "a/View", "()V", &[]); call(env, &v, "size", "()I", &[]); static_call(env, "a/View", "size", "()I", &[])"#).is_empty());
-        assert!(problems(r#"env.get_field(&v, "kind", "I"); call_int(env, &v, "size", &[])"#).is_empty());
-        assert!(problems("call_method(\n v,\n jni_str!(\"size\"),\n jni_sig!(\"()I\"),\n &[])").is_empty());
+        assert!(
+            problems(r#"env.get_field(&v, "kind", "I"); call_int(env, &v, "size", &[])"#)
+                .is_empty()
+        );
+        assert!(
+            problems("call_method(\n v,\n jni_str!(\"size\"),\n jni_sig!(\"()I\"),\n &[])")
+                .is_empty()
+        );
         // Constructors are not inherited.
-        assert_eq!(problems(r#"new(env, "a/View", "(I)V", &[])"#), ["f: a/View.<init>(I)V"]);
-        assert_eq!(problems(r#"call(env, &v, "size", "()J", &[])"#), ["f: size()J"]);
+        assert_eq!(
+            problems(r#"new(env, "a/View", "(I)V", &[])"#),
+            ["f: a/View.<init>(I)V"]
+        );
+        assert_eq!(
+            problems(r#"call(env, &v, "size", "()J", &[])"#),
+            ["f: size()J"]
+        );
         assert_eq!(problems(r#"env.get_field(&v, "kind", "J")"#).len(), 1);
         assert_eq!(problems(r#"call_float(env, &v, "size", &[])"#).len(), 1);
-        assert_eq!(problems(r#"static_call(env, "a/Gone", "size", "()I", &[])"#).len(), 1);
+        assert_eq!(
+            problems(r#"static_call(env, "a/Gone", "size", "()I", &[])"#).len(),
+            1
+        );
     }
 
     #[test]

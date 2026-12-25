@@ -46,13 +46,21 @@ pub const META_META: i32 = 0x10000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum KeyAction {
-    Key { scan: i32, code: i32, down: bool },
+    Key {
+        scan: i32,
+        code: i32,
+        down: bool,
+    },
     /// Committed text; the X server maps it to key symbols.
     Text(String),
 }
 
 fn key(code: i32, down: bool) -> KeyAction {
-    KeyAction::Key { scan: 0, code, down }
+    KeyAction::Key {
+        scan: 0,
+        code,
+        down,
+    }
 }
 
 /// Fields of an Android `KeyEvent` that matter.
@@ -86,7 +94,10 @@ pub struct Keyboard {
 impl Keyboard {
     pub fn handle(&mut self, e: KeyInput) -> KeyResult {
         // Media keys, 79 = headset hook, 85..=91 and 126/127.
-        if matches!(e.code, BACK | VOLUME_UP | VOLUME_DOWN | 79 | 85..=91 | 126 | 127) {
+        if matches!(
+            e.code,
+            BACK | VOLUME_UP | VOLUME_DOWN | 79 | 85..=91 | 126 | 127
+        ) {
             return KeyResult::System;
         }
         let mut out = vec![];
@@ -96,7 +107,11 @@ impl Keyboard {
         let alt_gr = e.meta & META_ALT_RIGHT != 0 && e.unicode != 0;
         let plain = e.meta & (META_ALT | META_CTRL | META_META) == 0 || alt_gr;
         // Bit 31 marks a dead key (COMBINING_ACCENT); those are not characters yet.
-        let character = if e.code == ENTER || e.unicode & 0x8000_0000 != 0 { None } else { char::from_u32(e.unicode).filter(|c| *c != '\0' && !c.is_control()) };
+        let character = if e.code == ENTER || e.unicode & 0x8000_0000 != 0 {
+            None
+        } else {
+            char::from_u32(e.unicode).filter(|c| *c != '\0' && !c.is_control())
+        };
         if e.down && plain {
             if let Some(c) = character {
                 self.text_keys.insert(e.code);
@@ -114,7 +129,12 @@ impl Keyboard {
             return KeyResult::Send(out);
         }
         // Keys that exist on phones but not on a PC keyboard.
-        for (code, character, base) in [(AT, '@', DIGIT_2), (POUND, '#', DIGIT_3), (STAR, '*', DIGIT_8), (PLUS, '+', EQUALS)] {
+        for (code, character, base) in [
+            (AT, '@', DIGIT_2),
+            (POUND, '#', DIGIT_3),
+            (STAR, '*', DIGIT_8),
+            (PLUS, '+', EQUALS),
+        ] {
             if e.code == code && e.unicode == character as u32 {
                 if e.down {
                     out.extend([key(SHIFT_LEFT, true), key(base, true)]);
@@ -133,7 +153,11 @@ impl Keyboard {
             self.pressed.remove(&e.code);
         }
         let scan = if plain { 0 } else { e.scan };
-        out.push(KeyAction::Key { scan, code: e.code, down: e.down });
+        out.push(KeyAction::Key {
+            scan,
+            code: e.code,
+            down: e.down,
+        });
         KeyResult::Send(out)
     }
 
@@ -146,7 +170,12 @@ impl Keyboard {
             (META_META, [META_LEFT, META_RIGHT]),
         ] {
             if meta & mask == 0 {
-                out.extend(codes.into_iter().filter(|c| self.pressed.remove(c)).map(|c| key(c, false)));
+                out.extend(
+                    codes
+                        .into_iter()
+                        .filter(|c| self.pressed.remove(c))
+                        .map(|c| key(c, false)),
+                );
             }
         }
     }
@@ -154,7 +183,10 @@ impl Keyboard {
     /// Lets go of everything, e.g. when the desktop loses focus.
     pub fn release_all(&mut self) -> Vec<KeyAction> {
         self.text_keys.clear();
-        std::mem::take(&mut self.pressed).into_iter().map(|c| key(c, false)).collect()
+        std::mem::take(&mut self.pressed)
+            .into_iter()
+            .map(|c| key(c, false))
+            .collect()
     }
 }
 
@@ -242,7 +274,9 @@ impl ExtraKeys {
     }
 
     pub fn release(&mut self, k: ExtraKey) -> Vec<KeyAction> {
-        let ExtraKey::Code(_, code) = k else { return vec![] };
+        let ExtraKey::Code(_, code) = k else {
+            return vec![];
+        };
         let mut out = vec![key(code, false)];
         out.extend(self.typed());
         out
@@ -342,28 +376,87 @@ mod tests {
     #[test]
     fn characters_are_sent_as_text_and_not_released_twice() {
         let mut k = Keyboard::default();
-        let a = KeyInput { code: 29, unicode: 'ä' as u32, down: true, ..Default::default() };
+        let a = KeyInput {
+            code: 29,
+            unicode: 'ä' as u32,
+            down: true,
+            ..Default::default()
+        };
         assert_eq!(press(&mut k, a), [KeyAction::Text("ä".into())]);
         assert_eq!(press(&mut k, KeyInput { down: false, ..a }), []);
-        assert_eq!(k.handle(KeyInput { code: BACK, down: true, ..Default::default() }), KeyResult::System);
+        assert_eq!(
+            k.handle(KeyInput {
+                code: BACK,
+                down: true,
+                ..Default::default()
+            }),
+            KeyResult::System
+        );
     }
 
     #[test]
     fn shortcuts_are_sent_as_keys_and_repeats_dropped() {
         let mut k = Keyboard::default();
-        let c = KeyInput { code: 31, scan: 46, unicode: 0, meta: META_CTRL, down: true, hardware: true, ..Default::default() };
-        assert_eq!(press(&mut k, c), [KeyAction::Key { scan: 46, code: 31, down: true }]);
+        let c = KeyInput {
+            code: 31,
+            scan: 46,
+            unicode: 0,
+            meta: META_CTRL,
+            down: true,
+            hardware: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            press(&mut k, c),
+            [KeyAction::Key {
+                scan: 46,
+                code: 31,
+                down: true
+            }]
+        );
         assert_eq!(press(&mut k, KeyInput { repeat: 1, ..c }), []);
-        assert_eq!(press(&mut k, KeyInput { down: false, ..c }), [KeyAction::Key { scan: 46, code: 31, down: false }]);
+        assert_eq!(
+            press(&mut k, KeyInput { down: false, ..c }),
+            [KeyAction::Key {
+                scan: 46,
+                code: 31,
+                down: false
+            }]
+        );
     }
 
     #[test]
     fn stuck_modifiers_are_released() {
         let mut k = Keyboard::default();
-        press(&mut k, KeyInput { code: CTRL_LEFT, meta: META_CTRL, down: true, hardware: true, ..Default::default() });
-        let out = press(&mut k, KeyInput { code: 29, unicode: 'a' as u32, down: true, hardware: true, ..Default::default() });
+        press(
+            &mut k,
+            KeyInput {
+                code: CTRL_LEFT,
+                meta: META_CTRL,
+                down: true,
+                hardware: true,
+                ..Default::default()
+            },
+        );
+        let out = press(
+            &mut k,
+            KeyInput {
+                code: 29,
+                unicode: 'a' as u32,
+                down: true,
+                hardware: true,
+                ..Default::default()
+            },
+        );
         assert_eq!(out, [key(CTRL_LEFT, false), KeyAction::Text("a".into())]);
-        press(&mut k, KeyInput { code: ESCAPE, down: true, ..Default::default() });
+        press(
+            &mut k,
+            KeyInput {
+                code: ESCAPE,
+                down: true,
+                ..Default::default()
+            },
+        );
         assert_eq!(k.release_all(), [key(ESCAPE, false)]);
     }
 
@@ -372,14 +465,25 @@ mod tests {
         let mut x = ExtraKeys::default();
         let ctrl = ExtraKey::Modifier("CTRL", CTRL);
         assert_eq!(x.press(ctrl), [key(CTRL_LEFT, true)]);
-        assert_eq!(x.commit("c"), [key(31, true), key(31, false), key(CTRL_LEFT, false)]);
+        assert_eq!(
+            x.commit("c"),
+            [key(31, true), key(31, false), key(CTRL_LEFT, false)]
+        );
         assert_eq!(x.sticky(CTRL), Sticky::Off);
         x.press(ctrl);
         assert!(x.press(ctrl).is_empty());
         assert_eq!(x.sticky(CTRL), Sticky::Locked);
         assert_eq!(x.commit("c"), [key(31, true), key(31, false)]);
         assert_eq!(x.release_all(), [key(CTRL_LEFT, false)]);
-        assert_eq!(x.commit("hi\nyou"), [KeyAction::Text("hi".into()), key(ENTER, true), key(ENTER, false), KeyAction::Text("you".into())]);
+        assert_eq!(
+            x.commit("hi\nyou"),
+            [
+                KeyAction::Text("hi".into()),
+                key(ENTER, true),
+                key(ENTER, false),
+                KeyAction::Text("you".into())
+            ]
+        );
     }
 
     #[test]

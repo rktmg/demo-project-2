@@ -39,17 +39,27 @@ pub fn freedreno_icd(prefix: &Path) -> PathBuf {
 
 /// Hardware rendering needs both the device and its Vulkan driver.
 pub fn renderer(dev: &Path, prefix: &Path) -> Renderer {
-    if has_adreno(dev) && freedreno_icd(prefix).is_file() { Renderer::TurnipZink } else { Renderer::Llvmpipe }
+    if has_adreno(dev) && freedreno_icd(prefix).is_file() {
+        Renderer::TurnipZink
+    } else {
+        Renderer::Llvmpipe
+    }
 }
 
 /// Mesa variables for the native (relocated Termux) runtime.
 pub fn native_env(renderer: Renderer, prefix: &Path) -> Env {
     let mut env = Env::new();
     let mut set = |k: &str, v: String| env.insert(k.into(), v);
-    set("LIBGL_DRIVERS_PATH", prefix.join("lib/dri").display().to_string());
+    set(
+        "LIBGL_DRIVERS_PATH",
+        prefix.join("lib/dri").display().to_string(),
+    );
     match renderer {
         Renderer::TurnipZink => {
-            set("VK_ICD_FILENAMES", freedreno_icd(prefix).display().to_string());
+            set(
+                "VK_ICD_FILENAMES",
+                freedreno_icd(prefix).display().to_string(),
+            );
             set("MESA_LOADER_DRIVER_OVERRIDE", "zink".into());
             set("GALLIUM_DRIVER", "zink".into());
         }
@@ -99,22 +109,33 @@ pub fn needs_newer_libcxx(prefix: &Path) -> bool {
         return false;
     }
     let mut mesa: Vec<PathBuf> = std::fs::read_dir(&lib)
-        .map(|dir| dir.flatten().map(|e| e.path()).filter(|p| is_gallium(p)).collect())
+        .map(|dir| {
+            dir.flatten()
+                .map(|e| e.path())
+                .filter(|p| is_gallium(p))
+                .collect()
+        })
         .unwrap_or_default();
     mesa.push(lib.join("libvulkan_freedreno.so"));
     mesa.iter().any(|p| contains(p, NEW_LIBCXX_SYMBOL)) && !contains(&libcxx, NEW_LIBCXX_SYMBOL)
 }
 
 fn is_gallium(path: &Path) -> bool {
-    path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("libgallium-") && n.ends_with(".so"))
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.starts_with("libgallium-") && n.ends_with(".so"))
 }
 
 fn contains(path: &Path, needle: &[u8]) -> bool {
-    let Ok(mut file) = std::fs::File::open(path) else { return false };
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
     let mut buf = vec![0u8; 1 << 20];
     let mut kept = 0;
     loop {
-        let Ok(n) = file.read(&mut buf[kept..]) else { return false };
+        let Ok(n) = file.read(&mut buf[kept..]) else {
+            return false;
+        };
         if n == 0 {
             return false;
         }
@@ -171,7 +192,10 @@ mod tests {
 
     #[test]
     fn software_env_never_selects_a_vendor_driver() {
-        for env in [native_env(Renderer::Llvmpipe, Path::new("/p")), chroot_env()] {
+        for env in [
+            native_env(Renderer::Llvmpipe, Path::new("/p")),
+            chroot_env(),
+        ] {
             assert_eq!(env["GALLIUM_DRIVER"], "llvmpipe");
             assert_eq!(env["MESA_LOADER_DRIVER_OVERRIDE"], "swrast");
             assert!(!env.contains_key("VK_ICD_FILENAMES"));
