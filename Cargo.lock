@@ -372,7 +372,7 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-android"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "accesskit_android",
  "droiddesk-config",
@@ -392,7 +392,7 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-cli"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "droiddesk-core",
  "droiddesk-gpu",
@@ -406,7 +406,7 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-config"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "droiddesk-core",
  "log",
@@ -418,7 +418,7 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-core"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "log",
  "serde",
@@ -427,18 +427,18 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-display"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "droiddesk-config",
 ]
 
 [[package]]
 name = "droiddesk-glue"
-version = "2.1.0"
+version = "2.1.1"
 
 [[package]]
 name = "droiddesk-gpu"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "droiddesk-core",
  "tempfile",
@@ -446,7 +446,7 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-helper"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "droiddesk-core",
  "droiddesk-linux",
@@ -459,7 +459,7 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-hook"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "libc",
  "tempfile",
@@ -467,7 +467,7 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-linux"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "droiddesk-core",
  "droiddesk-gpu",
@@ -485,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-package-manager"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "droiddesk-core",
  "droiddesk-process",
@@ -496,7 +496,7 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-process"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "droiddesk-core",
  "log",
@@ -506,7 +506,7 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-runtime"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "aws-lc-rs",
  "droiddesk-config",
@@ -530,7 +530,7 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-security"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "droiddesk-core",
  "log",
@@ -541,7 +541,7 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-ui"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "droiddesk-config",
  "droiddesk-core",
@@ -565,7 +565,7 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-x11"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "droiddesk-core",
  "droiddesk-security",
@@ -2373,7 +2373,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "2.1.0"
+version = "2.1.1"
 dependencies = [
  "aws-lc-rs",
  "droiddesk-glue",

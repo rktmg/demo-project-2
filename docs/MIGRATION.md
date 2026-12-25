@@ -16,6 +16,7 @@ its own tests before the next one started.
 | 7. Interface | `ui`, desktop overlay, keyboard |
 | 8. Tests, security, release | See [TESTING.md](TESTING.md) |
 | 9. Second audit, 2.1.0 | [AUDIT.md](AUDIT.md#audit-of-200): text, accessibility, Android 9, non-root runtime, all desktops, sources |
+| 10. Release audit, 2.1.1 | [RELEASE_AUDIT_2.1.0.md](RELEASE_AUDIT_2.1.0.md): data safety, snapshots, package work, intents, honest results |
 
 Changes to the suggested crate list: `helper` (the program that runs as root), `hook` and two
 `shim` crates (code loaded into Linux programs), `glue` (class declarations shared by app and
