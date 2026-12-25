@@ -21,12 +21,10 @@ pub fn display_socket(paths: &AppPaths) -> PathBuf {
     paths.x11_socket_dir().join("X0")
 }
 
-/// Keyboard data comes from whichever userspace is installed.
+/// Keyboard data comes from Ubuntu.
 pub fn xkb_root(paths: &AppPaths) -> Option<PathBuf> {
-    [paths.prefix(), paths.rootfs().join("usr")]
-        .into_iter()
-        .flat_map(|usr| ["share/X11/xkb", "share/xkeyboard-config-2"].map(|d| usr.join(d)))
-        .find(|p| p.is_dir())
+    let dir = paths.ubuntu().join("usr/share/X11/xkb");
+    dir.is_dir().then_some(dir)
 }
 
 /// Environment the server must see before it is started.
@@ -38,7 +36,7 @@ pub fn server_env(paths: &AppPaths) -> Result<Vec<(&'static str, String)>> {
     Ok(vec![
         ("TMPDIR", tmp.clone()),
         ("XDG_RUNTIME_DIR", tmp),
-        ("PREFIX", paths.prefix().display().to_string()),
+        ("PREFIX", paths.ubuntu().join("usr").display().to_string()),
         ("HOME", paths.files.display().to_string()),
         ("XKB_CONFIG_ROOT", xkb.display().to_string()),
     ])
@@ -96,12 +94,9 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = paths(d.path());
         assert!(server_env(&p).is_err());
-        let chroot = p.rootfs().join("usr/share/X11/xkb");
-        std::fs::create_dir_all(&chroot).unwrap();
-        assert_eq!(xkb_root(&p), Some(chroot));
-        let native = p.prefix().join("share/X11/xkb");
-        std::fs::create_dir_all(&native).unwrap();
-        assert_eq!(xkb_root(&p), Some(native));
+        let xkb = p.ubuntu().join("usr/share/X11/xkb");
+        std::fs::create_dir_all(&xkb).unwrap();
+        assert_eq!(xkb_root(&p), Some(xkb));
         assert_eq!(server_env(&p).unwrap().len(), 5);
         fsutil::write(&display_socket(&p), "stale").unwrap();
         prepare_socket(&p).unwrap();

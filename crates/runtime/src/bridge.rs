@@ -33,16 +33,11 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    /// `allow_root` admits launchers running inside the chroot.
-    pub fn start(allow_root: bool, handle: impl Fn(Request) + Send + 'static) -> Result<Self> {
-        Self::start_named(LAUNCHER_SOCKET, allow_root, handle)
+    pub fn start(handle: impl Fn(Request) + Send + 'static) -> Result<Self> {
+        Self::start_named(LAUNCHER_SOCKET, handle)
     }
 
-    fn start_named(
-        name: &str,
-        allow_root: bool,
-        handle: impl Fn(Request) + Send + 'static,
-    ) -> Result<Self> {
+    fn start_named(name: &str, handle: impl Fn(Request) + Send + 'static) -> Result<Self> {
         let address = SocketAddr::from_abstract_name(name).context("launcher socket name")?;
         let listener = UnixListener::bind_addr(&address).context("bind launcher socket")?;
         let stop = Arc::new(AtomicBool::new(false));
@@ -54,7 +49,7 @@ impl Bridge {
                     if stopped.load(Ordering::SeqCst) {
                         break;
                     }
-                    if let Some(request) = client.ok().and_then(|c| read(c, allow_root)) {
+                    if let Some(request) = client.ok().and_then(read) {
                         handle(request);
                     }
                 }
@@ -67,9 +62,9 @@ impl Bridge {
     }
 }
 
-fn read(client: UnixStream, allow_root: bool) -> Option<Request> {
+fn read(client: UnixStream) -> Option<Request> {
     let peer = security::peer(&client).ok()?;
-    if !security::is_trusted_peer(peer, security::own_uid(), allow_root) {
+    if !security::is_trusted_peer(peer, security::own_uid()) {
         log::warn!("refused a launch request from uid {}", peer.uid);
         return None;
     }
@@ -119,7 +114,7 @@ mod tests {
             let bridge = (0..50)
                 .find_map(|_| {
                     let tx = tx.clone();
-                    let b = Bridge::start_named(&name, false, move |r| tx.send(r).unwrap()).ok();
+                    let b = Bridge::start_named(&name, move |r| tx.send(r).unwrap()).ok();
                     if b.is_none() {
                         std::thread::sleep(Duration::from_millis(20));
                     }

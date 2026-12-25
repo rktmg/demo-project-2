@@ -102,7 +102,7 @@ fn local(usr: &Path, name: &str) -> Option<Icon> {
     if name.starts_with('/') {
         candidates.extend(under_usr(usr, name));
     } else if is_safe_icon_name(name) {
-        for theme in ["hicolor", "Papirus", "Adwaita"] {
+        for theme in ["hicolor", "elementary-xfce", "Papirus", "Adwaita"] {
             for size in ["256x256", "128x128", "96x96", "64x64", "48x48", "scalable"] {
                 for ext in ["png", "svg"] {
                     candidates

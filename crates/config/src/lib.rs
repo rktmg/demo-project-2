@@ -5,7 +5,7 @@
 
 mod legacy;
 
-use droiddesk_core::{fsutil, DesktopEnv, Distro, Result};
+use droiddesk_core::{fsutil, DesktopEnv, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -48,17 +48,6 @@ impl InputMode {
     }
 }
 
-/// User's answer to "use root?" during setup.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum RootPreference {
-    /// Use the chroot runtime whenever `su` grants access (behaviour of earlier releases).
-    #[default]
-    Auto,
-    /// The user declined root; never call `su`.
-    Never,
-}
-
 pub const DEFAULT_DISPLAY_SCALE: u32 = 150;
 pub const MAX_DOCK_APPS: usize = 8;
 
@@ -67,9 +56,7 @@ pub const MAX_DOCK_APPS: usize = 8;
 pub struct Settings {
     pub theme: ThemeMode,
     pub auto_start_desktop: bool,
-    pub root: RootPreference,
     pub desktop: DesktopEnv,
-    pub distro: Distro,
     pub input_mode: InputMode,
     /// Desktop pixels are the phone's pixels divided by this percentage.
     pub display_scale: u32,
@@ -88,9 +75,7 @@ impl Default for Settings {
         Self {
             theme: ThemeMode::default(),
             auto_start_desktop: false,
-            root: RootPreference::default(),
             desktop: DesktopEnv::default(),
-            distro: Distro::default(),
             input_mode: InputMode::default(),
             display_scale: DEFAULT_DISPLAY_SCALE,
             store_packages: BTreeSet::new(),

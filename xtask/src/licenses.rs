@@ -6,12 +6,7 @@ use std::path::Path;
 use std::process::Command;
 
 /// Packages whose code ends up on the phone.
-const SHIPPED: [&str; 4] = [
-    "droiddesk-android",
-    "droiddesk-helper",
-    "droiddesk-hook",
-    "droiddesk-cli",
-];
+const SHIPPED: [&str; 1] = ["droiddesk-android"];
 
 fn text<'a>(v: &'a Value, key: &str) -> &'a str {
     v[key].as_str().unwrap_or_default()

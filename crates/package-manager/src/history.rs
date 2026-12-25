@@ -5,7 +5,7 @@
 //! way back is offered only while a repository still has the earlier version, and nothing is
 //! changed before that package was downloaded and matched the repository's signed checksum.
 use crate::{is_protected, Apt, Database};
-use droiddesk_core::{Error, Progress, Result};
+use droiddesk_core::{Error, NoProgress, Progress, Result};
 use droiddesk_security::is_safe_package_name;
 use std::collections::HashSet;
 use std::io::{Read, Seek, SeekFrom};
@@ -139,7 +139,7 @@ impl Apt<'_> {
         }
         if is_protected(name) {
             return Err(Error::Invalid(format!(
-                "{name} is required by DroidDesk and is updated with it."
+                "The desktop needs {name}, so it stays at its present version."
             )));
         }
         let wanted = format!("{name}={version}");
@@ -149,6 +149,7 @@ impl Apt<'_> {
             true,
             &["install", "--download-only", "--allow-downgrades", "-y"],
             &[&wanted],
+            &NoProgress,
         )?;
         self.cancelled()?;
         if !fetched.success() {
@@ -159,7 +160,12 @@ impl Apt<'_> {
             return Err(Error::NotReady(format!("Version {version} of {name} cannot be had any more, or not right now. Nothing was changed.")));
         }
         progress.step(0.5, "Putting the earlier version in place...");
-        let output = self.change(true, &["install", "--allow-downgrades", "-y"], &[&wanted])?;
+        let output = self.change(
+            true,
+            &["install", "--allow-downgrades", "-y"],
+            &[&wanted],
+            &NoProgress,
+        )?;
         self.settle()?;
         if self
             .runner
@@ -182,7 +188,6 @@ impl Apt<'_> {
 mod tests {
     use super::*;
     use crate::tests::Fake;
-    use droiddesk_core::NoProgress;
 
     const LOG: &str = "\nStart-Date: 2026-12-01  10:00:00\nCommandline: apt-get install -y vlc\nInstall: vlc:arm64 (3.0-1)\nEnd-Date: 2026-12-01  10:01:00\n\n\
         Start-Date: 2026-12-10  10:00:00\nUpgrade: vlc:arm64 (3.0-1, 3.1-1), htop:arm64 (1:3.3~rc1+b2, 1:3.4), pulseaudio:arm64 (1, 2)\nEnd-Date: x\n\n\

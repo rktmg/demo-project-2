@@ -10,7 +10,7 @@ pub fn files(desktop: DesktopEnv) -> &'static [(&'static str, &'static str)] {
             // The Linux user has no password, so a locked screen could not be unlocked. The
             // phone's own lock protects the desktop.
             (".config/kscreenlockerrc", "[Daemon]\nAutolock=false\nLockOnResume=false\nTimeout=0\n"),
-            // Effects are drawn by the processor in rooted mode.
+            // Effects would be drawn by the processor.
             (".config/kwinrc", "[Compositing]\nEnabled=false\n"),
             // Indexing every file costs battery all the time.
             (".config/baloofilerc", "[Basic Settings]\nIndexing-Enabled=false\n"),
@@ -57,9 +57,9 @@ mod tests {
                 .1
         };
         assert!(text(DesktopEnv::Lxqt, "session.conf").contains("\nwindow_manager=openbox\n"));
-        assert!(DesktopEnv::Lxqt.debian_packages().contains(&"openbox"));
+        assert!(DesktopEnv::Lxqt.packages().contains(&"openbox"));
         assert!(text(DesktopEnv::Kde, "kscreenlockerrc").contains("Autolock=false"));
-        assert!(DesktopEnv::Kde.debian_packages().contains(&"kwin-x11"));
+        assert!(DesktopEnv::Kde.packages().contains(&"kwin-x11"));
         for desktop in DesktopEnv::ALL {
             for (path, text) in files(desktop) {
                 assert!(!path.starts_with('/') && text.ends_with('\n'));

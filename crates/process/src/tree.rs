@@ -2,7 +2,6 @@
 //! Process discovery through `/proc` and whole-tree termination.
 use rustix::process::{kill_process, kill_process_group, test_kill_process, Pid, Signal};
 use std::collections::{HashMap, HashSet};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -161,24 +160,32 @@ fn exe(pid: i32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/exe")).ok()
 }
 
-/// Processes whose root directory is `root`, i.e. everything running inside a chroot.
-///
-/// Compares inodes, because the text of `/proc/<pid>/root` depends on the reader's own root and
-/// mount namespace. If `root` is the caller's "/", the answer is empty by design: callers kill
-/// what is returned here, and that must never be the whole device.
-pub fn running_in_root(root: &Path) -> Vec<i32> {
-    let id = |path: &Path| std::fs::metadata(path).ok().map(|m| (m.dev(), m.ino()));
-    let (Some(wanted), own) = (id(root), id(Path::new("/"))) else {
-        return vec![];
+/// Processes that were started with `name=value` in their environment. Only those of our own user
+/// can be seen, which is all that an app ever has.
+pub fn marked(name: &str, value: &str) -> Vec<i32> {
+    let wanted = format!("{name}={value}");
+    let has_it = |pid: &i32| {
+        std::fs::read(format!("/proc/{pid}/environ"))
+            .is_ok_and(|env| env.split(|b| *b == 0).any(|v| v == wanted.as_bytes()))
     };
-    if Some(wanted) == own {
-        return vec![];
+    let all = processes().into_iter().map(|(pid, _)| pid);
+    all.filter(|pid| has_it(pid) && is_alive(*pid)).collect()
+}
+
+/// `tracers` and every process that one of them follows. Finds also daemons that detached from
+/// their parents, which [`descendants`] cannot.
+pub fn with_traced(tracers: &[i32]) -> Vec<i32> {
+    let tracer = |pid: i32| -> Option<i32> {
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+        let line = status.lines().find_map(|l| l.strip_prefix("TracerPid:"))?;
+        line.trim().parse().ok()
+    };
+    let mut all = tracers.to_vec();
+    if !tracers.is_empty() {
+        let others = processes().into_iter().map(|(pid, _)| pid);
+        all.extend(others.filter(|p| tracer(*p).is_some_and(|t| tracers.contains(&t))));
     }
-    processes()
-        .into_iter()
-        .map(|(pid, _)| pid)
-        .filter(|pid| id(Path::new(&format!("/proc/{pid}/root"))) == Some(wanted))
-        .collect()
+    all
 }
 
 /// True when every name matches some visible process (first 15 bytes, like `pgrep -x`).
@@ -244,10 +251,23 @@ mod tests {
     }
 
     #[test]
-    fn the_real_root_is_never_a_chroot() {
-        assert!(running_in_root(Path::new("/")).is_empty());
-        assert!(running_in_root(Path::new("/tmp/..")).is_empty());
-        assert!(running_in_root(Path::new("/nonexistent")).is_empty());
+    fn marked_processes_are_found_by_name_and_value() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("60")
+            .env("DD_TEST_MARK", "one two")
+            .spawn()
+            .unwrap();
+        let pid = child.id() as i32;
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(marked("DD_TEST_MARK", "one two"), vec![pid]);
+        assert!(marked("DD_TEST_MARK", "one").is_empty());
+        assert!(marked("TEST_MARK", "one two").is_empty());
+        // Nobody follows it, and nobody is followed by nobody.
+        assert_eq!(with_traced(&[pid]), vec![pid]);
+        assert!(with_traced(&[]).is_empty());
+        terminate(&[pid], Duration::from_secs(1));
+        child.wait().unwrap();
+        assert!(marked("DD_TEST_MARK", "one two").is_empty());
     }
 
     #[test]

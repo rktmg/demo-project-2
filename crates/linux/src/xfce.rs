@@ -55,7 +55,7 @@ pub fn install(home: &Path, wallpaper: &str) -> Result<()> {
     let desktop = include_str!("../templates/xfce4-desktop.xml")
         .replace("@WALLPAPER@", &xml_escape(wallpaper));
     fsutil::write(&xfconf.join("xfce4-desktop.xml"), desktop)?;
-    // The native runtime's fontconfig also scans Android's fonts, where "monospace" can resolve
+    // Without this, "monospace" can resolve
     // to a proportional face.
     fsutil::write(
         &home.join(".config/fontconfig/conf.d/60-droiddesk-monospace.conf"),
@@ -151,35 +151,6 @@ pub fn refresh(home: &Path) -> Result<Vec<&'static str>> {
     Ok(changed)
 }
 
-/// Dark theme of the stand-alone Termux setup. Existing files are left alone.
-pub fn install_termux_theme(home: &Path) -> Result<()> {
-    for (name, content) in [
-        (
-            "xsettings.xml",
-            include_str!("../templates/termux/xsettings.xml"),
-        ),
-        ("xfwm4.xml", include_str!("../templates/termux/xfwm4.xml")),
-        (
-            "xfce4-terminal.xml",
-            include_str!("../templates/termux/xfce4-terminal.xml"),
-        ),
-        (
-            "xfce4-keyboard-shortcuts.xml",
-            include_str!("../templates/termux/xfce4-keyboard-shortcuts.xml"),
-        ),
-        (
-            "xfce4-desktop.xml",
-            include_str!("../templates/termux/xfce4-desktop.xml"),
-        ),
-    ] {
-        let file = home.join(XFCONF).join(name);
-        if !file.exists() {
-            fsutil::write(&file, content)?;
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -189,7 +160,6 @@ mod tests {
     fn all_templates_are_well_formed() {
         let d = tempfile::tempdir().unwrap();
         install(d.path(), "/w/a&b.jpg").unwrap();
-        install_termux_theme(d.path()).unwrap();
         for file in fs::read_dir(d.path().join(XFCONF)).unwrap() {
             let text = fs::read_to_string(file.unwrap().path()).unwrap();
             // roxmltree only knows XML 1.0; xfconf writes a 1.1 header.

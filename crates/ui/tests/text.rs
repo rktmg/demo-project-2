@@ -164,7 +164,7 @@ fn in_the_app() {
         })
         .into();
     }
-    rig.tap("Desktop Tools");
+    rig.tap("Search, dock and backups");
     rig.tap("Add an Android app");
     rig.settle();
     for name in ["नेपाल राष्ट्र", "日本語設定", "한국어", "中文设置"]

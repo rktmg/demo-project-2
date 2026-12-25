@@ -13,10 +13,6 @@ pub use paths::AppPaths;
 
 /// Application id. Kept identical to the Flutter release so an upgrade keeps user data.
 pub const APP_ID: &str = "com.orailnoor.droiddesk";
-/// Compile-time prefix baked into every Termux package.
-pub const TERMUX_PREFIX: &str = "/data/data/com.termux/files/usr";
-pub const TERMUX_HOME: &str = "/data/data/com.termux/files/home";
-pub const TERMUX_FILES: &str = "/data/data/com.termux/files";
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -119,26 +115,6 @@ impl<T> IoContext<T> for std::io::Result<T> {
     }
 }
 
-/// How the Linux userspace is executed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum RuntimeMode {
-    /// Relocated Termux userspace, no root needed.
-    Native,
-    /// Ubuntu/Kali root filesystem entered with chroot(2) through `su`.
-    Chroot,
-}
-
-impl RuntimeMode {
-    /// Name stored in snapshots; matches the Flutter release's archives.
-    pub fn snapshot_name(self) -> &'static str {
-        match self {
-            RuntimeMode::Native => "native",
-            RuntimeMode::Chroot => "chroot",
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DesktopEnv {
@@ -171,7 +147,7 @@ impl DesktopEnv {
     pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|d| d.id() == id.trim())
     }
-    /// Session program inside a standard (chroot) distribution.
+    /// Program that starts the session.
     pub fn session_program(self) -> &'static str {
         match self {
             Self::Xfce4 => "startxfce4",
@@ -179,15 +155,6 @@ impl DesktopEnv {
             Self::Lxqt => "startlxqt",
             Self::Mate => "mate-session",
             Self::Kde => "startplasma-x11",
-        }
-    }
-    /// Session program of the non-root runtime. Xfce's start script would look for an X server
-    /// to start.
-    pub fn native_session_program(self) -> &'static str {
-        if self == Self::Xfce4 {
-            "xfce4-session"
-        } else {
-            self.session_program()
         }
     }
     /// What the session is called in `OnlyShowIn` and `NotShowIn` of menu entries.
@@ -224,39 +191,7 @@ impl DesktopEnv {
             Self::Kde => &["plasmashell"],
         }
     }
-    /// Packages of the Termux repositories (main and x11) for the non-root runtime.
-    pub fn termux_packages(self) -> &'static [&'static str] {
-        match self {
-            Self::Xfce4 => &[
-                "xfce4",
-                "xfce4-terminal",
-                "xfce4-whiskermenu-plugin",
-                "xfce4-notifyd",
-                "thunar",
-                "mousepad",
-                "devilspie2",
-            ],
-            Self::Lxqt => &[
-                "lxqt",
-                "qterminal",
-                "pcmanfm-qt",
-                "featherpad",
-                "papirus-icon-theme",
-                "xorg-xrdb",
-            ],
-            Self::Mate => &["mate", "mate-terminal", "mate-tweak", "pluma", "xorg-xrdb"],
-            Self::Kde => &[
-                "plasma-desktop",
-                "kwin-x11",
-                "systemsettings",
-                "konsole",
-                "dolphin",
-                "kate",
-                "xorg-xrdb",
-            ],
-        }
-    }
-    pub fn debian_packages(self) -> &'static [&'static str] {
+    pub fn packages(self) -> &'static [&'static str] {
         match self {
             Self::Xfce4 => &[
                 "xfce4",
@@ -286,7 +221,7 @@ impl DesktopEnv {
         }
     }
     /// Wanted where the distribution has them.
-    pub fn optional_debian_packages(self) -> &'static [&'static str] {
+    pub fn optional_packages(self) -> &'static [&'static str] {
         match self {
             Self::Xfce4 => &[],
             Self::Lxqt => &[
@@ -298,55 +233,6 @@ impl DesktopEnv {
             Self::Mate => &["pluma"],
             // Newer releases of Plasma have the X11 session in a package of its own.
             Self::Kde => &["plasma-session-x11", "kate"],
-        }
-    }
-}
-
-/// Root filesystems offered for the rooted runtime.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Distro {
-    #[default]
-    Ubuntu,
-    Kali,
-}
-
-impl Distro {
-    pub const ALL: [Distro; 2] = [Self::Ubuntu, Self::Kali];
-
-    pub fn id(self) -> &'static str {
-        match self {
-            Self::Ubuntu => "ubuntu",
-            Self::Kali => "kali",
-        }
-    }
-    pub fn from_id(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|d| d.id() == id.trim())
-    }
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Ubuntu => "Ubuntu 24.04 Base",
-            Self::Kali => "Kali Linux (NetHunter Minimal)",
-        }
-    }
-    /// Folder with the published images and their checksum list `SHA256SUMS`.
-    pub fn folder(self) -> &'static str {
-        match self {
-            Self::Ubuntu => "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release",
-            Self::Kali => "https://kali.download/nethunter-images/current/rootfs",
-        }
-    }
-    /// Start and end of the image's name. Ubuntu puts the point release in between.
-    pub fn image_name(self) -> (&'static str, &'static str) {
-        match self {
-            Self::Ubuntu => ("ubuntu-base-24.04", "-base-arm64.tar.gz"),
-            Self::Kali => ("kali-nethunter-rootfs-minimal", "-arm64.tar.xz"),
-        }
-    }
-    pub fn archive_name(self) -> &'static str {
-        match self {
-            Self::Ubuntu => "ubuntu-rootfs.tar.gz",
-            Self::Kali => "kali-rootfs.tar.xz",
         }
     }
 }

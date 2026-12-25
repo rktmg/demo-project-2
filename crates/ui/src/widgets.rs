@@ -50,6 +50,8 @@ pub enum Trail<'a> {
     Chevron,
     Switch(bool),
     Value(&'a str),
+    /// One of several; whether it is the chosen one is seen on the icon.
+    Choice(bool),
 }
 
 /// Tells screen readers what a painted widget is. egui only knows its place and size.
@@ -158,6 +160,9 @@ pub fn row(
         Trail::Switch(on) => describe(&response, Role::Switch, &spoken, |n| {
             n.set_toggled(on.into())
         }),
+        Trail::Choice(chosen) => describe(&response, Role::RadioButton, &spoken, |n| {
+            n.set_toggled(chosen.into())
+        }),
         Trail::Chevron | Trail::Value(_) => describe(&response, Role::Button, &spoken, |_| {}),
     }
     if !ui.is_rect_visible(rect) {
@@ -197,7 +202,7 @@ pub fn row(
     }
     let mut right = rect.right() - 16.0;
     match trail {
-        Trail::None => {}
+        Trail::None | Trail::Choice(_) => {}
         Trail::Chevron => {
             painter.text(
                 egui::pos2(right, rect.center().y),
@@ -455,15 +460,19 @@ pub fn log_view(ui: &mut Ui, p: &Palette, text: &str, height: f32) {
 /// Rotating arc. Asks for frames only while it is on screen.
 pub fn spinner(ui: &mut Ui, size: f32, color: Color32, track: Color32) {
     let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
-    let radius = size / 2.0 - 2.0;
+    spinner_at(ui, rect.center(), size, color, track);
+}
+
+pub fn spinner_at(ui: &Ui, center: egui::Pos2, size: f32, color: Color32, track: Color32) {
+    let (radius, width) = (size / 2.0 - 2.0, (size / 9.0).clamp(2.0, 3.5));
     ui.painter()
-        .circle_stroke(rect.center(), radius, Stroke::new(3.5_f32, track));
+        .circle_stroke(center, radius, Stroke::new(width, track));
     let start = (ui.input(|i| i.time) * 2.6) as f32 % std::f32::consts::TAU;
     let points = (0..=24)
-        .map(|i| rect.center() + radius * egui::Vec2::angled(start + i as f32 / 24.0 * 1.6))
+        .map(|i| center + radius * egui::Vec2::angled(start + i as f32 / 24.0 * 1.6))
         .collect();
     ui.painter()
-        .add(egui::Shape::line(points, Stroke::new(3.5_f32, color)));
+        .add(egui::Shape::line(points, Stroke::new(width, color)));
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_millis(33));
 }

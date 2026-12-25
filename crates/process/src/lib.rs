@@ -50,9 +50,6 @@ pub struct CommandSpec {
     pub env: Env,
     pub cwd: Option<PathBuf>,
     pub timeout: Option<Duration>,
-    /// Set for a program that supervises others as another user, whom we cannot signal: it stops
-    /// them when this file appears.
-    pub cancel_file: Option<PathBuf>,
 }
 
 impl CommandSpec {
@@ -63,7 +60,6 @@ impl CommandSpec {
             env: Env::new(),
             cwd: None,
             timeout: None,
-            cancel_file: None,
         }
     }
     pub fn arg(mut self, arg: impl Into<String>) -> Self {
@@ -89,10 +85,6 @@ impl CommandSpec {
     }
     pub fn timeout(mut self, limit: Duration) -> Self {
         self.timeout = Some(limit);
-        self
-    }
-    pub fn cancel_file(mut self, file: impl Into<PathBuf>) -> Self {
-        self.cancel_file = Some(file.into());
         self
     }
     pub fn name(&self) -> String {
@@ -222,7 +214,6 @@ fn run_inner(
         *handle.slot() = child.stdin.take();
     }
     let rx = read_in_background(reader);
-    let mut asked = false;
     let deadline = spec.timeout.map(|t| Instant::now() + t);
     let mut kept: Vec<u8> = Vec::new();
     let mut take = |data: &[u8], on_output: &mut dyn FnMut(&[u8])| {
@@ -253,14 +244,7 @@ fn run_inner(
             }
         }
         if cancel.is_cancelled() {
-            match &spec.cancel_file {
-                Some(file) if !asked => {
-                    asked = true;
-                    droiddesk_core::fsutil::write(file, "")?;
-                }
-                Some(_) => {}
-                None => break Err(Error::Cancelled),
-            }
+            break Err(Error::Cancelled);
         }
         if deadline.is_some_and(|d| Instant::now() >= d) {
             break Err(Error::other(format!(
@@ -271,11 +255,6 @@ fn run_inner(
     };
     if let Some(handle) = handle {
         handle.close();
-    }
-    if let (Some(file), true) = (&spec.cancel_file, asked) {
-        droiddesk_core::fsutil::remove_any(file)?;
-        result?;
-        return Err(Error::Cancelled);
     }
     if result.is_err() {
         let pid = child.id() as i32;
@@ -513,29 +492,6 @@ mod tests {
             &CancelToken::new(),
             || !tree::is_alive(pid)
         ));
-    }
-
-    #[test]
-    fn a_supervisor_is_asked_instead_of_killed() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("cancel");
-        let spec = sh(&format!(
-            "while ! [ -e {} ]; do sleep 0.05; done; echo cleaned up",
-            file.display()
-        ))
-        .cancel_file(&file);
-        let token = CancelToken::new();
-        let mut seen = vec![];
-        let t = token.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(200));
-            t.cancel();
-        });
-        assert!(run(&spec, &token, &mut |d| seen.extend_from_slice(d))
-            .unwrap_err()
-            .is_cancelled());
-        assert_eq!(seen, b"cleaned up\n");
-        assert!(!file.exists());
     }
 
     #[test]

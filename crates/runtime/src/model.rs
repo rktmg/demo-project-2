@@ -3,9 +3,10 @@
 use crate::platform::DeviceInfo;
 use crate::storage::StorageInfo;
 use crate::update::Release;
-use droiddesk_core::{text::LogBuffer, DesktopEnv, Distro, RuntimeMode};
+use droiddesk_core::{text::LogBuffer, DesktopEnv};
 use droiddesk_linux::aside::{Aside, State};
 use droiddesk_linux::launchers::AndroidApp;
+use droiddesk_linux::legacy::OldSystem;
 use droiddesk_linux::snapshot::SnapshotInfo;
 use droiddesk_package_manager::{history::Change, Package, Upgrade};
 use std::time::Instant;
@@ -17,14 +18,6 @@ pub enum SessionState {
     Starting,
     Running,
     Stopping,
-}
-
-/// Setup found a Linux system that cannot be used, and waits for the user's decision.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SetupQuestion {
-    pub use_root: bool,
-    pub distro: Distro,
-    pub desktop: DesktopEnv,
 }
 
 #[derive(Clone, Debug)]
@@ -119,13 +112,11 @@ pub struct Model {
     pub device: DeviceInfo,
     pub gpu: &'static str,
     pub renderer: &'static str,
-    /// `None` until `su` was probed.
-    pub root: Option<bool>,
-    /// There is a `su`, but it did not give root.
-    pub root_refused: bool,
-    pub mode: RuntimeMode,
+    /// Whether the graphics chip draws, and not the processor.
+    pub accelerated: bool,
     pub desktop: Option<DesktopEnv>,
-    pub distro: Option<Distro>,
+    /// "Ubuntu 24.04.4 LTS"
+    pub release: Option<String>,
     pub session: SessionState,
     /// Shown on the desktop's loading screen.
     pub starting_since: Option<Instant>,
@@ -133,20 +124,23 @@ pub struct Model {
     pub setup: Option<Task>,
     pub setup_error: Option<String>,
     pub setup_done: bool,
-    pub setup_question: Option<SetupQuestion>,
+    /// Something unusable is in the way of an installation with this desktop.
+    pub setup_question: Option<DesktopEnv>,
     /// What is at the place of the Linux system, whether a desktop was finished in it or not.
     pub existing: State,
     /// Earlier systems that were kept.
     pub asides: Vec<Aside>,
+    /// Systems of DroidDesk 1 and 2.
+    pub old_systems: Vec<OldSystem>,
     pub package_task: Option<PackageTask>,
     pub store: Store,
     pub terminal: Terminal,
+    /// Free storage of the phone in bytes, 0 if unknown.
+    pub free: u64,
     pub storage: Option<StorageInfo>,
     pub measuring_storage: bool,
     pub snapshots: Vec<SnapshotInfo>,
     /// Files that a restored snapshot replaced: name and time stamp.
-    /// The Linux system came from DroidDesk 1.3.1 and its files have the wrong owner.
-    pub wrong_owners: bool,
     pub kept_homes: Vec<(String, String)>,
     pub snapshot_busy: Option<String>,
     pub android_apps: Vec<AndroidApp>,
@@ -163,11 +157,9 @@ impl Model {
             device: DeviceInfo::default(),
             gpu: "Unknown GPU",
             renderer: "",
-            root: None,
-            root_refused: false,
-            mode: RuntimeMode::Native,
+            accelerated: false,
             desktop: None,
-            distro: None,
+            release: None,
             session: SessionState::Stopped,
             starting_since: None,
             first_start: true,
@@ -177,16 +169,17 @@ impl Model {
             setup_question: None,
             existing: State::Absent,
             asides: vec![],
+            old_systems: vec![],
             package_task: None,
             store: Store::default(),
             terminal: Terminal {
                 log: LogBuffer::new(60_000),
                 running: false,
             },
+            free: 0,
             storage: None,
             measuring_storage: false,
             snapshots: vec![],
-            wrong_owners: false,
             kept_homes: vec![],
             snapshot_busy: None,
             android_apps: vec![],
@@ -201,11 +194,12 @@ impl Model {
         self.desktop.is_some()
     }
 
-    pub fn system_label(&self) -> &'static str {
-        match (self.mode, self.distro) {
-            (RuntimeMode::Native, _) => "Native · Termux",
-            (RuntimeMode::Chroot, Some(Distro::Kali)) => "chroot · Kali Linux",
-            (RuntimeMode::Chroot, _) => "chroot · Ubuntu 24.04",
-        }
+    /// An installation was begun and not finished.
+    pub fn is_half_installed(&self) -> bool {
+        self.existing == State::Ready && self.desktop.is_none()
+    }
+
+    pub fn system_label(&self) -> &str {
+        self.release.as_deref().unwrap_or("Ubuntu 24.04 LTS")
     }
 }

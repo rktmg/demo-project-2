@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! apt/dpkg driver shared by both runtimes. apt itself is the upstream program.
+//! apt/dpkg driver. apt itself is the upstream program.
 #![forbid(unsafe_code)]
 
 pub mod catalog;
 pub mod history;
+pub mod percent;
 pub mod space;
 pub mod status;
 
-use droiddesk_core::{Error, Progress, Result};
+use droiddesk_core::{Error, NoProgress, Progress, Result, SubProgress};
 use droiddesk_process::{CancelToken, Output};
 use droiddesk_security::{is_safe_package_name, is_safe_search};
 pub use status::{Database, Package};
@@ -18,48 +19,36 @@ pub trait Runner: Sync {
     /// Runs `argv` to its end, with output streamed to the log. A non-zero exit is not an `Err`.
     /// Never cuts dpkg off: cancelling only asks apt to stop at the next safe point. So also after
     /// cancelling, the database tells what was done, not the caller's wish.
-    fn run(&self, argv: &[&str]) -> Result<Output>;
+    /// `progress` gets the steps that apt reports; see [`percent`].
+    fn run(&self, argv: &[&str], progress: &dyn Progress) -> Result<Output>;
     /// The same for steps that bring the system in order. They are not cancelled.
-    fn finish(&self, argv: &[&str]) -> Result<Output>;
+    fn finish(&self, argv: &[&str], progress: &dyn Progress) -> Result<Output>;
     /// Runs quietly, for queries.
     fn query(&self, argv: &[&str]) -> Result<Output>;
-    /// Called whenever packages may have been unpacked.
-    fn after_unpack(&self) {}
-    /// True for a userspace that DroidDesk moved to another folder, where a new version of the
-    /// packages in [`HELD`] can break what was adapted.
-    fn relocated(&self) -> bool {
-        true
-    }
     fn cancel_token(&self) -> &CancelToken;
     fn database(&self) -> Database;
 }
 
-/// Never removed, and never upgraded in the relocated runtime.
-const HELD: &[&str] = &[
+/// Never removed: without one of these the system, a desktop or DroidDesk itself stops working.
+/// They do get upgrades.
+const PROTECTED: &[&str] = &[
     "apt",
     "bash",
     "coreutils",
     "dpkg",
-    "termux-tools",
-    "termux-am",
-    "glibc-repo",
-    "x11-repo",
-    "tur-repo",
-    "pulseaudio",
+    "libc6",
+    "ca-certificates",
     "dbus",
-    "python",
+    "dbus-x11",
+    "pulseaudio",
+    "x11-xserver-utils",
     "xfce4",
     "xfce4-session",
     "xfce4-panel",
-    "xfdesktop",
+    "xfdesktop4",
     "xfwm4",
     "xfconf",
     "thunar",
-    "xorg-xrandr",
-];
-/// Never removed either. They do get upgrades: Qt and Plasma programs only work with the
-/// libraries that they were built with.
-const NEEDED: &[&str] = &[
     "lxqt",
     "lxqt-session",
     "lxqt-panel",
@@ -76,7 +65,7 @@ const NEEDED: &[&str] = &[
 ];
 
 pub fn is_protected(package: &str) -> bool {
-    HELD.contains(&package) || NEEDED.contains(&package)
+    PROTECTED.contains(&package)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -107,6 +96,7 @@ impl<'a> Apt<'a> {
             "-o",
             "Dpkg::Options::=--force-confold",
         ];
+        argv.extend(percent::OPTION);
         argv.extend(action);
         argv.extend(packages);
         argv
@@ -114,12 +104,18 @@ impl<'a> Apt<'a> {
 
     /// Runs an installing apt command. It may remove other packages, but none that the desktop
     /// needs. `cancellable` is false for repairs.
-    fn change(&self, cancellable: bool, action: &[&str], packages: &[&str]) -> Result<Output> {
+    fn change(
+        &self,
+        cancellable: bool,
+        action: &[&str],
+        packages: &[&str],
+        progress: &dyn Progress,
+    ) -> Result<Output> {
         let step = |argv: &[&str]| {
             if cancellable {
-                self.runner.run(argv)
+                self.runner.run(argv, progress)
             } else {
-                self.runner.finish(argv)
+                self.runner.finish(argv, progress)
             }
         };
         let command = self.install_command(action, packages);
@@ -144,9 +140,10 @@ impl<'a> Apt<'a> {
     /// Fetches the package lists. Any list that could not be fetched is an error; those that could
     /// are used nevertheless. By default apt calls it a success when it fetched nothing at all.
     pub fn update(&self) -> Result<()> {
-        let output =
-            self.runner
-                .run(&["apt-get", "-o", "APT::Update::Error-Mode=any", "update"])?;
+        let output = self.runner.run(
+            &["apt-get", "-o", "APT::Update::Error-Mode=any", "update"],
+            &NoProgress,
+        )?;
         self.cancelled()?;
         // Older versions of apt do not know the option.
         let failed = output.text.lines().find(|l| {
@@ -188,13 +185,18 @@ impl<'a> Apt<'a> {
                     .filter(|n| is_safe_package_name(n))
                     .collect();
                 last = self
-                    .change(false, &["install", "--reinstall", "-y"], &names)?
+                    .change(
+                        false,
+                        &["install", "--reinstall", "-y"],
+                        &names,
+                        &NoProgress,
+                    )?
                     .text;
-                self.runner.after_unpack();
             }
-            self.change(false, &["--fix-broken", "install", "-y"], &[])?;
-            self.runner.after_unpack();
-            let configured = self.runner.finish(&["dpkg", "--configure", "-a"])?;
+            self.change(false, &["--fix-broken", "install", "-y"], &[], &NoProgress)?;
+            let configured = self
+                .runner
+                .finish(&["dpkg", "--configure", "-a"], &NoProgress)?;
             if !self.runner.database().has_unfinished() {
                 return Ok(());
             }
@@ -227,12 +229,10 @@ impl<'a> Apt<'a> {
         self.runner.database().is_installed(package)
     }
 
-    /// Installs packages, with the recovery steps a relocated userspace needs: maintainer
-    /// scripts are fixed after unpacking, then apt completes missing dependencies and dpkg
-    /// finishes the configuration. Success means dpkg lists every package as installed.
-    fn install_once(&self, packages: &[&str]) -> Result<()> {
-        let first = self.change(true, &["install", "-y"], packages)?;
-        self.runner.after_unpack();
+    /// Installs packages. After a failure apt completes missing dependencies and dpkg finishes the
+    /// configuration. Success means dpkg lists every package as installed.
+    fn install_once(&self, packages: &[&str], progress: &dyn Progress) -> Result<()> {
+        let first = self.change(true, &["install", "-y"], packages, progress)?;
         let cancelled = self.runner.cancel_token().is_cancelled();
         if self.runner.database().has_unfinished() || !(first.success() || cancelled) {
             if let Err(e) = self.settle() {
@@ -277,7 +277,7 @@ impl<'a> Apt<'a> {
             return Ok(());
         }
         progress.step(0.0, &format!("Installing {}...", missing.join(", ")));
-        match self.install_once(&missing) {
+        match self.install_once(&missing, progress) {
             Ok(()) => return Ok(()),
             // Trying again changes nothing about these.
             Err(e @ (Error::Cancelled | Error::Invalid(_) | Error::StorageFull(_))) => {
@@ -290,7 +290,7 @@ impl<'a> Apt<'a> {
         // do not, the failure to fetch is the reason to tell.
         let refreshed = self.update();
         self.cancelled()?;
-        self.install_once(&missing)
+        self.install_once(&missing, progress)
             .map_err(|e| match (e, refreshed) {
                 (Error::Command { .. }, Err(network)) => network,
                 (e, _) => e,
@@ -298,9 +298,13 @@ impl<'a> Apt<'a> {
     }
 
     /// Upgrades specific packages even though they are installed already.
-    pub fn upgrade(&self, packages: &[&str]) -> Result<()> {
-        let output = self.change(true, &["install", "--only-upgrade", "-y"], packages)?;
-        self.runner.after_unpack();
+    pub fn upgrade(&self, packages: &[&str], progress: &dyn Progress) -> Result<()> {
+        let output = self.change(
+            true,
+            &["install", "--only-upgrade", "-y"],
+            packages,
+            progress,
+        )?;
         self.repair()?;
         self.cancelled()?;
         output.check("apt-get").map(drop)
@@ -321,8 +325,9 @@ impl<'a> Apt<'a> {
                 "Removing {package} would also remove {needed}, which is required by DroidDesk"
             )));
         }
-        let output = self.runner.run(&["apt-get", "remove", "-y", package])?;
-        self.runner.after_unpack();
+        let output = self
+            .runner
+            .run(&["apt-get", "remove", "-y", package], &NoProgress)?;
         if let Err(e) = self.repair() {
             log::warn!("{e}");
         }
@@ -336,7 +341,7 @@ impl<'a> Apt<'a> {
 
     pub fn clean(&self) -> Result<()> {
         self.runner
-            .run(&["apt-get", "clean"])?
+            .run(&["apt-get", "clean"], &NoProgress)?
             .check("apt-get clean")
             .map(drop)
     }
@@ -384,13 +389,10 @@ impl<'a> Apt<'a> {
             .runner
             .query(&["apt", "list", "--upgradable"])?
             .check("apt list")?;
-        Ok(parse_upgradable(&text)
-            .into_iter()
-            .filter(|u| !self.runner.relocated() || !HELD.contains(&u.name.as_str()))
-            .collect())
+        Ok(parse_upgradable(&text))
     }
 
-    /// Upgrades everything except held packages. Returns how many remain outdated. Success also
+    /// Upgrades everything. Returns how many remain outdated. Success also
     /// means that every package is complete.
     pub fn upgrade_all(&self, progress: &dyn Progress) -> Result<usize> {
         progress.step(0.06, "Repairing interrupted package operations...");
@@ -419,7 +421,14 @@ impl<'a> Apt<'a> {
             ),
         );
         let names: Vec<&str> = pending.iter().map(|u| u.name.as_str()).collect();
-        self.upgrade(&names)?;
+        self.upgrade(
+            &names,
+            &SubProgress {
+                parent: progress,
+                start: 0.3,
+                span: 0.62,
+            },
+        )?;
         progress.step(0.95, "Finishing up...");
         refreshed?;
         Ok(self.upgradable()?.len())
@@ -475,7 +484,6 @@ fn parse_upgradable(text: &str) -> Vec<Upgrade> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use droiddesk_core::NoProgress;
     use std::os::unix::process::ExitStatusExt;
     use std::path::PathBuf;
     use std::process::ExitStatus;
@@ -487,7 +495,6 @@ mod tests {
         cancel: CancelToken,
         calls: Mutex<Vec<String>>,
         script: Mutex<Vec<(i32, &'static str)>>,
-        unpacks: Mutex<usize>,
     }
 
     impl Fake {
@@ -500,7 +507,6 @@ mod tests {
                 cancel: CancelToken::new(),
                 calls: Mutex::default(),
                 script: Mutex::new(script),
-                unpacks: Mutex::default(),
             }
         }
         fn step(&self, argv: &[&str]) -> Result<Output> {
@@ -531,17 +537,14 @@ mod tests {
         }
     }
     impl Runner for Fake {
-        fn run(&self, argv: &[&str]) -> Result<Output> {
+        fn run(&self, argv: &[&str], _: &dyn Progress) -> Result<Output> {
             self.step(argv)
         }
-        fn finish(&self, argv: &[&str]) -> Result<Output> {
+        fn finish(&self, argv: &[&str], _: &dyn Progress) -> Result<Output> {
             self.perform(argv)
         }
         fn query(&self, argv: &[&str]) -> Result<Output> {
             self.step(argv)
-        }
-        fn after_unpack(&self) {
-            *self.unpacks.lock().unwrap() += 1;
         }
         fn cancel_token(&self) -> &CancelToken {
             &self.cancel
@@ -560,7 +563,6 @@ mod tests {
         Apt::new(&f).install(&["vlc"], &NoProgress).unwrap();
         assert_eq!(f.calls().len(), 1);
         assert!(f.calls()[0].ends_with("install -y vlc"));
-        assert_eq!(*f.unpacks.lock().unwrap(), 1);
         Apt::new(&f).install(&["vlc"], &NoProgress).unwrap();
         assert_eq!(f.calls().len(), 1, "installed packages are skipped");
     }
@@ -814,46 +816,19 @@ mod tests {
     }
 
     #[test]
-    fn upgrades_skip_protected_packages() {
-        let listing = "Listing...\nvlc/stable 3.1 aarch64 [upgradable from: 3.0]\nbash/stable 6 aarch64 [upgradable from: 5]\n";
-        let f = Fake::new("", &[(0, listing), (0, ""), (0, "")]);
-        let up = Apt::new(&f).upgradable().unwrap();
+    fn everything_gets_updates_and_the_essential_stays() {
+        let listing = "Listing...\nbash/noble-security 6 arm64 [upgradable from: 5]\n";
+        let f = Fake::new("", &[(0, listing)]);
         assert_eq!(
-            up,
+            Apt::new(&f).upgradable().unwrap(),
             [Upgrade {
-                name: "vlc".into(),
-                installed: "3.0".into(),
-                available: "3.1".into()
+                name: "bash".into(),
+                installed: "5".into(),
+                available: "6".into()
             }]
         );
-    }
-
-    #[test]
-    fn a_real_distribution_gets_every_update() {
-        struct Distribution(Fake);
-        impl Runner for Distribution {
-            fn run(&self, argv: &[&str]) -> Result<Output> {
-                self.0.run(argv)
-            }
-            fn finish(&self, argv: &[&str]) -> Result<Output> {
-                self.0.finish(argv)
-            }
-            fn query(&self, argv: &[&str]) -> Result<Output> {
-                self.0.query(argv)
-            }
-            fn relocated(&self) -> bool {
-                false
-            }
-            fn cancel_token(&self) -> &CancelToken {
-                self.0.cancel_token()
-            }
-            fn database(&self) -> Database {
-                self.0.database()
-            }
-        }
-        let listing = "bash/noble-security 6 arm64 [upgradable from: 5]\n";
-        let f = Distribution(Fake::new("", &[(0, listing)]));
-        assert_eq!(Apt::new(&f).upgradable().unwrap()[0].name, "bash");
+        let e = Apt::new(&f).remove("bash").unwrap_err().to_string();
+        assert!(e.contains("required by DroidDesk"), "{e}");
     }
 
     #[test]

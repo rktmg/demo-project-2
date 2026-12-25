@@ -2,33 +2,29 @@
 //! Coordinates user actions. Methods return at once; the work happens on worker threads that
 //! publish their state in the [`Model`].
 use crate::bridge::{Bridge, Request};
-use crate::chroot::ChrootRuntime;
 use crate::http::Http;
 use crate::icons::{Icon, IconFinder};
-use crate::model::{
-    Model, Notice, PackageAction, PackageTask, SessionState, SetupQuestion, Task, Tone,
-};
-use crate::native::NativeRuntime;
+use crate::model::{Model, Notice, PackageAction, PackageTask, SessionState, Task, Tone};
 use crate::platform::Platform;
 use crate::search::{self, Item, Target};
+use crate::ubuntu::UbuntuRuntime;
 use crate::{storage, update};
-use droiddesk_config::{RootPreference, Settings, SettingsStore, MAX_DOCK_APPS};
-use droiddesk_core::{
-    fsutil, AppPaths, DesktopEnv, Distro, Error, NoProgress, Progress, Result, RuntimeMode,
-};
+use droiddesk_config::{Settings, SettingsStore, MAX_DOCK_APPS};
+use droiddesk_core::{fsutil, AppPaths, DesktopEnv, Error, NoProgress, Progress, Result};
 use droiddesk_linux::aside::{self, State};
-use droiddesk_linux::{debian, launchers, snapshot};
-use droiddesk_package_manager::{catalog, history, history::Change, Apt, Database};
-use droiddesk_process::gentle::PackageLock;
+use droiddesk_linux::{launchers, legacy, snapshot};
+use droiddesk_package_manager::{catalog, history, history::Change, Apt};
 use droiddesk_process::{self as process, CancelToken, StdinHandle};
 use droiddesk_security as security;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const READY_LIMIT: Duration = Duration::from_secs(45);
-const SU_LIMIT: Duration = Duration::from_secs(60);
+/// How often a running session is looked at. Costs one system call each time.
+const WATCH_INTERVAL: Duration = Duration::from_secs(3);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     // A panicking worker must not take the whole app down with it.
@@ -41,10 +37,9 @@ struct Inner {
     settings: SettingsStore,
     http: Http,
     model: Mutex<Model>,
-    native: NativeRuntime,
-    chroot: OnceLock<ChrootRuntime>,
-    /// `su` was asked in this run of the app and did not give root. Held while asking.
-    root_refused: Mutex<bool>,
+    linux: UbuntuRuntime,
+    /// Number of the watcher that counts; those of earlier sessions end.
+    watchers: AtomicU32,
     bridge: Mutex<Option<Bridge>>,
     /// Held by whoever uses apt or dpkg.
     packages: Mutex<()>,
@@ -96,14 +91,13 @@ impl Engine {
             }
         }
         let inner = Inner {
-            native: NativeRuntime::new(platform.clone()),
+            linux: UbuntuRuntime::new(platform.clone()),
+            watchers: AtomicU32::new(0),
             platform,
             paths,
             settings,
             http,
             model: Mutex::new(Model::new()),
-            chroot: OnceLock::new(),
-            root_refused: Mutex::new(false),
             bridge: Mutex::default(),
             packages: Mutex::default(),
             setup_cancel: Mutex::default(),
@@ -165,43 +159,7 @@ impl Engine {
         }
     }
 
-    // ── Runtime selection ──
-
-    /// The rooted runtime if the user allows it and `su` grants access. The first call may
-    /// show the superuser prompt, so it must not run on the UI thread.
-    fn chroot(&self) -> Option<&ChrootRuntime> {
-        if self.settings().root == RootPreference::Never {
-            return None;
-        }
-        if let Some(c) = self.inner.chroot.get() {
-            return Some(c);
-        }
-        let mut refused = lock(&self.inner.root_refused);
-        if self.inner.chroot.get().is_none() && !*refused {
-            match security::su::find_su() {
-                Some(su) if security::su::probe(&su, SU_LIMIT) => {
-                    let _ = self
-                        .inner
-                        .chroot
-                        .set(ChrootRuntime::new(self.inner.platform.clone(), su));
-                }
-                su => {
-                    *refused = true;
-                    self.edit(|m| m.root_refused = su.is_some());
-                }
-            }
-        }
-        self.inner.chroot.get()
-    }
-
-    fn database(&self) -> Database {
-        match self.chroot() {
-            Some(c) => c.database(),
-            None => self.inner.native.database(),
-        }
-    }
-
-    /// Runs `f` with the package manager of the active runtime while holding the lock.
+    /// Runs `f` with the package manager while holding the lock.
     fn with_apt<T>(
         &self,
         cancel: &CancelToken,
@@ -209,10 +167,7 @@ impl Engine {
         f: impl FnOnce(&Apt) -> T,
     ) -> T {
         let _guard = lock(&self.inner.packages);
-        match self.chroot() {
-            Some(c) => c.with_apt(cancel, progress, f),
-            None => self.inner.native.with_apt(cancel, progress, f),
-        }
+        self.inner.linux.with_apt(cancel, progress, f)
     }
 
     fn dock(&self) -> Vec<String> {
@@ -240,17 +195,8 @@ impl Engine {
                 m.device = device;
                 m.version = version;
             });
-            let _ = fsutil::remove_any(&e.inner.paths.files.join("usr-staging"));
-            // Wishes of an app process that Android ended; a new one may get its number.
-            for old in std::fs::read_dir(e.inner.paths.tmp())
-                .into_iter()
-                .flatten()
-                .flatten()
-            {
-                if old.file_name().to_string_lossy().starts_with("cancel-") {
-                    let _ = fsutil::remove_any(&old.path());
-                }
-            }
+            // An unpacking that was cut off. The archive is unpacked again from its beginning.
+            let _ = fsutil::remove_any(&e.inner.paths.files.join("ubuntu-staging"));
             e.refresh_now();
             let auto = e.settings().auto_start_desktop || open_desktop;
             if auto && e.model().is_set_up() {
@@ -271,7 +217,7 @@ impl Engine {
     fn refresh_now(&self) {
         let apps = self.inner.platform.android_apps();
         self.edit(|m| m.android_apps = apps);
-        let chroot = self.chroot();
+        let linux = &self.inner.linux;
         let (battery, home) = (
             self.inner.platform.battery_unrestricted(),
             self.inner.platform.is_home_app(),
@@ -279,48 +225,32 @@ impl Engine {
         let snapshots = snapshot::list(&self.inner.paths.snapshots());
         self.load_installed();
         let before = self.model().session;
-        // First: it can make the root filesystem visible to us.
-        let existing = self.existing(chroot);
+        let existing = linux.state().inspect_err(|e| log::error!("{e}"));
         let asides = aside::list(&self.inner.paths.files);
-        let kept_homes = snapshot::kept_homes(&self.linux_home(chroot));
-        let (mode, desktop, distro, running) = match chroot {
-            Some(c) => (
-                RuntimeMode::Chroot,
-                c.installed_desktop(),
-                c.distro(),
-                c.is_running(),
-            ),
-            None => {
-                let n = &self.inner.native;
-                (
-                    RuntimeMode::Native,
-                    n.installed_desktop(),
-                    None,
-                    n.is_running(),
-                )
-            }
-        };
+        let old_systems = legacy::find(&self.inner.paths.files);
+        let kept_homes = snapshot::kept_homes(&self.inner.paths.home());
+        let (desktop, release) = (linux.installed_desktop(), linux.release());
+        let running = linux.is_running();
         if running && before == SessionState::Stopped {
             // It outlived an earlier process of the app. What belongs to a session starts anew.
             log::info!("found the running desktop again");
-            self.start_bridge(chroot.is_some());
+            self.start_bridge();
             self.inner.platform.keep_alive(true);
+            self.watch_session();
         }
-        // The chroot renders in software; see droiddesk_gpu::chroot_env.
-        let renderer = if mode == RuntimeMode::Chroot {
-            droiddesk_gpu::Renderer::Llvmpipe
-        } else {
-            self.inner.native.renderer()
-        };
+        let renderer = linux.renderer();
+        let free = storage::device_space(&self.inner.paths.files).map_or(0, |s| s.0);
         self.edit(|m| {
-            m.root = Some(chroot.is_some());
-            (m.mode, m.desktop, m.distro) = (mode, desktop, distro);
+            m.free = free;
+            m.desktop = desktop;
+            m.release = release;
             m.renderer = renderer.label();
+            m.accelerated = renderer.is_hardware();
             m.battery_unrestricted = battery;
             m.is_home = home;
             m.snapshots = snapshots;
             m.asides = asides;
-            m.wrong_owners = chroot.is_some_and(ChrootRuntime::has_wrong_owners);
+            m.old_systems = old_systems;
             m.kept_homes = kept_homes;
             m.existing = existing.unwrap_or(State::Unusable);
             // Otherwise somebody started or stopped it while this was looking.
@@ -335,79 +265,28 @@ impl Engine {
         });
     }
 
-    fn linux_home(&self, chroot: Option<&ChrootRuntime>) -> PathBuf {
-        if chroot.is_some() {
-            self.inner.paths.rootfs().join("root")
-        } else {
-            self.inner.paths.home()
-        }
-    }
-
-    fn existing(&self, chroot: Option<&ChrootRuntime>) -> Result<State> {
-        let state = match chroot {
-            Some(c) => c.state(),
-            None => self.inner.native.state(),
-        };
-        state.inspect_err(|e| log::error!("{e}"))
-    }
-
     // ── Setup ──
 
-    /// Looks for root before the setup starts, so the UI can ask how to use it.
-    pub fn probe_root(&self) {
-        self.spawn("probe-root", |e| {
-            let root = e.chroot().is_some();
-            e.edit(|m| m.root = Some(root));
-        });
-    }
-
-    /// Asks for root once more, after the user refused it or missed the question.
-    pub fn ask_root_again(&self) {
-        self.edit(|m| m.root = None);
-        self.spawn("ask-root", |e| {
-            e.allow_root_question();
-            e.refresh_now();
-        });
-    }
-
-    fn allow_root_question(&self) {
-        self.update_settings(|s| s.root = RootPreference::Auto);
-        *lock(&self.inner.root_refused) = false;
-        self.edit(|m| m.root_refused = false);
-    }
-
-    /// Installs Linux, or continues in the system that is there. If that cannot be used, nothing
-    /// is changed and `setup_question` asks the user.
-    pub fn start_setup(&self, use_root: bool, distro: Distro, desktop: DesktopEnv) {
-        self.run_setup(
-            SetupQuestion {
-                use_root,
-                distro,
-                desktop,
-            },
-            false,
-        );
+    /// Installs Ubuntu with a desktop, or continues where an interrupted installation stopped. If
+    /// something is there that cannot be used, nothing is changed and `setup_question` asks.
+    pub fn start_setup(&self, desktop: DesktopEnv) {
+        self.run_setup(desktop, false);
     }
 
     /// The user's answer to `setup_question`. On yes, the system that is there is kept under
     /// another name and a new one is installed.
     pub fn answer_setup(&self, keep_and_begin_anew: bool) {
         let question = self.edit(|m| m.setup_question.take());
-        if let Some(q) = question.filter(|_| keep_and_begin_anew) {
-            self.run_setup(q, true);
+        if let Some(desktop) = question.filter(|_| keep_and_begin_anew) {
+            self.run_setup(desktop, true);
         }
     }
 
-    fn run_setup(&self, question: SetupQuestion, set_aside: bool) {
-        let SetupQuestion {
-            use_root,
-            distro,
-            desktop,
-        } = question;
+    fn run_setup(&self, desktop: DesktopEnv, set_aside: bool) {
         let cancel = CancelToken::new();
         {
             let mut m = self.model();
-            if m.setup.is_some() || m.package_task.is_some() {
+            if (m.setup.is_some() && m.setup_error.is_none()) || m.package_task.is_some() {
                 return;
             }
             m.setup = Some(Task::new("Preparing..."));
@@ -416,59 +295,48 @@ impl Engine {
             m.setup_question = None;
         }
         *lock(&self.inner.setup_cancel) = cancel.clone();
-        self.update_settings(|s| {
-            s.root = if use_root {
-                RootPreference::Auto
-            } else {
-                RootPreference::Never
-            };
-            (s.distro, s.desktop) = (distro, desktop);
-        });
+        self.update_settings(|s| s.desktop = desktop);
         self.inner.platform.keep_alive(true);
         self.spawn("setup", move |e| {
             let progress = TaskProgress { engine: e, select: |m| m.setup.as_mut() };
+            let linux = &e.inner.linux;
             let result = {
                 let _guard = lock(&e.inner.packages);
-                if use_root && e.inner.chroot.get().is_none() {
-                    e.allow_root_question();
-                }
-                let chroot = e.chroot();
-                let ready = match e.existing(chroot) {
-                    // Never the other system in its place without a word.
-                    _ if use_root && chroot.is_none() => Err(Error::NotReady(
-                        "Root access was refused, and nothing was installed. Allow DroidDesk in your superuser app and try again.".into(),
-                    )),
-                    Ok(State::Unusable) if set_aside => match chroot {
-                        Some(c) => c.set_aside(),
-                        None => aside::set_aside(&e.inner.paths.files, RuntimeMode::Native).map(drop),
-                    },
+                let ready = match linux.state() {
+                    Ok(State::Unusable) if set_aside => {
+                        aside::set_aside(&e.inner.paths.files).map(drop)
+                    }
                     Ok(State::Unusable) => {
                         e.edit(|m| {
                             m.setup = None;
-                            m.setup_question = Some(question);
+                            m.setup_question = Some(desktop);
                         });
                         e.inner.platform.keep_alive(false);
                         return;
                     }
                     other => other.map(drop),
                 };
-                ready.and_then(|()| match chroot {
-                    Some(c) => c.install(&e.inner.http, distro, desktop, &cancel, &progress),
-                    None => e.inner.native.install(desktop, &cancel, &progress),
-                })
+                ready.and_then(|()| linux.install(&e.inner.http, desktop, &cancel, &progress))
             };
             e.refresh_now();
             if e.model().session == SessionState::Stopped {
                 e.inner.platform.keep_alive(false);
             }
-            e.edit(|m| {
-                match &result {
-                    Ok(()) => {
-                        m.setup = None;
-                        m.setup_done = true;
+            e.edit(|m| match &result {
+                Ok(()) => {
+                    m.setup = None;
+                    m.setup_done = true;
+                }
+                // The log stays visible next to the error.
+                Err(error) => {
+                    if let Some(task) = &mut m.setup {
+                        task.cancelling = false;
                     }
-                    // The log stays visible next to the error.
-                    Err(error) => m.setup_error = Some(error.to_string()),
+                    m.setup_error = Some(if error.is_cancelled() {
+                        "Installation cancelled. What is done already is kept, and it continues there next time.".into()
+                    } else {
+                        error.to_string()
+                    });
                 }
             });
         });
@@ -542,12 +410,14 @@ impl Engine {
                 m.first_start &= result.is_err();
             });
             match result {
-                Ok(true) => {}
-                Ok(false) => {
-                    log::warn!("showing the desktop although its panels were not seen in time")
+                Ok(seen) => {
+                    if !seen {
+                        log::warn!("showing the desktop although its panels were not seen in time");
+                    }
+                    e.watch_session();
                 }
                 Err(error) => {
-                    if let Err(e2) = e.stop_runtimes() {
+                    if let Err(e2) = e.inner.linux.stop() {
                         log::error!("after a failed start: {e2}");
                     }
                     e.inner.platform.keep_alive(false);
@@ -567,40 +437,44 @@ impl Engine {
         }
         let dock = self.dock();
         let _guard = lock(&self.inner.packages);
-        let chroot = self.chroot();
-        self.start_bridge(chroot.is_some());
-        match chroot {
-            Some(c) => {
-                let desktop = c.installed_desktop().unwrap_or_default();
-                c.start(desktop, &dock, &Log)?;
-                let ready = c.wait_ready(desktop, cancel, READY_LIMIT);
-                cancel.check()?;
-                if c.is_running() {
-                    Ok(ready)
-                } else {
-                    Err(Error::other("the desktop session ended right away"))
-                }
-            }
-            None => {
-                self.inner.native.start(&dock, cancel, &Log)?;
-                let ready = self.inner.native.wait_ready(cancel, READY_LIMIT);
-                cancel.check()?;
-                if self.inner.native.is_running() {
-                    Ok(ready)
-                } else {
-                    Err(Error::other("the desktop session ended right away"))
-                }
-            }
+        self.start_bridge();
+        let linux = &self.inner.linux;
+        linux.start(&dock, &Log)?;
+        let ready = linux.wait_ready(cancel, READY_LIMIT);
+        cancel.check()?;
+        if linux.is_running() {
+            Ok(ready)
+        } else {
+            Err(Error::other("the desktop session ended right away"))
         }
     }
 
-    fn start_bridge(&self, allow_root: bool) {
+    /// Notices when the desktop ends without [`Self::stop_session`]: the user logged out in its
+    /// menu, or it crashed.
+    fn watch_session(&self) {
+        let watcher = 1 + self.inner.watchers.fetch_add(1, Ordering::SeqCst);
+        self.spawn("watch-session", move |e| {
+            while watcher == e.inner.watchers.load(Ordering::SeqCst)
+                && e.model().session != SessionState::Stopped
+            {
+                std::thread::sleep(WATCH_INTERVAL);
+                if e.model().session != SessionState::Running || e.inner.linux.is_running() {
+                    continue;
+                }
+                // Programs of the session that are left would keep the next one from starting.
+                e.stop_session();
+                e.notify(Tone::Info, "The desktop was closed");
+            }
+        });
+    }
+
+    fn start_bridge(&self) {
         let mut bridge = lock(&self.inner.bridge);
         if bridge.is_some() {
             return;
         }
         let platform = self.inner.platform.clone();
-        match Bridge::start(allow_root, move |request| match request {
+        match Bridge::start(move |request| match request {
             Request::App(package) => {
                 if let Err(e) = platform.launch_app(&package) {
                     log::warn!("launching {package}: {e}");
@@ -611,6 +485,14 @@ impl Engine {
             Ok(b) => *bridge = Some(b),
             Err(e) => log::error!("Android launchers will not work: {e}"),
         }
+    }
+
+    /// Ends the session and shows a new one.
+    pub fn restart_session(&self) {
+        self.spawn("restart-session", |e| match e.end_session_and_wait() {
+            Ok(()) => e.open_desktop(),
+            Err(error) => e.notify(Tone::Error, error.to_string()),
+        });
     }
 
     /// Ends the session. Safe to call from the notification while no UI exists.
@@ -625,7 +507,7 @@ impl Engine {
         }
         self.inner.platform.close_desktop();
         self.spawn("stop-session", |e| {
-            if let Err(error) = e.stop_runtimes() {
+            if let Err(error) = e.inner.linux.stop() {
                 // Nothing was cut off, so the session is still there.
                 e.edit(|m| m.session = SessionState::Running);
                 return e.notify(Tone::Error, format!("Linux was not stopped: {error}"));
@@ -640,14 +522,6 @@ impl Engine {
                 m.starting_since = None;
             });
         });
-    }
-
-    fn stop_runtimes(&self) -> Result<()> {
-        // Not `self.chroot()`: that could show a superuser prompt just to stop nothing.
-        if let Some(c) = self.inner.chroot.get() {
-            c.stop()?;
-        }
-        self.inner.native.stop()
     }
 
     // ── Packages ──
@@ -684,7 +558,7 @@ impl Engine {
     }
 
     fn finish_package_task(&self, result: Result<String>) {
-        if let Some(Err(e)) = self.chroot().map(|c| c.allow_root_apps()) {
+        if let Err(e) = self.inner.linux.allow_root_apps() {
             log::warn!("root apps: {e}");
         }
         self.edit(|m| m.package_task = None);
@@ -708,14 +582,10 @@ impl Engine {
 
     pub fn install_package(&self, package: &str) {
         let package = package.to_owned();
-        if package != "debian" && !security::is_safe_package_name(&package) {
+        if !security::is_safe_package_name(&package) {
             return self.notify(Tone::Error, "Invalid package name");
         }
-        let name = if package == "debian" {
-            "Debian".to_owned()
-        } else {
-            catalog::display_name(&package)
-        };
+        let name = catalog::display_name(&package);
         let Some(cancel) = self.begin_package_task(PackageAction::Install, &package, &name) else {
             return;
         };
@@ -723,10 +593,9 @@ impl Engine {
             let progress = e.package_progress();
             let result = {
                 let _guard = lock(&e.inner.packages);
-                match e.chroot() {
-                    Some(c) => c.install_package(&e.inner.http, &package, &cancel, &progress),
-                    None => e.inner.native.install_package(&package, &cancel, &progress),
-                }
+                e.inner
+                    .linux
+                    .install_package(&e.inner.http, &package, &cancel, &progress)
             };
             if result.is_ok() {
                 e.update_settings(|s| {
@@ -843,14 +712,12 @@ impl Engine {
         });
         self.spawn("search-packages", move |e| {
             // Read-only, so it does not wait for a running installation.
-            let result = match e.chroot() {
-                Some(c) => c.with_apt(&CancelToken::new(), &NoProgress, |a| a.search(&query, 60)),
-                None if e.inner.native.is_bootstrapped() => {
-                    e.inner
-                        .native
-                        .with_apt(&CancelToken::new(), &NoProgress, |a| a.search(&query, 60))
-                }
-                None => Ok(vec![]),
+            let result = if e.inner.linux.is_installed() {
+                e.inner
+                    .linux
+                    .with_apt(&CancelToken::new(), &NoProgress, |a| a.search(&query, 60))
+            } else {
+                Ok(vec![])
             };
             e.edit(|m| {
                 // A newer query is on its way.
@@ -871,26 +738,13 @@ impl Engine {
     /// Packages the user chose, not every library on the system.
     pub fn load_installed(&self) {
         self.spawn("installed-packages", |e| {
-            let db = e.database();
-            let mode = if e.chroot().is_some() {
-                RuntimeMode::Chroot
-            } else {
-                RuntimeMode::Native
-            };
+            let db = e.inner.linux.database();
             let mut names = e.settings().store_packages;
-            names.extend(catalog::FEATURED.iter().map(|f| f.package(mode).to_owned()));
-            let mut installed: Vec<_> = names.iter().filter_map(|n| db.get(n)).collect();
-            if mode == RuntimeMode::Native && debian::is_installed(&e.inner.paths) {
-                installed.push(droiddesk_package_manager::Package {
-                    name: "debian".into(),
-                    description: "Minimal PRoot container for apt packages".into(),
-                    installed: true,
-                    ..Default::default()
-                });
-            }
+            names.extend(catalog::FEATURED.iter().map(|f| f.package.to_owned()));
+            let installed: Vec<_> = names.iter().filter_map(|n| db.get(n)).collect();
             // An operation that outlived an earlier process of the app may still be at work.
-            let busy = PackageLock::holder(&e.inner.paths.package_lock()).is_some();
-            let incomplete = (db.has_unfinished() && !busy).then(|| db.unfinished().to_vec());
+            let incomplete = (db.has_unfinished() && !e.inner.linux.packages_are_busy())
+                .then(|| db.unfinished().to_vec());
             e.edit(|m| {
                 m.store.installed = installed;
                 m.store.incomplete = incomplete;
@@ -907,12 +761,8 @@ impl Engine {
         }
         self.inner.platform.repaint();
         self.spawn("check-upgrades", move |e| {
-            let root = if e.chroot().is_some() {
-                e.inner.paths.rootfs()
-            } else {
-                e.inner.paths.prefix()
-            };
-            let mut history = history::updates(&root, &e.database());
+            let root = e.inner.paths.ubuntu();
+            let mut history = history::updates(&root, &e.inner.linux.database());
             let (refreshed, result) = e.with_apt(&CancelToken::new(), &NoProgress, |apt| {
                 let refreshed = if refresh { apt.update() } else { Ok(()) };
                 if let Err(error) = apt.mark_available(&mut history) {
@@ -951,18 +801,14 @@ impl Engine {
         static SLOTS: Mutex<()> = Mutex::new(());
         self.spawn("package-icon", move |e| {
             let _slot = lock(&SLOTS);
-            let usr = if e.chroot().is_some() {
-                e.inner.paths.rootfs().join("usr")
-            } else {
-                e.inner.paths.prefix()
-            };
+            let usr = e.inner.paths.ubuntu().join("usr");
             let finder = IconFinder {
                 usr: usr.is_dir().then_some(usr),
                 cache: e.inner.paths.icons(),
                 http: &e.inner.http,
             };
             let names = catalog::find(&package).map_or(&[][..], |f| f.icons);
-            if let Some(icon) = finder.find(&e.database(), &package, names) {
+            if let Some(icon) = finder.find(&e.inner.linux.database(), &package, names) {
                 lock(&e.inner.icons).insert(package, Some(icon));
                 e.inner.platform.repaint();
             }
@@ -997,18 +843,10 @@ impl Engine {
         *lock(&self.inner.terminal_cancel) = cancel.clone();
         let line = line.to_owned();
         self.spawn("terminal", move |e| {
-            let spec = match e.chroot() {
-                Some(c) if c.is_rootfs_ready() => Some(c.shell(&line)),
-                Some(_) => None,
-                None => e.inner.native.is_bootstrapped().then(|| {
-                    e.inner
-                        .native
-                        .command(&["bash", "-c", &line])
-                        .cwd(e.inner.paths.home())
-                }),
-            };
+            let linux = &e.inner.linux;
+            let spec = linux.is_installed().then(|| linux.shell(&line));
             let result = match spec {
-                None => Err(Error::NotReady("Linux is not installed yet".into())),
+                None => Err(Error::NotReady("Ubuntu is not installed yet".into())),
                 Some(spec) => {
                     process::run_interactive(&spec, &cancel, &e.inner.terminal_input, &mut |data| {
                         e.edit(|m| m.terminal.log.push_bytes(data));
@@ -1049,13 +887,12 @@ impl Engine {
         search::search(query, &apps, &dirs, 80)
     }
 
-    /// Folders with menu entries, and the folder with the programs, of the active runtime.
+    /// Folders with menu entries, and the folder with the programs.
     fn menu_dirs(&self) -> ([PathBuf; 2], PathBuf) {
-        let paths = &self.inner.paths;
-        let (home, usr) = match self.inner.chroot.get() {
-            Some(_) => (paths.rootfs().join("root"), paths.rootfs().join("usr")),
-            _ => (paths.home(), paths.prefix()),
-        };
+        let (home, usr) = (
+            self.inner.paths.home(),
+            self.inner.paths.ubuntu().join("usr"),
+        );
         (
             [
                 usr.join("share/applications"),
@@ -1085,15 +922,10 @@ impl Engine {
                     if !up {
                         return;
                     }
-                    let home = if e.chroot().is_some() {
-                        "/root".to_owned()
-                    } else {
-                        e.inner.paths.home().display().to_string()
-                    };
                     let desktop = e.model().desktop.unwrap_or_default();
                     let argv = match target {
                         Target::Folder(name) => {
-                            vec![desktop.file_manager().to_owned(), format!("{home}/{name}")]
+                            vec![desktop.file_manager().to_owned(), format!("/root/{name}")]
                         }
                         Target::Linux(id) if e.menu_dirs().1.join("gtk-launch").exists() => {
                             vec!["gtk-launch".into(), id]
@@ -1110,16 +942,10 @@ impl Engine {
                         },
                         _ => return,
                     };
-                    e.spawn_in_session(&argv.iter().map(String::as_str).collect::<Vec<_>>());
+                    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+                    e.inner.linux.spawn_in_session(&argv);
                 });
             }
-        }
-    }
-
-    fn spawn_in_session(&self, argv: &[&str]) {
-        match self.chroot() {
-            Some(c) => c.spawn_in_session(argv),
-            None => self.inner.native.spawn_in_session(argv),
         }
     }
 
@@ -1146,11 +972,7 @@ impl Engine {
         }
         self.spawn("update-dock", move |e| {
             let desktop = e.model().desktop.unwrap_or_default();
-            let synced = match e.chroot() {
-                Some(c) => c.sync_home(desktop, &chosen),
-                None => e.inner.native.sync_launchers(desktop, &chosen),
-            };
-            if let Err(error) = synced {
+            if let Err(error) = e.inner.linux.sync_home(desktop, &chosen) {
                 return e.notify(Tone::Error, format!("Could not update dock: {error}"));
             }
             if desktop != DesktopEnv::Xfce4 {
@@ -1158,10 +980,7 @@ impl Engine {
             }
             for argv in launchers::live_dock_commands(&apps, &chosen) {
                 let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
-                let spec = match e.chroot() {
-                    Some(c) => c.command(&argv),
-                    None => e.inner.native.command(&argv),
-                };
+                let spec = e.inner.linux.command(&argv);
                 // Resetting an id that does not exist fails, which is fine.
                 let _ = process::run(
                     &spec.timeout(Duration::from_secs(5)),
@@ -1212,7 +1031,7 @@ impl Engine {
         self.spawn("snapshot", move |e| {
             let result = work(e);
             let list = snapshot::list(&e.inner.paths.snapshots());
-            let kept_homes = snapshot::kept_homes(&e.linux_home(e.chroot()));
+            let kept_homes = snapshot::kept_homes(&e.inner.paths.home());
             e.edit(|m| {
                 m.snapshot_busy = None;
                 m.snapshots = list;
@@ -1227,18 +1046,7 @@ impl Engine {
 
     pub fn create_snapshot(&self) {
         self.background_job("Creating snapshot...", "Snapshot failed", |e| {
-            match e.chroot() {
-                Some(c) => c.create_snapshot()?,
-                None => {
-                    let packages = e.inner.native.database().installed_names();
-                    snapshot::create(
-                        &e.inner.paths.snapshots(),
-                        &e.inner.paths.home(),
-                        RuntimeMode::Native,
-                        &packages,
-                    )?;
-                }
-            }
+            e.inner.linux.create_snapshot()?;
             Ok("Desktop snapshot created".into())
         });
     }
@@ -1248,16 +1056,15 @@ impl Engine {
         let name = name.to_owned();
         self.background_job("Restoring snapshot...", "Snapshot failed", move |e| {
             e.end_session_and_wait()?;
-            let packages = match e.chroot() {
-                Some(c) => c.restore_snapshot(&name)?,
-                None => snapshot::restore(
-                    &e.inner.paths.snapshots(),
-                    &name,
-                    &e.inner.paths.home(),
-                    RuntimeMode::Native,
-                )?,
-            };
-            let db = e.database();
+            let p = &e.inner.paths;
+            let restored = snapshot::restore(&p.snapshots(), &name, &p.home())?;
+            if let Some(folder) = restored.folder {
+                return Ok(format!(
+                    "The files of DroidDesk 2 are in the folder {folder}"
+                ));
+            }
+            let packages = restored.packages;
+            let db = e.inner.linux.database();
             let missing: Vec<&str> = packages
                 .iter()
                 .map(String::as_str)
@@ -1288,10 +1095,7 @@ impl Engine {
             "Your files were not changed",
             move |e| {
                 e.end_session_and_wait()?;
-                match e.chroot() {
-                    Some(c) => c.put_home_back(&name)?,
-                    None => snapshot::put_home_back(&e.inner.paths.home(), &name)?,
-                }
+                snapshot::put_home_back(&e.inner.paths.home(), &name)?;
                 Ok("Your earlier files are back".into())
             },
         );
@@ -1303,10 +1107,7 @@ impl Engine {
             "Deleting the earlier files...",
             "The files were not deleted",
             move |e| {
-                match e.chroot() {
-                    Some(c) => c.delete_kept_home(&name)?,
-                    None => snapshot::delete_kept_home(&e.inner.paths.home(), &name)?,
-                }
+                snapshot::delete_kept_home(&e.inner.paths.home(), &name)?;
                 Ok("Earlier files deleted".into())
             },
         );
@@ -1323,27 +1124,49 @@ impl Engine {
 
     // ── Earlier systems ──
 
-    /// Corrects the owners of system files that DroidDesk 1.3.1 unpacked. The interface asks before.
-    pub fn repair_owners(&self) {
+    /// Copies the home folder of a system of DroidDesk 1 or 2 into Ubuntu. The old one stays.
+    pub fn bring_over(&self, old: &legacy::OldSystem) {
+        let old = old.clone();
         self.background_job(
-            "Repairing system files...",
-            "The system files were not repaired",
-            |e| {
-                e.end_session_and_wait()?;
-                let count = {
-                    let _guard = lock(&e.inner.packages);
-                    e.chroot()
-                        .ok_or_else(|| Error::NotReady("This system needs root access".into()))?
-                        .repair_owners(&e.inner.http, &NoProgress)?
-                };
+            "Copying your files...",
+            "The files were not copied",
+            move |e| {
+                if !e.inner.linux.is_installed() {
+                    return Err(Error::NotReady("Install Ubuntu first".into()));
+                }
+                struct Status<'a>(&'a Engine);
+                impl Progress for Status<'_> {
+                    fn step(&self, _: f32, status: &str) {
+                        self.0.edit(|m| m.snapshot_busy = Some(status.to_owned()));
+                    }
+                }
+                let done = legacy::bring_over(&old, &e.inner.paths.home(), &Status(e))?;
+                Ok(match done.skipped.len() {
+                    0 => format!("{} files are in the folder {}", done.files, done.folder),
+                    n => format!(
+                        "{} files are in the folder {}. {n} could not be read, among them {}",
+                        done.files, done.folder, done.skipped[0]
+                    ),
+                })
+            },
+        );
+    }
+
+    /// Deletes a system of DroidDesk 1 or 2. The interface asks before.
+    pub fn delete_old_system(&self, kind: legacy::Kind) {
+        self.background_job(
+            "Deleting the old system...",
+            "The old system was not deleted",
+            move |e| {
+                legacy::delete(&e.inner.paths.files, kind)?;
                 e.refresh_now();
-                Ok(format!("{count} system files repaired"))
+                Ok("Old system deleted".into())
             },
         );
     }
 
     /// Exchanges the system in use for one that was set aside.
-    pub fn put_system_back(&self, name: &str, mode: RuntimeMode) {
+    pub fn put_system_back(&self, name: &str) {
         let name = name.to_owned();
         self.background_job(
             "Putting the system back...",
@@ -1352,13 +1175,7 @@ impl Engine {
                 e.end_session_and_wait()?;
                 {
                     let _guard = lock(&e.inner.packages);
-                    match mode {
-                        RuntimeMode::Chroot => e
-                            .chroot()
-                            .ok_or_else(|| Error::NotReady("This system needs root access".into()))?
-                            .put_back(&name)?,
-                        RuntimeMode::Native => aside::put_back(&e.inner.paths.files, &name, mode)?,
-                    }
+                    aside::put_back(&e.inner.paths.files, &name)?;
                 }
                 e.refresh_now();
                 Ok("The earlier system is back".into())
@@ -1367,19 +1184,13 @@ impl Engine {
     }
 
     /// Deletes a system that was set aside. The interface asks before.
-    pub fn delete_system(&self, name: &str, mode: RuntimeMode) {
+    pub fn delete_system(&self, name: &str) {
         let name = name.to_owned();
         self.background_job(
             "Deleting the earlier system...",
             "The system was not deleted",
             move |e| {
-                match mode {
-                    RuntimeMode::Chroot => e
-                        .chroot()
-                        .ok_or_else(|| Error::NotReady("This system needs root access".into()))?
-                        .delete_aside(&name)?,
-                    RuntimeMode::Native => aside::delete(&e.inner.paths.files, &name, mode)?,
-                }
+                aside::delete(&e.inner.paths.files, &name)?;
                 e.refresh_now();
                 Ok("Earlier system deleted".into())
             },
@@ -1394,23 +1205,9 @@ impl Engine {
         }
         self.spawn("measure-storage", |e| {
             let p = &e.inner.paths;
-            let count = e.database().installed_count();
-            let info = match e.chroot() {
-                Some(_) => storage::measure(
-                    &p.files,
-                    &p.rootfs(),
-                    &p.rootfs().join("root"),
-                    &p.rootfs().join("var"),
-                    count,
-                ),
-                None => storage::measure(
-                    &p.files,
-                    &p.prefix(),
-                    &p.home(),
-                    &p.prefix().join("var"),
-                    count,
-                ),
-            };
+            let count = e.inner.linux.database().installed_count();
+            let root = p.ubuntu();
+            let info = storage::measure(&p.files, &root, &p.home(), &root.join("var"), count);
             e.edit(|m| {
                 m.storage = Some(info);
                 m.measuring_storage = false;
@@ -1579,11 +1376,6 @@ impl Engine {
             return self.inner.platform.request_home_role();
         }
         self.spawn("leave-home", |e| {
-            if let Some(c) = e.chroot() {
-                if let Err(error) = c.release_home_role() {
-                    log::warn!("{error}");
-                }
-            }
             e.inner.platform.choose_other_home();
             e.refresh_now();
         });

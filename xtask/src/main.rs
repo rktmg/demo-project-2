@@ -4,6 +4,7 @@ mod api;
 mod apk;
 mod dex;
 mod licenses;
+mod proot;
 mod res;
 
 use apk::{Entry, Signer};
@@ -23,8 +24,9 @@ const HELP: &str = "\
 cargo xtask apk [--out FILE] [--key KEY.pem --cert CERT.pem]
     Builds everything and writes a signed APK (default: target/droiddesk.apk).
     Without a key, a development key is created in target/dev-key.
-cargo xtask termux     Builds the `droiddesk` command for the Termux app (target/droiddesk-termux).
-cargo xtask shims      Builds only the programs that run inside the Ubuntu/Kali container.
+cargo xtask shims      Builds only the program that runs inside Ubuntu.
+cargo xtask host-tools Builds PRoot and the program inside Ubuntu for this computer
+    (target/host-tools), which the tests with a real Ubuntu use.
 cargo xtask licenses   Updates LICENSES/RUST-CRATES.txt after a change of dependencies.
 cargo xtask api android.jar   Checks every Android name we use against a version of Android
     (platforms/android-28/android.jar from the Android SDK).
@@ -118,6 +120,59 @@ fn android_tools(c: &mut Command) -> Res<()> {
     Ok(())
 }
 
+/// The C compiler for Android, as set up by [`android_tools`] or the caller.
+fn android_cc() -> Res<PathBuf> {
+    let name = "CC_aarch64_linux_android";
+    let mut c = Command::new("unused");
+    android_tools(&mut c)?;
+    let own = c.get_envs().find(|(k, _)| *k == name).and_then(|(_, v)| v);
+    own.map(PathBuf::from)
+        .or_else(|| std::env::var_os(name).map(PathBuf::from))
+        .ok_or(format!("set {name} to the C compiler for Android"))
+}
+
+fn build_proot(target: &Path) -> Res<proot::Built> {
+    let compiler = proot::Compiler {
+        command: android_cc()?,
+        link: [
+            "-Wl,-z,max-page-size=16384",
+            "-nodefaultlibs",
+            "-lc",
+            "-ldl",
+        ]
+        .map(String::from)
+        .to_vec(),
+    };
+    proot::build(&compiler, &root(), &target.join("proot"))
+}
+
+/// The files that the app has in its `nativeLibraryDir`, for tests on a computer.
+fn build_host_tools(target: &Path) -> Res<()> {
+    let compiler = proot::Compiler {
+        command: std::env::var_os("CC").map_or("cc".into(), PathBuf::from),
+        link: vec![],
+    };
+    let built = proot::build(&compiler, &root(), &target.join("proot-host"))?;
+    let triple = format!("{}-unknown-linux-gnu", std::env::consts::ARCH);
+    build_shims(target, &triple)?;
+    let client = target
+        .join("shims")
+        .join(triple)
+        .join("release/droiddesk-launch");
+    for (name, from) in [
+        ("libproot.so", built.proot),
+        ("libproot-loader.so", built.loader),
+        ("libdroiddesk_launch.so", client),
+    ] {
+        let to = target.join("host-tools").join(name);
+        write(&to, &read(&from)?)?;
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 fn build_android(target: &Path, packages: &[&str]) -> Res<()> {
     let mut c = cargo();
     c.current_dir(root())
@@ -138,47 +193,33 @@ fn build_android(target: &Path, packages: &[&str]) -> Res<()> {
     run(&mut c)
 }
 
-/// The two glibc-side objects. They bring their own memory functions, so `core` is compiled
-/// along; that needs the `rust-src` component and, on stable Rust, `RUSTC_BOOTSTRAP`.
-fn build_shims(target: &Path) -> Res<()> {
-    let build = |krate: &str, extra: &[&str]| {
-        let mut c = cargo();
-        c.current_dir(root().join("crates").join(krate)).args([
-            "build",
-            "--release",
-            "--target",
-            GLIBC,
-        ]);
-        c.args([
+/// The program inside Ubuntu. It brings its own memory functions, so `core` is compiled along;
+/// that needs the `rust-src` component and, on stable Rust, `RUSTC_BOOTSTRAP`.
+fn build_shims(target: &Path, triple: &str) -> Res<()> {
+    let mut c = cargo();
+    c.current_dir(root().join("crates/shim-launch"))
+        .args(["build", "--release", "--target", triple])
+        .args([
             "-Zbuild-std=core,compiler_builtins",
             "-Zbuild-std-features=compiler-builtins-mem",
         ])
         .env("RUSTC_BOOTSTRAP", "1");
-        let mut flags = remap();
-        // LLD from the Rust toolchain: no cross-compiler needed.
-        flags.extend(
-            [
-                "-Clinker=rust-lld",
-                "-Clinker-flavor=gnu-lld",
-                "-Zunstable-options",
-                "-Cpanic=abort",
-            ]
-            .map(String::from),
-        );
-        flags.extend(extra.iter().map(|s| (*s).to_owned()));
-        c.env("CARGO_ENCODED_RUSTFLAGS", flags.join("\x1f"))
-            .env("CARGO_TARGET_DIR", target.join("shims"));
-        run(&mut c)
-    };
-    build(
-        "shim-launch",
-        &["-Crelocation-model=static", "-Clink-arg=-static"],
-    )?;
-    // libc is resolved in the container, whatever its version.
-    build(
-        "shim-close-range",
-        &["-Clink-arg=--allow-shlib-undefined", "-Clink-arg=-zundefs"],
-    )
+    let mut flags = remap();
+    // LLD from the Rust toolchain: no cross-compiler needed.
+    flags.extend(
+        [
+            "-Clinker=rust-lld",
+            "-Clinker-flavor=gnu-lld",
+            "-Zunstable-options",
+            "-Cpanic=abort",
+            "-Crelocation-model=static",
+            "-Clink-arg=-static",
+        ]
+        .map(String::from),
+    );
+    c.env("CARGO_ENCODED_RUSTFLAGS", flags.join("\x1f"))
+        .env("CARGO_TARGET_DIR", target.join("shims"));
+    run(&mut c)
 }
 
 fn component(
@@ -330,7 +371,7 @@ fn manifest_tree() -> res::Element {
             ("allowBackup", Value::Bool(false)),
             ("hardwareAccelerated", Value::Bool(true)),
             ("largeHeap", Value::Bool(true)),
-            // The helper program must exist as a file to be started.
+            // PRoot must exist as a file to be started.
             ("extractNativeLibs", Value::Bool(true)),
         ],
         activities,
@@ -369,11 +410,9 @@ fn signer(key: Option<PathBuf>, cert: Option<PathBuf>, target: &Path) -> Res<Sig
 }
 
 fn build_apk(out: &Path, signer: &Signer, target: &Path) -> Res<()> {
-    build_shims(target)?;
-    build_android(
-        target,
-        &["droiddesk-android", "droiddesk-helper", "droiddesk-hook"],
-    )?;
+    build_shims(target, GLIBC)?;
+    build_android(target, &["droiddesk-android"])?;
+    let proot = build_proot(target)?;
     let root = root();
     let bin = target.join(ANDROID).join("release");
     let shims = target.join("shims").join(GLIBC).join("release");
@@ -390,24 +429,19 @@ fn build_apk(out: &Path, signer: &Signer, target: &Path) -> Res<()> {
     // Android unpacks only lib*.so files, whatever they are.
     for (name, path) in [
         ("libdroiddesk.so", bin.join("libdroiddesk.so")),
-        ("libdroiddesk_helper.so", bin.join("droiddesk-helper")),
-        ("libdroiddesk_hook.so", bin.join("libdroiddesk_hook.so")),
         ("libdroiddesk_launch.so", shims.join("droiddesk-launch")),
-        (
-            "libdroiddesk_close_range.so",
-            shims.join("libdroiddesk_close_range.so"),
-        ),
+        ("libproot.so", proot.proot),
+        ("libproot-loader.so", proot.loader),
         ("libXlorie.so", root.join("vendor/arm64-v8a/libXlorie.so")),
     ] {
         add(&format!("lib/arm64-v8a/{name}"), read(&path)?, false);
     }
-    for name in ["bootstrap-aarch64.zip", "sunset-wave-wallpaper.jpg"] {
-        add(
-            &format!("assets/{name}"),
-            read(&root.join("assets").join(name))?,
-            true,
-        );
-    }
+    let wallpaper = "sunset-wave-wallpaper.jpg";
+    add(
+        &format!("assets/{wallpaper}"),
+        read(&root.join("assets").join(wallpaper))?,
+        true,
+    );
     add(
         res::ICON_PATH,
         read(&root.join("assets/launcher_icon.png"))?,
@@ -438,14 +472,8 @@ fn main() {
             }
             build_apk(&out, &signer(key, cert, &target)?, &target)
         })(),
-        "shims" => build_shims(&target),
-        "termux" => build_android(&target, &["droiddesk-cli"]).and_then(|()| {
-            let out = target.join("droiddesk-termux");
-            std::fs::copy(target.join(ANDROID).join("release/droiddesk"), &out)
-                .map_err(|e| e.to_string())?;
-            eprintln!("{}", out.display());
-            Ok(())
-        }),
+        "shims" => build_shims(&target, GLIBC),
+        "host-tools" => build_host_tools(&target),
         "api" => match args.next() {
             Some(jar) => api::check(Path::new(&jar)),
             None => Err("api needs the path of an android.jar".into()),

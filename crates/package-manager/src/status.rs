@@ -236,13 +236,4 @@ mod tests {
         let db = Database::read(Path::new("/nonexistent"), None);
         assert!(db.installed_names().is_empty() && !db.has_unfinished());
     }
-
-    #[test]
-    fn reads_the_shipped_bootstrap_database() {
-        // The bootstrap's own status file, extracted by the linux crate's tests, has this shape.
-        let d = tempfile::tempdir().unwrap();
-        let status = d.path().join("status");
-        std::fs::write(&status, "Package: apt\nStatus: install ok installed\nArchitecture: aarch64\nVersion: 2.8.1\nMaintainer: x\n\n").unwrap();
-        assert!(Database::read(&status, None).is_installed("apt"));
-    }
 }

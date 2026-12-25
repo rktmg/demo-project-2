@@ -10,7 +10,9 @@ use egui_phosphor::regular as icon;
 const NOTICES: &str = include_str!("../../../../THIRD_PARTY_NOTICES.md");
 const XLORIE: &str = include_str!("../../../../LICENSES/XLORIE.txt");
 const XLORIE_SOURCE: &str = include_str!("../../../../vendor/libXlorie/README.md");
-const BOOTSTRAP: &str = include_str!("../../../../LICENSES/BOOTSTRAP.txt");
+const PROOT: &str = include_str!("../../../../vendor/proot/README.md");
+const GPL2: &str = include_str!("../../../../LICENSES/GPL-2.0.txt");
+const LGPL3: &str = include_str!("../../../../LICENSES/LGPL-3.0.txt");
 const CRATES: &str = include_str!("../../../../LICENSES/RUST-CRATES.txt");
 const LICENSE: &str = include_str!("../../../../LICENSE");
 
@@ -25,7 +27,7 @@ pub fn show(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
             widgets::wrapped(ui, RichText::new("Free software under the GNU General Public License, version 3 only. It comes without any warranty.").size(14.5).color(p.muted));
             widgets::wrapped(
                 ui,
-                RichText::new("Independent project. Not affiliated with or endorsed by Termux, Termux:X11, TUR, Canonical, Ubuntu, Debian or Kali.")
+                RichText::new("Independent project. Not affiliated with or endorsed by Canonical, Ubuntu, Termux, Termux:X11 or the PRoot developers.")
                     .size(14.5)
                     .color(p.muted),
             );
@@ -35,6 +37,7 @@ pub fn show(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
             for (title, subtitle, url) in [
                 ("Source code", "github.com/orailnoor/DroidDesk", "https://github.com/orailnoor/DroidDesk"),
                 ("Termux:X11", "Source of the embedded X server", "https://github.com/termux/termux-x11/tree/455aeee72caa1f81aef74dffe158b0b68179ae6e"),
+                ("PRoot", "Runs Ubuntu without root", "https://github.com/termux/proot"),
                 ("Created by orailnoor", "youtube.com/@orailnoor", "https://www.youtube.com/@orailnoor"),
             ] {
                 if widgets::row(ui, p, Lead::Icon(icon::ARROW_SQUARE_OUT, PRIMARY), title, subtitle, Trail::Chevron).clicked() {
@@ -54,7 +57,9 @@ pub fn show(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
         for (title, text) in [
             ("X server: licenses of its parts", XLORIE),
             ("X server: source", XLORIE_SOURCE),
-            ("Linux base system: packages and sources", BOOTSTRAP),
+            ("PRoot and talloc: source", PROOT),
+            ("GNU GPL version 2 (PRoot)", GPL2),
+            ("GNU LGPL version 3 (talloc)", LGPL3),
             ("Rust libraries", CRATES),
         ] {
             egui::CollapsingHeader::new(RichText::new(title).size(16.0))

@@ -29,6 +29,10 @@ pub trait Platform: Send + Sync + 'static {
     fn asset(&self, name: &str) -> Result<Box<dyn ReadSeek>>;
     fn version(&self) -> String;
     fn device(&self) -> DeviceInfo;
+    /// Like "Asia/Kathmandu".
+    fn time_zone(&self) -> Option<String> {
+        None
+    }
 
     /// Launchable Android apps other than DroidDesk, sorted by label.
     fn android_apps(&self) -> Vec<AndroidApp>;

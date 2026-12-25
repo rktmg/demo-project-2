@@ -13,7 +13,6 @@ aws-lc-rs.workspace = true
 droiddesk-config.workspace = true
 droiddesk-core.workspace = true
 droiddesk-gpu.workspace = true
-droiddesk-helper = { path = "../helper" }
 droiddesk-linux.workspace = true
 droiddesk-package-manager.workspace = true
 droiddesk-process.workspace = true
@@ -28,12 +27,6 @@ ureq.workspace = true
 flate2.workspace = true
 tar.workspace = true
 tempfile.workspace = true
-zip.workspace = true
-
-# Also acts as the programs that it installs, so it needs its own `main`.
-[[test]]
-name = "native_e2e"
-harness = false
 
 [lints]
 workspace = true

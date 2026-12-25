@@ -75,10 +75,23 @@ pub fn remove_any(path: &Path) -> Result<()> {
     match fs::symlink_metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(crate::Error::io(format!("stat {}", path.display()), e)),
-        Ok(m) if m.is_dir() => {
-            fs::remove_dir_all(path).context(format!("remove {}", path.display()))
-        }
+        Ok(m) if m.is_dir() => fs::remove_dir_all(path)
+            .or_else(|_| {
+                // Folders of the user that may not be written to, such as Go's module cache.
+                make_writable(path);
+                fs::remove_dir_all(path)
+            })
+            .context(format!("remove {}", path.display())),
         Ok(_) => fs::remove_file(path).context(format!("remove {}", path.display())),
+    }
+}
+
+fn make_writable(dir: &Path) {
+    let _ = set_mode(dir, 0o700);
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            make_writable(&entry.path());
+        }
     }
 }
 

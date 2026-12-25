@@ -372,7 +372,7 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-android"
-version = "2.1.1"
+version = "3.0.0"
 dependencies = [
  "accesskit_android",
  "droiddesk-config",
@@ -391,22 +391,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "droiddesk-cli"
-version = "2.1.1"
-dependencies = [
- "droiddesk-core",
- "droiddesk-gpu",
- "droiddesk-linux",
- "droiddesk-process",
- "droiddesk-security",
- "serde",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
 name = "droiddesk-config"
-version = "2.1.1"
+version = "3.0.0"
 dependencies = [
  "droiddesk-core",
  "log",
@@ -418,7 +404,7 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-core"
-version = "2.1.1"
+version = "3.0.0"
 dependencies = [
  "log",
  "serde",
@@ -427,47 +413,26 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-display"
-version = "2.1.1"
+version = "3.0.0"
 dependencies = [
  "droiddesk-config",
 ]
 
 [[package]]
 name = "droiddesk-glue"
-version = "2.1.1"
+version = "3.0.0"
 
 [[package]]
 name = "droiddesk-gpu"
-version = "2.1.1"
+version = "3.0.0"
 dependencies = [
  "droiddesk-core",
- "tempfile",
-]
-
-[[package]]
-name = "droiddesk-helper"
-version = "2.1.1"
-dependencies = [
- "droiddesk-core",
- "droiddesk-linux",
- "droiddesk-process",
- "droiddesk-security",
- "droiddesk-x11",
- "rustix",
- "tempfile",
-]
-
-[[package]]
-name = "droiddesk-hook"
-version = "2.1.1"
-dependencies = [
- "libc",
  "tempfile",
 ]
 
 [[package]]
 name = "droiddesk-linux"
-version = "2.1.1"
+version = "3.0.0"
 dependencies = [
  "droiddesk-core",
  "droiddesk-gpu",
@@ -475,7 +440,6 @@ dependencies = [
  "droiddesk-security",
  "flate2",
  "log",
- "lzma-rust2",
  "roxmltree 0.20.0",
  "rustix",
  "tar",
@@ -485,7 +449,7 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-package-manager"
-version = "2.1.1"
+version = "3.0.0"
 dependencies = [
  "droiddesk-core",
  "droiddesk-process",
@@ -496,7 +460,7 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-process"
-version = "2.1.1"
+version = "3.0.0"
 dependencies = [
  "droiddesk-core",
  "log",
@@ -506,13 +470,12 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-runtime"
-version = "2.1.1"
+version = "3.0.0"
 dependencies = [
  "aws-lc-rs",
  "droiddesk-config",
  "droiddesk-core",
  "droiddesk-gpu",
- "droiddesk-helper",
  "droiddesk-linux",
  "droiddesk-package-manager",
  "droiddesk-process",
@@ -525,12 +488,11 @@ dependencies = [
  "tar",
  "tempfile",
  "ureq",
- "zip",
 ]
 
 [[package]]
 name = "droiddesk-security"
-version = "2.1.1"
+version = "3.0.0"
 dependencies = [
  "droiddesk-core",
  "log",
@@ -541,7 +503,7 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-ui"
-version = "2.1.1"
+version = "3.0.0"
 dependencies = [
  "droiddesk-config",
  "droiddesk-core",
@@ -565,7 +527,7 @@ dependencies = [
 
 [[package]]
 name = "droiddesk-x11"
-version = "2.1.1"
+version = "3.0.0"
 dependencies = [
  "droiddesk-core",
  "droiddesk-security",
@@ -1137,15 +1099,6 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
-
-[[package]]
-name = "lzma-rust2"
-version = "0.15.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e20f57f9918e5bd7bc58c22cdd70a6afc7375d4dd9683af5f2b34bd3d2bba619"
-dependencies = [
- "sha2",
-]
 
 [[package]]
 name = "memchr"
@@ -2373,7 +2326,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "2.1.1"
+version = "3.0.0"
 dependencies = [
  "aws-lc-rs",
  "droiddesk-glue",

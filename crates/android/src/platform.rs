@@ -342,6 +342,13 @@ impl Platform for AndroidPlatform {
         self.version.clone()
     }
 
+    fn time_zone(&self) -> Option<String> {
+        let zone = getprop("persist.sys.timezone");
+        // "Asia/Kathmandu", "Etc/GMT+3"
+        let good = |c: char| c.is_ascii_alphanumeric() || "/_+-".contains(c);
+        (!zone.is_empty() && zone.len() < 64 && zone.chars().all(good)).then_some(zone)
+    }
+
     fn device(&self) -> DeviceInfo {
         let ram_kb = std::fs::read_to_string("/proc/meminfo")
             .ok()

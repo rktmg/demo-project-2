@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Trust decisions: input validation, archive path checks, peer credentials, hashes and `su`.
+//! Trust decisions: input validation, archive path checks, peer credentials and hashes.
 #![forbid(unsafe_code)]
-
-pub mod su;
 
 use droiddesk_core::{Error, IoContext, Result};
 use sha2::{Digest, Sha256};
@@ -204,8 +202,8 @@ pub fn peer(socket: impl AsFd) -> Result<Peer> {
 ///
 /// The Flutter release accepted launch requests from every app on the device, because an
 /// abstract socket has no file permissions. The kernel-provided uid closes that hole.
-pub fn is_trusted_peer(peer: Peer, own_uid: u32, allow_root: bool) -> bool {
-    peer.uid == own_uid || (allow_root && peer.uid == 0)
+pub fn is_trusted_peer(peer: Peer, own_uid: u32) -> bool {
+    peer.uid == own_uid
 }
 
 pub fn own_uid() -> u32 {
@@ -317,13 +315,12 @@ mod tests {
         let (a, _b) = std::os::unix::net::UnixStream::pair().unwrap();
         let p = peer(&a).unwrap();
         assert_eq!(p.uid, own_uid());
-        assert!(is_trusted_peer(p, own_uid(), false));
+        assert!(is_trusted_peer(p, own_uid()));
         let stranger = Peer {
             uid: 10_999,
             pid: 1,
         };
-        assert!(!is_trusted_peer(stranger, 10_123, true));
-        assert!(!is_trusted_peer(Peer { uid: 0, pid: 1 }, 10_123, false));
-        assert!(is_trusted_peer(Peer { uid: 0, pid: 1 }, 10_123, true));
+        assert!(!is_trusted_peer(stranger, 10_123));
+        assert!(!is_trusted_peer(Peer { uid: 0, pid: 1 }, 10_123));
     }
 }

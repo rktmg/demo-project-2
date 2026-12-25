@@ -4,4 +4,4 @@ version = 4
 
 [[package]]
 name = "droiddesk-shim-launch"
-version = "2.1.1"
+version = "3.0.0"

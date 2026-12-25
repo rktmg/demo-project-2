@@ -108,7 +108,6 @@ fn installed(rig: &mut Rig) {
     {
         let mut m = rig.engine.model();
         m.desktop = Some(DesktopEnv::Xfce4);
-        m.root = Some(false);
         m.android_apps = droiddesk_runtime::Platform::android_apps(&*rig.phone);
         m.snapshots = [1_798_107_300, 1_798_207_300]
             .map(|t| SnapshotInfo {
@@ -131,14 +130,14 @@ fn installed(rig: &mut Rig) {
 fn every_screen_follows_the_rules() {
     let mut rig = new();
     check(&rig, "welcome");
-    activate(&mut rig, "Set up desktop");
-    rig.wait("root probe", |r| {
-        r.settle();
-        r.sees("You will get")
-    });
-    check(&rig, "options");
+    // One of the four desktops is chosen, and that is spoken.
+    let (_, first) = find(&rig, "XFCE, Light and fast, made for touch. Recommended");
+    assert_eq!(
+        (first.role(), first.toggled()),
+        (Role::RadioButton, Some(Toggled::True))
+    );
     {
-        let mut t = Task::new("Installing XFCE desktop packages...");
+        let mut t = Task::new("Installing xfwm4...");
         t.fraction = 0.46;
         rig.engine.model().setup = Some(t);
     }
@@ -150,7 +149,7 @@ fn every_screen_follows_the_rules() {
         (Role::ProgressIndicator, Some(46.0), Some(100.0))
     );
     assert_eq!(
-        find(&rig, "Installing XFCE desktop packages...").1.live(),
+        find(&rig, "Installing xfwm4...").1.live(),
         Some(Live::Polite),
         "progress is announced"
     );
@@ -169,8 +168,8 @@ fn every_screen_follows_the_rules() {
     rig.settle();
     check(&rig, "home");
     for page in [
-        "Desktop Tools, Search, dock apps and backups",
-        "Storage, Space used by Linux and clean-up",
+        "Search, dock and backups, Find programs and files, save your work",
+        "Storage, Space used by Ubuntu and clean-up",
     ] {
         activate(&mut rig, page);
         rig.wait("measured", |r| !r.engine.model().measuring_storage);
@@ -230,6 +229,8 @@ fn states_are_spoken_and_can_be_changed() {
     );
     activate(&mut rig, "200%");
     assert_eq!(rig.engine.settings().display_scale, 200);
+    rig.swipe_up(700.0);
+    activate(&mut rig, "Advanced");
     // Information is not a button.
     let info = rig
         .spoken

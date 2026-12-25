@@ -5,7 +5,7 @@
 //! user agrees to begin again, it is renamed beside the new one. The user can put it back, or
 //! delete it after a question.
 use crate::snapshot::stamp;
-use droiddesk_core::{fsutil, Error, IoContext, Result, RuntimeMode};
+use droiddesk_core::{fsutil, Error, IoContext, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -60,31 +60,21 @@ pub fn state(root: &Path, ready: impl Fn(&Path) -> bool) -> Result<State> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Aside {
-    /// Name of the folder, `rootfs-previous-20261225-093000`.
+    /// Name of the folder, `ubuntu-previous-20261225-093000`.
     pub name: String,
-    pub mode: RuntimeMode,
     /// `YYYYMMDD-HHMMSS` in UTC.
     pub stamp: String,
 }
 
-fn folder(mode: RuntimeMode) -> &'static str {
-    match mode {
-        RuntimeMode::Chroot => "rootfs",
-        RuntimeMode::Native => "usr",
-    }
-}
+/// Folder of the system in use.
+const FOLDER: &str = "ubuntu";
 
 fn parse(name: &str) -> Option<Aside> {
-    [RuntimeMode::Chroot, RuntimeMode::Native]
-        .into_iter()
-        .find_map(|mode| {
-            let stamp = name.strip_prefix(folder(mode))?.strip_prefix(MIDDLE)?;
-            droiddesk_security::is_stamp(stamp).then(|| Aside {
-                name: name.into(),
-                mode,
-                stamp: stamp.into(),
-            })
-        })
+    let stamp = name.strip_prefix(FOLDER)?.strip_prefix(MIDDLE)?;
+    droiddesk_security::is_stamp(stamp).then(|| Aside {
+        name: name.into(),
+        stamp: stamp.into(),
+    })
 }
 
 /// Newest first.
@@ -99,20 +89,19 @@ pub fn list(files: &Path) -> Vec<Aside> {
     all
 }
 
-fn checked(files: &Path, name: &str, mode: RuntimeMode) -> Result<PathBuf> {
+fn checked(files: &Path, name: &str) -> Result<PathBuf> {
     match parse(name) {
-        Some(a) if a.mode == mode && fsutil::lexists(&files.join(name)) => Ok(files.join(name)),
+        Some(_) if fsutil::lexists(&files.join(name)) => Ok(files.join(name)),
         _ => Err(Error::Invalid(format!("no such Linux system: {name}"))),
     }
 }
 
-/// Moves the system of `mode` out of the way and returns its new name; `None` if there was none.
-pub fn set_aside(files: &Path, mode: RuntimeMode) -> Result<Option<String>> {
-    let root = files.join(folder(mode));
+/// Moves the system out of the way and returns its new name; `None` if there was none.
+pub fn set_aside(files: &Path) -> Result<Option<String>> {
+    let root = files.join(FOLDER);
     if !fsutil::lexists(&root) {
         return Ok(None);
     }
-    crate::chroot::assert_no_mounts_below(&root)?;
     // Removes an empty folder and nothing else.
     if fs::remove_dir(&root).is_ok() {
         return Ok(None);
@@ -123,7 +112,7 @@ pub fn set_aside(files: &Path, mode: RuntimeMode) -> Result<Option<String>> {
         .as_secs();
     // Two within one second must not meet: `rename` would replace an empty folder.
     let name = (now..)
-        .map(|t| format!("{}{MIDDLE}{}", folder(mode), stamp(t)))
+        .map(|t| format!("{}{MIDDLE}{}", FOLDER, stamp(t)))
         .find(|n| !fsutil::lexists(&files.join(n)));
     let name = name.ok_or_else(|| Error::other("no free name"))?;
     fs::rename(&root, files.join(&name)).context("set the old Linux system aside")?;
@@ -132,10 +121,10 @@ pub fn set_aside(files: &Path, mode: RuntimeMode) -> Result<Option<String>> {
 }
 
 /// Exchanges the system in use for an earlier one.
-pub fn put_back(files: &Path, name: &str, mode: RuntimeMode) -> Result<()> {
-    let old = checked(files, name, mode)?;
-    let current = set_aside(files, mode)?;
-    let root = files.join(folder(mode));
+pub fn put_back(files: &Path, name: &str) -> Result<()> {
+    let old = checked(files, name)?;
+    let current = set_aside(files)?;
+    let root = files.join(FOLDER);
     if let Err(e) = fs::rename(&old, &root) {
         if let Some(current) = current {
             let _ = fs::rename(files.join(current), &root);
@@ -146,9 +135,8 @@ pub fn put_back(files: &Path, name: &str, mode: RuntimeMode) -> Result<()> {
 }
 
 /// Deletes a system that was set aside. Only after the user confirmed it.
-pub fn delete(files: &Path, name: &str, mode: RuntimeMode) -> Result<()> {
-    let old = checked(files, name, mode)?;
-    crate::chroot::assert_no_mounts_below(&old)?;
+pub fn delete(files: &Path, name: &str) -> Result<()> {
+    let old = checked(files, name)?;
     fsutil::remove_any(&old)
 }
 
@@ -187,69 +175,67 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let files = d.path();
         let note = |root: &str| fs::read_to_string(files.join(root).join("root/note")).unwrap();
-        assert_eq!(set_aside(files, RuntimeMode::Chroot).unwrap(), None);
-        fsutil::write(&files.join("rootfs/root/note"), "first").unwrap();
-        let first = set_aside(files, RuntimeMode::Chroot).unwrap().unwrap();
-        fsutil::write(&files.join("rootfs/root/note"), "second").unwrap();
+        assert_eq!(set_aside(files).unwrap(), None);
+        fsutil::write(&files.join("ubuntu/root/note"), "first").unwrap();
+        let first = set_aside(files).unwrap().unwrap();
+        fsutil::write(&files.join("ubuntu/root/note"), "second").unwrap();
         // Within the same second.
-        let second = set_aside(files, RuntimeMode::Chroot).unwrap().unwrap();
+        let second = set_aside(files).unwrap().unwrap();
         assert_ne!(first, second);
         assert_eq!(
             list(files).into_iter().map(|a| a.name).collect::<Vec<_>>(),
             [second.clone(), first.clone()]
         );
-        put_back(files, &first, RuntimeMode::Chroot).unwrap();
+        put_back(files, &first).unwrap();
         assert_eq!(
-            (note("rootfs"), note(&second)),
+            (note("ubuntu"), note(&second)),
             ("first".into(), "second".into())
         );
-        put_back(files, &second, RuntimeMode::Chroot).unwrap();
-        assert_eq!(note("rootfs"), "second");
+        put_back(files, &second).unwrap();
+        assert_eq!(note("ubuntu"), "second");
         let left = list(files);
         assert_eq!((left.len(), note(&left[0].name)), (1, "first".into()));
         // An empty folder is no system.
-        fs::remove_dir_all(files.join("rootfs")).unwrap();
-        fs::create_dir(files.join("rootfs")).unwrap();
-        assert_eq!(set_aside(files, RuntimeMode::Chroot).unwrap(), None);
+        fs::remove_dir_all(files.join("ubuntu")).unwrap();
+        fs::create_dir(files.join("ubuntu")).unwrap();
+        assert_eq!(set_aside(files).unwrap(), None);
     }
 
     #[test]
     fn only_systems_that_were_set_aside_can_be_deleted() {
         let d = tempfile::tempdir().unwrap();
         for f in [
-            "rootfs/x",
-            "home/x",
+            "ubuntu/x",
             "usr/x",
-            "usr-previous-20261225-010203/x",
-            "rootfs-previous-now/x",
+            "rootfs/x",
+            "rootfs-previous-20261225-010203/x",
+            "ubuntu-previous-20261225-010203/x",
         ] {
             fsutil::write(&d.path().join(f), "x").unwrap();
         }
         for bad in [
-            "rootfs",
-            "home",
+            "ubuntu",
             "usr",
+            "rootfs",
             "",
             ".",
             "..",
-            "rootfs-previous-now",
-            "rootfs-previous-20261225-010203/../../home",
+            "ubuntu-previous-now",
+            "ubuntu-previous-20261225-010203/../../usr",
+            // Of an earlier version, with other rules.
+            "rootfs-previous-20261225-010203",
         ] {
-            for mode in [RuntimeMode::Chroot, RuntimeMode::Native] {
-                assert!(delete(d.path(), bad, mode).is_err(), "{bad}");
-                assert!(put_back(d.path(), bad, mode).is_err(), "{bad}");
-            }
+            assert!(delete(d.path(), bad).is_err(), "{bad}");
+            assert!(put_back(d.path(), bad).is_err(), "{bad}");
         }
-        let old = "usr-previous-20261225-010203";
-        assert!(
-            delete(d.path(), old, RuntimeMode::Chroot).is_err(),
-            "belongs to the other runtime"
-        );
-        delete(d.path(), old, RuntimeMode::Native).unwrap();
-        assert!(
-            !d.path().join(old).exists()
-                && d.path().join("usr/x").exists()
-                && d.path().join("home/x").exists()
-        );
+        delete(d.path(), "ubuntu-previous-20261225-010203").unwrap();
+        for f in [
+            "ubuntu/x",
+            "usr/x",
+            "rootfs/x",
+            "rootfs-previous-20261225-010203/x",
+        ] {
+            assert!(d.path().join(f).exists(), "{f}");
+        }
     }
 }

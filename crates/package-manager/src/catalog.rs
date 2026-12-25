@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Hand-picked applications shown first in the app store.
-use droiddesk_core::RuntimeMode;
 
 pub struct Featured {
-    /// Package in the Termux repositories.
-    pub native: &'static str,
-    /// Package in Ubuntu/Kali (after its vendor repository was added, where needed).
-    pub debian: &'static str,
+    /// Package in Ubuntu, after its vendor repository was added where needed.
+    pub package: &'static str,
     pub name: &'static str,
     pub summary: &'static str,
     pub color: [u8; 3],
@@ -14,26 +11,15 @@ pub struct Featured {
     pub icons: &'static [&'static str],
 }
 
-impl Featured {
-    pub fn package(&self, mode: RuntimeMode) -> &'static str {
-        match mode {
-            RuntimeMode::Native => self.native,
-            RuntimeMode::Chroot => self.debian,
-        }
-    }
-}
-
 const fn app(
-    native: &'static str,
-    debian: &'static str,
+    package: &'static str,
     name: &'static str,
     summary: &'static str,
     color: [u8; 3],
     icons: &'static [&'static str],
 ) -> Featured {
     Featured {
-        native,
-        debian,
+        package,
         name,
         summary,
         color,
@@ -44,14 +30,12 @@ const fn app(
 pub const FEATURED: &[Featured] = &[
     app(
         "firefox",
-        "firefox",
         "Firefox",
         "Fast, private desktop web browser.",
         [0xFF, 0x71, 0x39],
         &["firefox"],
     ),
     app(
-        "code-oss",
         "code",
         "Code OSS",
         "Powerful desktop code editor and IDE.",
@@ -60,14 +44,12 @@ pub const FEATURED: &[Featured] = &[
     ),
     app(
         "libreoffice",
-        "libreoffice",
         "LibreOffice",
         "Documents, spreadsheets, and presentations.",
         [0x18, 0xA3, 0x03],
         &["libreoffice-startcenter", "libreoffice-main"],
     ),
     app(
-        "gimp",
         "gimp",
         "GIMP",
         "Professional image editing and design tools.",
@@ -76,14 +58,12 @@ pub const FEATURED: &[Featured] = &[
     ),
     app(
         "blender",
-        "blender",
         "Blender",
         "Complete open-source 3D creation suite.",
         [0xF5, 0x79, 0x2A],
         &["blender"],
     ),
     app(
-        "vlc",
         "vlc",
         "VLC",
         "Play almost every audio and video format.",
@@ -92,14 +72,12 @@ pub const FEATURED: &[Featured] = &[
     ),
     app(
         "nodejs",
-        "nodejs",
         "Node.js + npm",
         "JavaScript runtime and package manager.",
         [0x68, 0xA0, 0x63],
         &[],
     ),
     app(
-        "python",
         "python3",
         "Python",
         "Popular programming language and tools.",
@@ -107,7 +85,6 @@ pub const FEATURED: &[Featured] = &[
         &["python"],
     ),
     app(
-        "imagemagick",
         "imagemagick",
         "ImageMagick",
         "Image conversion and processing toolkit.",
@@ -117,9 +94,7 @@ pub const FEATURED: &[Featured] = &[
 ];
 
 pub fn find(package: &str) -> Option<&'static Featured> {
-    FEATURED
-        .iter()
-        .find(|f| f.native == package || f.debian == package)
+    FEATURED.iter().find(|f| f.package == package)
 }
 
 /// "code-oss" → "Code Oss"
@@ -147,10 +122,7 @@ mod tests {
     #[test]
     fn featured_packages_are_installable_names() {
         for f in FEATURED {
-            assert!(
-                droiddesk_security::is_safe_package_name(f.native)
-                    && droiddesk_security::is_safe_package_name(f.debian)
-            );
+            assert!(droiddesk_security::is_safe_package_name(f.package));
             assert!(f
                 .icons
                 .iter()

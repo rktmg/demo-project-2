@@ -35,10 +35,12 @@ fn save(ctx: &egui::Context, out: egui::FullOutput, background: egui::Color32, f
 fn installed(rig: &Rig) {
     let mut m = rig.engine.model();
     m.desktop = Some(DesktopEnv::Xfce4);
-    m.root = Some(false);
     m.gpu = "Adreno (Snapdragon)";
-    m.renderer = "Turnip + Zink";
-    m.version = "2.0.0".into();
+    m.renderer = "Hardware (Turnip and Zink)";
+    m.accelerated = true;
+    m.free = 21 << 30;
+    m.release = Some("Ubuntu 24.04.4 LTS".into());
+    m.version = "3.0.0".into();
     m.battery_unrestricted = false;
     m.android_apps = droiddesk_runtime::Platform::android_apps(&*rig.phone);
 }
@@ -46,37 +48,49 @@ fn installed(rig: &Rig) {
 #[test]
 fn first_run_to_failed_setup_and_back() {
     let mut rig = Rig::new();
-    rig.engine.model().gpu = "Mali (MediaTek/Exynos/Tensor)";
+    rig.break_setup();
+    rig.engine.model().free = 40 << 30;
     rig.settle();
-    assert!(rig.sees("Your desktop."), "{}", rig.all_text());
+    assert!(rig.sees("Ubuntu on your phone"), "{}", rig.all_text());
     shoot(&mut rig, "01-welcome");
-    rig.tap("Set up desktop");
-    rig.wait("root probe", |r| {
-        r.settle();
-        r.sees("You will get")
-    });
-    shoot(&mut rig, "02-options");
-    rig.tap("Install");
-    // The pretend phone ships no bootstrap, so the setup fails right away and says why.
-    rig.wait("failure", |r| {
-        r.settle();
-        r.sees("Setup failed")
-    });
+    rig.engine.model().free = 1 << 30;
+    rig.settle();
     assert!(
-        rig.sees("no asset bootstrap-aarch64.zip"),
+        rig.sees("1.0 GB are free. XFCE needs about"),
         "{}",
         rig.all_text()
     );
+    // One tap, without any other question.
+    rig.tap("Install Ubuntu");
+    rig.wait("failure", |r| {
+        r.settle();
+        r.sees("The installation stopped")
+    });
+    assert!(rig.sees("Not a directory"), "{}", rig.all_text());
+    shoot(&mut rig, "02-failed");
     assert_eq!(rig.calls(), ["keep_alive true", "keep_alive false"]);
-    rig.tap("Copy log");
-    assert!(rig.app.copied.take().unwrap().contains("bootstrap"));
+    assert!(rig.engine.model().setup_error.is_some());
     assert!(rig.app.back());
     rig.settle();
-    assert!(rig.sees("Install"));
-    assert!(rig.app.back());
-    rig.settle();
-    assert!(rig.sees("Set up desktop"));
+    assert!(rig.sees("Install Ubuntu"));
     assert!(!rig.app.back(), "nothing left to close");
+}
+
+/// Android may end the app at any time. The next start says so and continues.
+#[test]
+fn an_interrupted_installation_can_be_continued() {
+    let mut rig = Rig::new();
+    let root = rig.engine.platform().paths().ubuntu();
+    for f in ["etc/os-release", "usr/bin/env", "var/lib/dpkg/status"] {
+        droiddesk_core::fsutil::write(&root.join(f), "x").unwrap();
+    }
+    rig.engine.refresh();
+    rig.wait("the state", |r| {
+        r.settle();
+        r.sees("The installation is not finished")
+    });
+    shoot(&mut rig, "02c-interrupted");
+    assert!(rig.sees("Continue installation") && !rig.sees("Install Ubuntu"));
 }
 
 /// Setup must never replace a system that it cannot use, and never decide this by itself.
@@ -84,16 +98,12 @@ fn first_run_to_failed_setup_and_back() {
 fn setup_asks_before_it_begins_beside_an_old_system() {
     let mut rig = Rig::new();
     let files = rig.engine.platform().paths().files;
-    let mine = files.join("usr/var/lib/thesis");
+    let mine = files.join("ubuntu/var/lib/thesis");
     droiddesk_core::fsutil::write(&mine, "important").unwrap();
+    rig.break_setup();
     rig.settle();
-    rig.tap("Set up desktop");
     let ask = |rig: &mut Rig| {
-        rig.wait("options", |r| {
-            r.settle();
-            r.sees("You will get")
-        });
-        rig.tap("Install");
+        rig.tap("Install Ubuntu");
         rig.wait("question", |r| {
             r.settle();
             r.sees("Keep the old Linux system?")
@@ -116,13 +126,12 @@ fn setup_asks_before_it_begins_beside_an_old_system() {
 
     ask(&mut rig);
     rig.tap("Keep it and install a new one");
-    // This pretend phone has no bootstrap to install. The old system is safe nevertheless.
+    // The installation fails. The old system is safe nevertheless.
     rig.wait("failure", |r| {
         r.settle();
-        r.sees("Setup failed")
+        r.sees("The installation stopped")
     });
     rig.tap("Back");
-    assert!(rig.app.back());
     rig.wait("list", |r| {
         r.settle();
         r.sees("Earlier Linux systems")
@@ -140,7 +149,7 @@ fn setup_asks_before_it_begins_beside_an_old_system() {
     assert_eq!(std::fs::read_to_string(&mine).unwrap(), "important");
 
     // Deleting takes a question of its own.
-    droiddesk_linux::aside::set_aside(&files, droiddesk_core::RuntimeMode::Native).unwrap();
+    droiddesk_linux::aside::set_aside(&files).unwrap();
     rig.engine.refresh();
     rig.wait("list", |r| {
         r.settle();
@@ -157,24 +166,31 @@ fn setup_progress_and_success() {
     let mut rig = Rig::new();
     {
         let mut m = rig.engine.model();
-        let mut t = Task::new("Installing XFCE desktop packages...");
+        let mut t = Task::new("Installing libxfce4ui-2-0...");
         t.fraction = 0.46;
-        t.log.push_str("$ apt-get install -y xfce4 xfce4-terminal\nReading package lists...\nBuilding dependency tree...\nGet:1 https://packages-cf.termux.dev x11/main aarch64 xfce4 [2344 B]\nUnpacking xfwm4 (4.20.0) ...\n");
+        t.log.push_str("# apt-get install -y xfce4 xfce4-terminal\nReading package lists...\nBuilding dependency tree...\nGet:1 http://ports.ubuntu.com/ubuntu-ports noble/universe arm64 xfce4 all 4.18 [2344 B]\nUnpacking xfwm4 (4.18.0) ...\n");
         m.setup = Some(t);
     }
     rig.settle();
     assert!(rig.sees("46%"));
+    assert!(rig.sees("Install the desktop") && !rig.sees("apt-get"));
     shoot(&mut rig, "03-installing");
+    rig.tap("Show details");
+    rig.settle();
+    assert!(rig.sees("apt-get"), "{}", rig.all_text());
+    rig.tap("Hide details");
+    rig.settle();
     rig.tap("Cancel");
     assert!(rig.engine.model().setup.as_ref().unwrap().cancelling);
     installed(&rig);
     rig.engine.model().setup = None;
     rig.engine.model().setup_done = true;
     rig.settle();
-    assert!(rig.sees("Ready"));
-    rig.tap("Open desktop");
+    assert!(rig.sees("Installation complete") && rig.sees("Ubuntu 24.04"));
+    shoot(&mut rig, "03b-complete");
+    rig.tap("Start desktop");
     assert_eq!(rig.calls(), ["keep_alive true", "show_desktop"]);
-    assert!(rig.sees("Workspace"));
+    assert!(rig.sees("Desktop is off"));
 }
 
 #[test]
@@ -183,11 +199,13 @@ fn home_store_and_removal() {
     installed(&rig);
     rig.settle();
     shoot(&mut rig, "04-home");
-    rig.tap("Open desktop");
+    rig.tap("Start desktop");
     assert!(rig.calls().contains(&"show_desktop".to_owned()));
+    assert!(!rig.sees("Restart"), "nothing to restart yet");
     rig.engine.model().session = SessionState::Running;
     rig.settle();
-    assert!(rig.sees("Return to desktop") && rig.sees("Stop Linux"));
+    assert!(rig.sees("Open desktop") && rig.sees("Restart") && rig.sees("Stop"));
+    shoot(&mut rig, "04b-home-running");
     rig.tap("Allow background use");
     assert!(rig.calls().contains(&"battery".to_owned()));
 
@@ -274,7 +292,7 @@ fn tools_dock_and_snapshots() {
         size: 48 << 20,
         created: 1_798_107_300,
     }];
-    rig.tap("Desktop Tools");
+    rig.tap("Search, dock and backups");
     assert!(rig.sees("Dock · 1 of 8 Android apps"), "{}", rig.all_text());
     rig.tap("Add an Android app");
     rig.tap("Maps");
@@ -292,7 +310,7 @@ fn tools_dock_and_snapshots() {
     assert!(rig.sees("Desktop snapshot") && !rig.sees("Delete snapshot?"));
     assert!(rig.app.back());
     rig.settle();
-    assert!(rig.sees("Workspace"));
+    assert!(rig.sees("Search, dock and backups"));
 }
 
 /// A half updated system once looked like a good one.
@@ -303,7 +321,7 @@ fn an_interrupted_update_is_shown_until_it_is_repaired() {
         .engine
         .platform()
         .paths()
-        .prefix()
+        .ubuntu()
         .join("var/lib/dpkg/status");
     droiddesk_core::fsutil::write(
         &status,
@@ -352,7 +370,7 @@ fn a_restore_can_be_undone() {
     let latin1 = home.join(std::ffi::OsStr::from_bytes(b"r\xe9sum\xe9"));
     std::fs::write(&latin1, "mine").unwrap();
     installed(&rig);
-    rig.tap("Desktop Tools");
+    rig.tap("Search, dock and backups");
     rig.tap("Create snapshot");
     let idle = |r: &mut Rig| {
         r.settle();
@@ -405,16 +423,6 @@ fn storage_settings_and_themes() {
         rig.all_text()
     );
     shoot(&mut rig, "08-storage");
-    // Nothing about old owners unless it is so, and then only after a question.
-    assert!(!rig.sees("DroidDesk 1.3.1"));
-    rig.engine.model().wrong_owners = true;
-    rig.settle();
-    rig.tap("Repair");
-    assert!(
-        rig.sees("your home folder is not touched") && rig.engine.model().snapshot_busy.is_none()
-    );
-    rig.tap("Cancel");
-    rig.engine.model().wrong_owners = false;
     assert!(rig.app.back());
     rig.settle();
     rig.tap("Settings");
@@ -429,9 +437,12 @@ fn storage_settings_and_themes() {
     assert_eq!(rig.engine.settings().display_scale, 200);
     rig.tap("Open automatically");
     assert!(rig.engine.settings().auto_start_desktop);
+    rig.swipe_up(700.0);
+    rig.tap("Advanced");
+    rig.swipe_up(900.0);
+    shoot(&mut rig, "09c-advanced");
     rig.tap("Home app");
     assert!(rig.calls().contains(&"home".to_owned()));
-    rig.swipe_up(700.0);
     rig.tap("About and licenses");
     assert!(rig.sees("GNU General Public License"));
 }
@@ -462,7 +473,7 @@ fn terminal_runs_and_recalls() {
             .terminal
             .log
             .as_str()
-            .contains("Linux is not installed yet")
+            .contains("Ubuntu is not installed yet")
     });
     rig.settle();
     rig.frame(vec![key(egui::Key::ArrowUp, true)]);
@@ -667,18 +678,69 @@ fn textures_survive_losing_the_window() {
     );
 }
 
+/// Nothing of DroidDesk 2 is used or deleted without the user.
 #[test]
-fn every_desktop_can_be_chosen_without_root_and_changed_later() {
+fn files_of_an_old_system_can_be_brought_over() {
     let mut rig = Rig::new();
-    rig.engine.model().root = Some(false);
+    let paths = rig.engine.platform().paths();
+    let write = |f: &str| droiddesk_core::fsutil::write(&paths.files.join(f), "mine").unwrap();
+    write("home/thesis");
+    write("usr/bin/bash");
+    rig.engine.refresh();
+    let see = |rig: &mut Rig| {
+        rig.wait("the old system", |r| {
+            r.settle();
+            r.sees("From an earlier DroidDesk")
+        });
+    };
+    see(&mut rig);
+    rig.swipe_up(600.0);
+    assert!(rig.sees("Install Ubuntu first"), "{}", rig.all_text());
+    shoot(&mut rig, "13-old-system");
+    rig.tap("Delete");
+    assert!(rig.sees("Delete the old system for good?"));
+    rig.tap("Cancel");
+    for f in ["etc/os-release", "usr/bin/env", "var/lib/dpkg/status"] {
+        write(&format!("ubuntu/{f}"));
+    }
+    std::fs::write(paths.desktop_marker(), "xfce4").unwrap();
+    rig.engine.refresh();
+    rig.wait("the desktop", |r| {
+        r.settle();
+        r.engine.model().is_set_up()
+    });
+    rig.engine.model().storage = Some(StorageInfo::default());
+    rig.app.open_page_storage_for_tests();
+    see(&mut rig);
+    rig.swipe_up(600.0);
+    rig.tap("Copy my files");
+    rig.tap("Copy");
+    let copied = paths.home().join("DroidDesk-2/thesis");
+    rig.wait("the copy", |r| {
+        r.settle();
+        copied.exists() && r.engine.model().snapshot_busy.is_none()
+    });
+    assert!(paths.files.join("home/thesis").exists());
+}
+
+#[test]
+fn every_desktop_can_be_chosen_and_changed_later() {
+    let mut rig = Rig::new();
+    rig.break_setup();
     rig.settle();
-    rig.tap("Set up desktop");
-    assert!(rig.sees("XFCE desktop"), "{}", rig.all_text());
-    rig.tap("LXQt");
-    assert!(rig.sees("LXQt desktop") && rig.sees("layout and dock come with XFCE only"));
+    for name in ["LXQt", "MATE", "KDE Plasma"] {
+        rig.tap(name);
+    }
     shoot(&mut rig, "15-choose-desktop");
+    rig.tap("Install Ubuntu");
+    rig.wait("failure", |r| {
+        r.settle();
+        r.sees("The installation stopped")
+    });
+    assert_eq!(rig.engine.settings().desktop, DesktopEnv::Kde);
 
     let mut rig = Rig::new();
+    rig.break_setup();
     installed(&rig);
     rig.settle();
     rig.tap("Settings");
@@ -692,7 +754,5 @@ fn every_desktop_can_be_chosen_without_root_and_changed_later() {
     rig.engine.model().session = SessionState::Stopped;
     rig.settle();
     rig.tap("Install and use MATE");
-    let settings = rig.engine.settings();
-    assert_eq!(settings.desktop, DesktopEnv::Mate);
-    rig.engine.cancel_setup();
+    assert_eq!(rig.engine.settings().desktop, DesktopEnv::Mate);
 }

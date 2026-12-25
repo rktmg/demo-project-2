@@ -9,7 +9,6 @@ use crate::tree;
 use crate::{read_in_background, CommandSpec, Output, KEEP};
 use droiddesk_core::{Error, IoContext, Result};
 use std::collections::HashSet;
-use std::os::fd::OwnedFd;
 use std::process::Stdio;
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
@@ -82,23 +81,6 @@ pub fn run_package_tool(
             log::warn!("{} hangs", spec.name());
             unstick(&all);
             watch = Watch::new();
-        }
-    })
-}
-
-/// Runs a program that supervises a package tool as another user. `on_cancel` tells it to stop;
-/// we wait for it in any case, because the work goes on without us.
-pub fn run_supervised(
-    spec: &CommandSpec,
-    cancelled: &dyn Fn() -> bool,
-    on_cancel: &dyn Fn(),
-    on_output: &mut dyn FnMut(&[u8]),
-) -> Result<Output> {
-    let mut asked = false;
-    follow(spec, on_output, &mut |_, _| {
-        if !asked && cancelled() {
-            asked = true;
-            on_cancel();
         }
     })
 }
@@ -237,70 +219,10 @@ pub fn finish_package_work(list: &dyn Fn() -> Vec<i32>, limit: Duration) -> Resu
     }
 }
 
-/// One package operation at a time, across processes and restarts of the app. The lock goes away
-/// with the process that holds it.
-pub struct PackageLock(#[allow(dead_code)] OwnedFd);
-
-impl PackageLock {
-    /// Waits until `file` is free; `None` if `give_up` turned true before.
-    pub fn wait(
-        file: &std::path::Path,
-        give_up: &dyn Fn() -> bool,
-        on_wait: &mut dyn FnMut(),
-    ) -> Result<Option<Self>> {
-        let mut told = false;
-        loop {
-            if let Some(lock) = Self::try_new(file)? {
-                return Ok(Some(lock));
-            }
-            if give_up() {
-                return Ok(None);
-            }
-            if !std::mem::replace(&mut told, true) {
-                on_wait();
-            }
-            std::thread::sleep(Duration::from_millis(200));
-        }
-    }
-
-    fn try_new(file: &std::path::Path) -> Result<Option<Self>> {
-        let f = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(file);
-        let f = f.context(format!("open {}", file.display()))?;
-        match rustix::fs::flock(&f, rustix::fs::FlockOperation::NonBlockingLockExclusive) {
-            Ok(()) => {}
-            Err(rustix::io::Errno::WOULDBLOCK) => return Ok(None),
-            Err(e) => return Err(Error::io("lock package operations", e.into())),
-        }
-        f.set_len(0).context("write lock file")?;
-        std::os::unix::fs::FileExt::write_all_at(&f, std::process::id().to_string().as_bytes(), 0)
-            .context("write lock file")?;
-        Ok(Some(Self(f.into())))
-    }
-
-    /// Process that holds the lock now.
-    pub fn holder(file: &std::path::Path) -> Option<i32> {
-        let f = std::fs::File::open(file).ok()?;
-        match rustix::fs::flock(&f, rustix::fs::FlockOperation::NonBlockingLockShared) {
-            Err(rustix::io::Errno::WOULDBLOCK) => {
-                std::fs::read_to_string(file).ok()?.trim().parse().ok()
-            }
-            _ => None,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::Arc;
 
     /// Programs that behave like apt and dpkg towards signals and are named like them.
     struct Tools(tempfile::TempDir);
@@ -438,31 +360,5 @@ mod tests {
             .unwrap_err()
             .is_cancelled());
         assert!(t.has("done") && start.elapsed() < Duration::from_secs(6));
-    }
-
-    #[test]
-    fn one_operation_at_a_time() {
-        let d = tempfile::tempdir().unwrap();
-        let file = d.path().join("lock");
-        assert_eq!(PackageLock::holder(&file), None);
-        let first = PackageLock::wait(&file, &|| false, &mut || {})
-            .unwrap()
-            .unwrap();
-        assert_eq!(PackageLock::holder(&file), Some(std::process::id() as i32));
-        let waited = Arc::new(AtomicBool::new(false));
-        let w = waited.clone();
-        assert!(
-            PackageLock::wait(&file, &|| waited.load(Ordering::SeqCst), &mut || w
-                .store(true, Ordering::SeqCst))
-            .unwrap()
-            .is_none()
-        );
-        drop(first);
-        assert_eq!(PackageLock::holder(&file), None);
-        assert!(PackageLock::wait(&file, &|| true, &mut || {})
-            .unwrap()
-            .is_some());
-        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
-        assert!(mode & 0o400 != 0);
     }
 }

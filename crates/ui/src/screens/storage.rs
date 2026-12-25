@@ -4,7 +4,7 @@ use crate::app::{Actions, Confirm};
 use crate::theme::{Palette, ERROR, PRIMARY, SUCCESS, WARNING};
 use crate::widgets::{self, Kind, Lead, Trail};
 use droiddesk_core::text::format_bytes;
-use droiddesk_runtime::Model;
+use droiddesk_runtime::{legacy, Model};
 use egui::{RichText, Sense, Ui};
 use egui_phosphor::regular as icon;
 
@@ -100,40 +100,8 @@ pub fn show(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
             .size(13.5)
             .color(p.muted),
         );
-        wrong_owners(ui, p, m, actions);
         earlier_systems(ui, p, m, actions);
-    });
-}
-
-/// Only for a system that DroidDesk 1.3.1 installed with root.
-fn wrong_owners(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
-    if !m.wrong_owners {
-        return;
-    }
-    widgets::section(ui, p, "System files of an older DroidDesk");
-    widgets::card(ui, p, |ui| {
-        let text = "This Linux system was installed by DroidDesk 1.3.1, which gave its files the wrong owner. The desktop works, but su, passwd and mount do not work for other users.";
-        widgets::wrapped(ui, RichText::new(text).size(14.0).color(p.muted));
-        let idle = m.snapshot_busy.is_none() && m.setup.is_none() && m.package_task.is_none();
-        if widgets::button(
-            ui,
-            p,
-            m.snapshot_busy.as_deref().unwrap_or("Repair"),
-            Kind::Quiet,
-            idle,
-        )
-        .clicked()
-        {
-            actions.push(Box::new(|a| {
-                a.confirm = Some(Confirm {
-                    title: "Repair system files?".into(),
-                    body: "The Linux session will stop. The system image is downloaded again to look up the right owners and permissions. The content of files is not changed, and your home folder is not touched.".into(),
-                    action: "Repair".into(),
-                    danger: false,
-                    run: Box::new(|e| e.repair_owners()),
-                });
-            }));
-        }
+        old_systems(ui, p, m, actions);
     });
 }
 
@@ -154,30 +122,93 @@ pub fn earlier_systems(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Action
         widgets::card(ui, p, |ui| {
             let date = droiddesk_runtime::storage::display_stamp(&old.stamp);
             ui.label(RichText::new(format!("Set aside on {date}")).size(16.0));
-            // Only the system of the active mode can be exchanged.
             let idle = m.snapshot_busy.is_none() && m.setup.is_none() && m.package_task.is_none();
             ui.horizontal(|ui| {
-                let (name, mode) = (old.name.clone(), old.mode);
-                if widgets::pill(ui, "Put back", &format!("Put back the system of {date}"), PRIMARY, idle && old.mode == m.mode).clicked() {
+                let name = old.name.clone();
+                if widgets::pill(ui, "Put back", &format!("Put back the system of {date}"), PRIMARY, idle).clicked() {
                     actions.push(Box::new(move |a| {
                         a.confirm = Some(Confirm {
                             title: "Use this system again?".into(),
                             body: "The Linux session will stop. The system in use now is kept too, and appears in this list.".into(),
                             action: "Put back".into(),
                             danger: false,
-                            run: Box::new(move |e| e.put_system_back(&name, mode)),
+                            run: Box::new(move |e| e.put_system_back(&name)),
                         });
                     }));
                 }
                 let name = old.name.clone();
-                if widgets::pill(ui, "Delete", &format!("Delete the system of {date}"), ERROR, idle && old.mode == m.mode).clicked() {
+                if widgets::pill(ui, "Delete", &format!("Delete the system of {date}"), ERROR, idle).clicked() {
                     actions.push(Box::new(move |a| {
                         a.confirm = Some(Confirm {
                             title: "Delete this system for good?".into(),
                             body: "All files in it are deleted, also those in its home folder. This cannot be undone.".into(),
                             action: "Delete".into(),
                             danger: true,
-                            run: Box::new(move |e| e.delete_system(&name, mode)),
+                            run: Box::new(move |e| e.delete_system(&name)),
+                        });
+                    }));
+                }
+            });
+        });
+    }
+}
+
+/// Systems of DroidDesk 1 and 2. They stay as they are until the user decides.
+pub fn old_systems(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
+    if m.old_systems.is_empty() {
+        return;
+    }
+    widgets::section(ui, p, "From an earlier DroidDesk");
+    let idle = m.snapshot_busy.is_none() && m.setup.is_none() && m.package_task.is_none();
+    if let Some(status) = m.snapshot_busy.as_ref().filter(|_| m.asides.is_empty()) {
+        ui.horizontal(|ui| {
+            widgets::spinner(ui, 22.0, PRIMARY, p.raised);
+            ui.label(RichText::new(status).color(p.muted));
+        });
+    }
+    for old in &m.old_systems {
+        ui.add_space(2.0);
+        widgets::card(ui, p, |ui| {
+            let (title, text) = match (old.kind, old.readable) {
+                (legacy::Kind::Termux, _) => ("Linux without Ubuntu", "DroidDesk 2 used it. DroidDesk 3 does not need it, and has not changed it."),
+                (legacy::Kind::Rooted, true) => ("Linux with root access", "DroidDesk 3 works without root, so it cannot start this system. It has not changed it. Your files in it can be copied as far as they can be read."),
+                (legacy::Kind::Rooted, false) => ("Linux with root access", "DroidDesk 3 works without root, so it can neither open nor delete this system. It has not changed it. Your snapshots can be restored. For other files, copy them with a file manager that has root access."),
+            };
+            ui.label(RichText::new(title).size(16.0));
+            widgets::wrapped(ui, RichText::new(text).size(14.0).color(p.muted));
+            if !m.is_set_up() && old.readable {
+                widgets::wrapped(
+                    ui,
+                    RichText::new("Install Ubuntu first, then copy your files here.")
+                        .size(14.0)
+                        .color(WARNING),
+                );
+            }
+            ui.horizontal(|ui| {
+                if old.readable
+                    && widgets::pill(ui, "Copy my files", &format!("Copy my files, {title}"), PRIMARY, idle && m.is_set_up()).clicked()
+                {
+                    let old = old.clone();
+                    actions.push(Box::new(move |a| {
+                        a.confirm = Some(Confirm {
+                            title: "Copy your files into Ubuntu?".into(),
+                            body: "The old home folder is copied into a new folder of your home in Ubuntu. Nothing is replaced, and the old files stay.".into(),
+                            action: "Copy".into(),
+                            danger: false,
+                            run: Box::new(move |e| e.bring_over(&old)),
+                        });
+                    }));
+                }
+                if old.kind == legacy::Kind::Termux
+                    && widgets::pill(ui, "Delete", &format!("Delete, {title}"), ERROR, idle).clicked()
+                {
+                    actions.push(Box::new(|a| {
+                        a.confirm = Some(Confirm {
+                            title: "Delete the old system for good?".into(),
+                            body: "All its programs and all files in its home folder are deleted. Copy your files first. This cannot be undone.".into(),
+                            action: "Delete".into(),
+                            danger: true,
+                            run: Box::new(|e| e.delete_old_system(legacy::Kind::Termux)),
                         });
                     }));
                 }

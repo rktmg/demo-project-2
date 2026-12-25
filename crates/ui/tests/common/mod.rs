@@ -36,7 +36,7 @@ impl Platform for Phone {
         Err(Error::other(format!("no asset {name}")))
     }
     fn version(&self) -> String {
-        "2.0.0".into()
+        "3.0.0".into()
     }
     fn device(&self) -> DeviceInfo {
         DeviceInfo {
@@ -142,11 +142,8 @@ impl Rig {
         });
         std::fs::create_dir_all(phone.paths().files).unwrap();
         let engine = Engine::new(phone.clone(), Http::new());
-        // No network and no superuser prompt in tests.
-        engine.update_settings(|s| {
-            s.root = droiddesk_config::RootPreference::Never;
-            s.update_last_check = u64::MAX;
-        });
+        // No network in tests.
+        engine.update_settings(|s| s.update_last_check = u64::MAX);
         let ctx = egui::Context::default();
         let app = App::new(engine.clone(), &ctx);
         Self {
@@ -160,6 +157,11 @@ impl Rig {
             spoken: vec![],
             textures: Default::default(),
         }
+    }
+
+    /// An installation fails before it needs the network: a file is where a folder belongs.
+    pub fn break_setup(&self) {
+        std::fs::write(self.phone.paths().stand_ins(), "in the way").unwrap();
     }
 
     pub fn screen() -> Rect {

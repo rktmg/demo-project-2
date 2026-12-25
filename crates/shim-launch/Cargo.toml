@@ -1,7 +1,7 @@
 [package]
 name = "droiddesk-shim-launch"
 description = "Asks the Android side to open an app; runs under bionic, glibc and musl alike"
-version = "2.1.1"
+version = "3.0.0"
 edition = "2021"
 license = "GPL-3.0-only"
 

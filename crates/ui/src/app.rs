@@ -4,7 +4,7 @@ use crate::images::Images;
 use crate::theme::{self, Palette};
 use crate::widgets::{self, Kind};
 use crate::{screens, Insets};
-use droiddesk_core::{DesktopEnv, Distro};
+use droiddesk_core::DesktopEnv;
 use droiddesk_runtime::model::{Model, Tone};
 use droiddesk_runtime::search::Item;
 use droiddesk_runtime::Engine;
@@ -62,9 +62,7 @@ pub struct App {
     pub(crate) search_results: Vec<Item>,
     pub(crate) dock_search: String,
     pub(crate) adding_to_dock: bool,
-    pub(crate) setup_options: bool,
-    pub(crate) use_root: bool,
-    pub(crate) distro: Distro,
+    pub(crate) show_setup_log: bool,
     pub(crate) desktop: DesktopEnv,
     /// Settings show the choice of desktops.
     pub(crate) changing_desktop: bool,
@@ -95,9 +93,7 @@ impl App {
             search_results: vec![],
             dock_search: String::new(),
             adding_to_dock: false,
-            setup_options: false,
-            use_root: true,
-            distro: s.distro,
+            show_setup_log: false,
             desktop: s.desktop,
             changing_desktop: false,
             confirm: None,
@@ -157,9 +153,6 @@ impl App {
         }
         if failed {
             self.engine.dismiss_setup();
-            return true;
-        }
-        if std::mem::take(&mut self.setup_options) {
             return true;
         }
         if self.tab != Tab::Home {

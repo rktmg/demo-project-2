@@ -68,7 +68,7 @@ pub fn serve(listener: &UnixListener, mut connect: impl FnMut() -> Option<Result
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
         let trusted = security::peer(&stream)
-            .is_ok_and(|p| security::is_trusted_peer(p, security::own_uid(), false));
+            .is_ok_and(|p| security::is_trusted_peer(p, security::own_uid()));
         if !trusted {
             log::warn!("refused a foreign X11 control client");
             continue;

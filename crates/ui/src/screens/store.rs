@@ -3,7 +3,6 @@ use super::{home, scroll};
 use crate::app::{Actions, App, Confirm, StoreTab};
 use crate::theme::{Palette, ERROR, PRIMARY, SUCCESS, WARNING};
 use crate::widgets::{self, Kind, Lead, Trail};
-use droiddesk_core::RuntimeMode;
 use droiddesk_package_manager::catalog::{self, FEATURED};
 use droiddesk_runtime::Model;
 use egui::{Color32, RichText, Ui};
@@ -128,30 +127,13 @@ fn discover(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
             widgets::section(ui, p, "Recommended");
             widgets::list(ui, p, |ui| {
                 for f in FEATURED {
-                    let package = f.package(m.mode);
+                    let package = f.package;
                     let color = Color32::from_rgb(f.color[0], f.color[1], f.color[2]);
                     package_row(app, ui, p, package, f.name, f.summary, color, |ui| {
                         install_action(ui, m, package, is_installed(package), actions)
                     });
                 }
             });
-            if m.mode == RuntimeMode::Native {
-                widgets::section(ui, p, "More software");
-                widgets::list(ui, p, |ui| {
-                    package_row(
-                        app,
-                        ui,
-                        p,
-                        "debian",
-                        "Debian container",
-                        "Adds everything from Debian's apt",
-                        Color32::from_rgb(0xD7, 0x0A, 0x53),
-                        |ui| {
-                            install_action(ui, m, "debian", is_installed("debian"), actions);
-                        },
-                    );
-                });
-            }
             return;
         }
         if let Some(e) = &m.store.error {
@@ -331,17 +313,13 @@ fn installed(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut A
         ui.add_space(4.0);
         widgets::list(ui, p, |ui| {
             for item in &m.store.installed {
-                let name = if item.name == "debian" {
-                    "Debian container".to_owned()
-                } else {
-                    catalog::display_name(&item.name)
-                };
+                let name = catalog::display_name(&item.name);
                 let about = if item.version.is_empty() {
                     item.description.clone()
                 } else {
                     format!("{} · {}", item.version, item.section)
                 };
-                let removable = item.removable() && item.name != "debian";
+                let removable = item.removable();
                 package_row(app, ui, p, &item.name, &name, &about, PRIMARY, |ui| {
                     if removable
                         && widgets::pill(

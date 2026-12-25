@@ -4,7 +4,6 @@ use crate::app::{Actions, App, Page};
 use crate::theme::{Palette, ERROR, PRIMARY, SUCCESS, WARNING};
 use crate::widgets::{self, Lead, Trail};
 use droiddesk_config::ThemeMode;
-use droiddesk_core::RuntimeMode;
 use droiddesk_runtime::model::SessionState;
 use droiddesk_runtime::Model;
 use egui::{RichText, Ui};
@@ -88,14 +87,14 @@ pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
             if widgets::row(
                 ui,
                 p,
-                Lead::Icon(icon::HOUSE_LINE, PRIMARY),
-                "Home app",
-                "Open Linux with the Home button",
-                Trail::Switch(m.is_home),
+                Lead::Icon(icon::HARD_DRIVES, p.muted),
+                "Storage",
+                "Space used by Ubuntu and clean-up",
+                Trail::Chevron,
             )
             .clicked()
             {
-                actions.push(Box::new(|a| a.engine.toggle_home_app()));
+                actions.push(Box::new(|a| a.open_page(Page::Storage)));
             }
             let battery = if m.battery_unrestricted {
                 "Allowed"
@@ -115,58 +114,6 @@ pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
                 actions.push(Box::new(|a| {
                     a.engine.platform().request_battery_exemption()
                 }));
-            }
-        });
-
-        widgets::section(ui, p, "This phone");
-        widgets::list(ui, p, |ui| {
-            widgets::row(
-                ui,
-                p,
-                Lead::Icon(icon::DEVICE_MOBILE, p.muted),
-                "Device",
-                &m.device.model,
-                Trail::None,
-            );
-            let ram = format!(
-                "Android {} · {} MB memory",
-                m.device.android, m.device.ram_mb
-            );
-            widgets::row(
-                ui,
-                p,
-                Lead::Icon(icon::CPU, p.muted),
-                "System",
-                &ram,
-                Trail::None,
-            );
-            widgets::row(
-                ui,
-                p,
-                Lead::Icon(icon::GRAPHICS_CARD, p.muted),
-                m.gpu,
-                m.renderer,
-                Trail::None,
-            );
-            widgets::row(
-                ui,
-                p,
-                Lead::Icon(icon::LINUX_LOGO, p.muted),
-                "Linux",
-                m.system_label(),
-                Trail::None,
-            );
-            if widgets::row(
-                ui,
-                p,
-                Lead::Icon(icon::HARD_DRIVES, p.muted),
-                "Storage",
-                "Space used by Linux and clean-up",
-                Trail::Chevron,
-            )
-            .clicked()
-            {
-                actions.push(Box::new(|a| a.open_page(Page::Storage)));
             }
         });
 
@@ -209,6 +156,11 @@ pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
                 actions.push(Box::new(|a| a.open_page(Page::About)));
             }
         });
+        ui.add_space(12.0);
+        let title = RichText::new("Advanced").size(16.0);
+        egui::CollapsingHeader::new(title).show(ui, |ui| {
+            advanced(ui, p, m, actions);
+        });
     });
 }
 
@@ -233,11 +185,61 @@ fn change_desktop(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &
     )
     .clicked()
     {
-        let (rooted, distro) = (m.mode == RuntimeMode::Chroot, m.distro.unwrap_or_default());
         app.changing_desktop = false;
-        actions.push(Box::new(move |a| {
-            a.engine.start_setup(rooted, distro, desktop)
-        }));
+        actions.push(Box::new(move |a| a.engine.start_setup(desktop)));
     }
     ui.add_space(8.0);
+}
+
+fn advanced(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
+    widgets::list(ui, p, |ui| {
+        if widgets::row(
+            ui,
+            p,
+            Lead::Icon(icon::HOUSE_LINE, PRIMARY),
+            "Home app",
+            "Open Linux with the Home button",
+            Trail::Switch(m.is_home),
+        )
+        .clicked()
+        {
+            actions.push(Box::new(|a| a.engine.toggle_home_app()));
+        }
+        widgets::row(
+            ui,
+            p,
+            Lead::Icon(icon::DEVICE_MOBILE, p.muted),
+            "Device",
+            &m.device.model,
+            Trail::None,
+        );
+        let ram = format!(
+            "Android {} · {} MB memory",
+            m.device.android, m.device.ram_mb
+        );
+        widgets::row(
+            ui,
+            p,
+            Lead::Icon(icon::CPU, p.muted),
+            "System",
+            &ram,
+            Trail::None,
+        );
+        widgets::row(
+            ui,
+            p,
+            Lead::Icon(icon::GRAPHICS_CARD, p.muted),
+            m.gpu,
+            m.renderer,
+            Trail::None,
+        );
+        widgets::row(
+            ui,
+            p,
+            Lead::Icon(icon::LINUX_LOGO, p.muted),
+            "Ubuntu",
+            m.system_label(),
+            Trail::None,
+        );
+    });
 }

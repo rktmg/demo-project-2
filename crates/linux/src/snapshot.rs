@@ -9,8 +9,10 @@
 //! checks the whole archive first and unpacks beside the home directory. The files that were in
 //! use are kept (see [`kept_homes`]) until the user deletes them.
 //!
-//! The `.zip` snapshots of DroidDesk 1.x and 2.0 to 2.1.0 can still be restored.
-use droiddesk_core::{fsutil, Error, IoContext, Result, RuntimeMode};
+//! Snapshots of all earlier versions can be restored, also the `.zip` files of 1.x and 2.0 to 2.1.0.
+//! Those of a rooted system were made in Ubuntu and take the place of the home directory. Those of
+//! the Termux system of 2.x belong to other programs, so they are put into a folder of their own.
+use droiddesk_core::{fsutil, Error, IoContext, Result};
 use droiddesk_security as security;
 use rustix::fs::{utimensat, AtFlags, FileType, Mode, Timespec, Timestamps, CWD};
 use std::collections::HashMap;
@@ -28,6 +30,22 @@ const HOME: &str = "home";
 const BUFFERED: u64 = 16 << 20;
 /// Older format: names are text and nothing was checked.
 const OLD: &str = ".zip";
+
+/// The kind of system that a snapshot was made in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Origin {
+    Ubuntu,
+    Termux,
+}
+
+/// What a restore did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Restored {
+    /// Packages that were installed when the snapshot was made.
+    pub packages: Vec<String>,
+    /// Name of the folder in the home directory, if the files did not replace it.
+    pub folder: Option<String>,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SnapshotInfo {
@@ -162,12 +180,7 @@ impl<W: Write> Write for Hashing<W> {
     }
 }
 
-pub fn create(
-    dir: &Path,
-    home: &Path,
-    mode: RuntimeMode,
-    packages: &[String],
-) -> Result<SnapshotInfo> {
+pub fn create(dir: &Path, home: &Path, packages: &[String]) -> Result<SnapshotInfo> {
     fs::create_dir_all(dir).context("create snapshot directory")?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -177,7 +190,7 @@ pub fn create(
         .find(|p| !fsutil::lexists(p));
     let path = path.ok_or_else(|| Error::other("no free name"))?;
     let partial = dir.join("snapshot.part");
-    let result = write_archive(&partial, home, mode, packages, now.as_millis())
+    let result = write_archive(&partial, home, packages, now.as_millis())
         // Read it once more from the disk: this is the last moment at which a bad copy is harmless.
         .and_then(|_| verify(&partial))
         .and_then(|_| fs::rename(&partial, &path).context("finish snapshot"))
@@ -307,13 +320,7 @@ impl<W: Write> Writer<W> {
     }
 }
 
-fn write_archive(
-    path: &Path,
-    home: &Path,
-    mode: RuntimeMode,
-    packages: &[String],
-    millis: u128,
-) -> Result<()> {
+fn write_archive(path: &Path, home: &Path, packages: &[String], millis: u128) -> Result<()> {
     let _ = fs::remove_file(path);
     let file = fs::File::create(path).context(format!("create {}", path.display()))?;
     let out = Hashing {
@@ -328,10 +335,7 @@ fn write_archive(
     };
     w.text(
         "snapshot.properties",
-        &format!(
-            "version=2\nmode={}\ncreated={millis}\n",
-            mode.snapshot_name()
-        ),
+        &format!("version=2\nmode=ubuntu\ncreated={millis}\n"),
     )?;
     w.text(
         "packages.txt",
@@ -541,7 +545,7 @@ pub fn delete_kept_home(home: &Path, name: &str) -> Result<()> {
 
 /// Replaces `home` and returns the packages recorded in the snapshot. Until everything is
 /// checked and unpacked, nothing is changed; afterwards the previous files are still there.
-pub fn restore(dir: &Path, name: &str, home: &Path, mode: RuntimeMode) -> Result<Vec<String>> {
+pub fn restore(dir: &Path, name: &str, home: &Path) -> Result<Restored> {
     let archive = checked(dir, name)?;
     let staging = home.with_file_name(".droiddesk-restore");
     // Left over from a restore that was cut off before it changed anything.
@@ -549,40 +553,65 @@ pub fn restore(dir: &Path, name: &str, home: &Path, mode: RuntimeMode) -> Result
     let unpacked = (|| {
         if name.ends_with(OLD) {
             fs::create_dir(&staging).context("create staging directory")?;
-            let packages = unpack_old(&archive, &staging, mode)?;
+            let found = unpack_old(&archive, &staging)?;
             // These do not know the mode and owner of the home directory itself.
             if let Ok(meta) = fs::metadata(home) {
                 let _ = std::os::unix::fs::chown(&staging, Some(meta.uid()), Some(meta.gid()));
                 fsutil::set_mode(&staging, meta.mode() & 0o7777)?;
             }
-            Ok(packages)
+            Ok(found)
         } else {
             verify(&archive)?;
-            unpack(&archive, &staging, mode)
+            unpack(&archive, &staging)
         }
     })();
-    let packages = unpacked.and_then(|mut packages| {
+    let done = unpacked.and_then(|(origin, mut packages)| {
         // On the disk before the old files leave their place.
         fsutil::sync_dir(&staging)?;
+        if origin == Origin::Termux {
+            let folder = free_name(home, "DroidDesk-2")?;
+            fs::create_dir_all(home).context("create the home directory")?;
+            fs::rename(&staging, home.join(&folder)).context("put the files in place")?;
+            return Ok(Restored {
+                packages: vec![],
+                folder: Some(folder),
+            });
+        }
         exchange(home, &staging)?;
         packages.retain(|p| security::is_safe_package_name(p));
         packages.sort();
         packages.dedup();
-        Ok(packages)
+        Ok(Restored {
+            packages,
+            folder: None,
+        })
     });
-    if packages.is_err() {
+    if done.is_err() {
         fsutil::remove_any(&staging)?;
     }
-    packages
+    done
 }
 
-fn check_mode(properties: &str, mode: RuntimeMode) -> Result<()> {
-    if properties.lines().find_map(|l| l.strip_prefix("mode=")) == Some(mode.snapshot_name()) {
-        Ok(())
-    } else {
-        Err(Error::Invalid(
-            "This snapshot belongs to a different Linux runtime mode".into(),
-        ))
+/// `base`, `base-2`, ... : the first that nothing in `dir` has yet.
+pub(crate) fn free_name(dir: &Path, base: &str) -> Result<String> {
+    (1..10_000)
+        .map(|n| {
+            if n == 1 {
+                base.to_owned()
+            } else {
+                format!("{base}-{n}")
+            }
+        })
+        .find(|n| !fsutil::lexists(&dir.join(n)))
+        .ok_or_else(|| Error::other("no free name"))
+}
+
+fn origin(properties: &str) -> Result<Origin> {
+    match properties.lines().find_map(|l| l.strip_prefix("mode=")) {
+        // "chroot" is what versions with root wrote.
+        Some("ubuntu" | "chroot") => Ok(Origin::Ubuntu),
+        Some("native") => Ok(Origin::Termux),
+        _ => Err(damaged("it does not say where it comes from")),
     }
 }
 
@@ -612,8 +641,7 @@ fn set_mtime(path: &Path, seconds: i64) -> Result<()> {
         .map_err(|e| Error::io(format!("set time of {}", path.display()), e.into()))
 }
 
-fn unpack(archive: &Path, staging: &Path, mode: RuntimeMode) -> Result<Vec<String>> {
-    let privileged = security::own_uid() == 0;
+fn unpack(archive: &Path, staging: &Path) -> Result<(Origin, Vec<String>)> {
     let mut tar = open_tar(archive)?;
     let mut properties = None;
     let mut packages = String::new();
@@ -632,8 +660,7 @@ fn unpack(archive: &Path, staging: &Path, mode: RuntimeMode) -> Result<Vec<Strin
         };
         if name == Path::new("snapshot.properties") {
             let p = text(4096)?;
-            check_mode(&p, mode)?;
-            properties = Some(p);
+            properties = Some(origin(&p)?);
             continue;
         }
         if name == Path::new("packages.txt") {
@@ -687,18 +714,9 @@ fn unpack(archive: &Path, staging: &Path, mode: RuntimeMode) -> Result<Vec<Strin
             }
             _ => return Err(damaged("unexpected entry")),
         }
-        if privileged {
-            let h = entry.header();
-            let owner = (
-                h.uid().context(what())? as u32,
-                h.gid().context(what())? as u32,
-            );
-            std::os::unix::fs::lchown(&out, Some(owner.0), Some(owner.1)).context(what())?;
-        }
         match kind {
             tar::EntryType::Directory => {}
             tar::EntryType::Symlink => set_mtime(&out, mtime)?,
-            // After the owner, whose change clears set-uid bits.
             _ => Attributes {
                 path: out.clone(),
                 mode: perm,
@@ -711,7 +729,8 @@ fn unpack(archive: &Path, staging: &Path, mode: RuntimeMode) -> Result<Vec<Strin
         return Err(damaged("no files"));
     }
     folders.iter().rev().try_for_each(Attributes::apply)?;
-    Ok(packages.lines().map(str::to_owned).collect())
+    let origin = properties.ok_or_else(|| damaged("it does not say where it comes from"))?;
+    Ok((origin, packages.lines().map(str::to_owned).collect()))
 }
 
 /// Where an entry `home/...` goes. Never outside of `staging`, and never through a link.
@@ -730,7 +749,7 @@ fn place(staging: &Path, name: &Path) -> Result<PathBuf> {
 }
 
 /// Reads a `.zip` of an earlier version. Every file is checked against its CRC while unpacking.
-fn unpack_old(archive: &Path, target: &Path, mode: RuntimeMode) -> Result<Vec<String>> {
+fn unpack_old(archive: &Path, target: &Path) -> Result<(Origin, Vec<String>)> {
     let file = fs::File::open(archive).context(format!("open {}", archive.display()))?;
     let mut zip = zip::ZipArchive::new(BufReader::new(file)).map_err(zip_err)?;
     let mut read_text = |name: &str| -> Result<String> {
@@ -742,8 +761,7 @@ fn unpack_old(archive: &Path, target: &Path, mode: RuntimeMode) -> Result<Vec<St
             .context("read snapshot")?;
         Ok(text)
     };
-    let properties = read_text("snapshot.properties")?;
-    check_mode(&properties, mode)?;
+    let origin = origin(&read_text("snapshot.properties")?)?;
     let packages = read_text("packages.txt")?;
     let mut links = vec![];
     let mut folders = vec![];
@@ -789,7 +807,7 @@ fn unpack_old(archive: &Path, target: &Path, mode: RuntimeMode) -> Result<Vec<St
         .iter()
         .rev()
         .try_for_each(|(dir, bits)| fsutil::set_mode(dir, *bits))?;
-    Ok(packages.lines().map(str::to_owned).collect())
+    Ok((origin, packages.lines().map(str::to_owned).collect()))
 }
 
 #[cfg(test)]
@@ -841,19 +859,16 @@ mod tests {
     #[test]
     fn round_trip() {
         let (_d, snaps, home) = setup();
-        let snap = create(
-            &snaps,
-            &home,
-            RuntimeMode::Native,
-            &["vlc".into(), "gimp".into()],
-        )
-        .unwrap();
+        let snap = create(&snaps, &home, &["vlc".into(), "gimp".into()]).unwrap();
         assert_eq!(list(&snaps), std::slice::from_ref(&snap));
         fs::write(home.join("docs/a.txt"), "changed").unwrap();
         fs::write(home.join("later"), "x").unwrap();
         assert_eq!(
-            restore(&snaps, &snap.name, &home, RuntimeMode::Native).unwrap(),
-            ["gimp", "vlc"]
+            restore(&snaps, &snap.name, &home).unwrap(),
+            Restored {
+                packages: vec!["gimp".into(), "vlc".into()],
+                folder: None
+            }
         );
         assert_eq!(fs::read_to_string(home.join("link")).unwrap(), "one");
         assert!(!home.join("later").exists() && home.join("empty").is_dir());
@@ -905,10 +920,6 @@ mod tests {
         ] {
             fsutil::set_mode(&home.join(path), mode).unwrap();
         }
-        if security::own_uid() == 0 {
-            std::os::unix::fs::lchown(&latin1, Some(1000), Some(1001)).unwrap();
-            std::os::unix::fs::lchown(home.join("raw"), Some(1002), Some(1003)).unwrap();
-        }
         for (path, t) in [
             (".ssh/id", 1_000_000_000),
             ("run.sh", 0),
@@ -920,11 +931,11 @@ mod tests {
         }
         let mut before = describe(&home);
         assert!(before.remove(OsStr::new("socket")).is_some());
-        let snap = create(&snaps, &home, RuntimeMode::Chroot, &[]).unwrap();
+        let snap = create(&snaps, &home, &[]).unwrap();
         for f in ["docs", ".ssh"] {
             fs::remove_dir_all(home.join(f)).unwrap();
         }
-        restore(&snaps, &snap.name, &home, RuntimeMode::Chroot).unwrap();
+        restore(&snaps, &snap.name, &home).unwrap();
         let after = describe(&home);
         for (name, was) in &before {
             // The time of the home folder itself changed with the socket.
@@ -942,9 +953,9 @@ mod tests {
     #[test]
     fn the_replaced_files_are_kept_until_they_are_deleted() {
         let (d, snaps, home) = setup();
-        let snap = create(&snaps, &home, RuntimeMode::Native, &[]).unwrap();
+        let snap = create(&snaps, &home, &[]).unwrap();
         fs::write(home.join("later"), "written after the snapshot").unwrap();
-        restore(&snaps, &snap.name, &home, RuntimeMode::Native).unwrap();
+        restore(&snaps, &snap.name, &home).unwrap();
         let kept = kept_homes(&home);
         assert_eq!(kept.len(), 1);
         assert!(!home.join("later").exists());
@@ -971,7 +982,7 @@ mod tests {
     #[test]
     fn a_restore_that_was_cut_off_is_repaired() {
         let (_d, snaps, home) = setup();
-        let snap = create(&snaps, &home, RuntimeMode::Native, &[]).unwrap();
+        let snap = create(&snaps, &home, &[]).unwrap();
         // While unpacking: the files in use were not touched yet.
         fsutil::write(&home.with_file_name(".droiddesk-restore").join("half"), "x").unwrap();
         recover_home(&home).unwrap();
@@ -987,17 +998,16 @@ mod tests {
         fs::rename(&home, home.with_file_name(".droiddesk-before-restore")).unwrap();
         recover_home(&home).unwrap();
         assert!(home.join("run.sh").exists());
-        restore(&snaps, &snap.name, &home, RuntimeMode::Native).unwrap();
+        restore(&snaps, &snap.name, &home).unwrap();
         assert!(!home.join("half").exists() && !home.with_file_name(".droiddesk-restore").exists());
     }
 
     #[test]
     fn any_damage_is_noticed_before_anything_changes() {
         let (d, snaps, home) = setup();
-        let snap = create(&snaps, &home, RuntimeMode::Native, &[]).unwrap();
+        let snap = create(&snaps, &home, &[]).unwrap();
         fs::write(home.join("later"), "x").unwrap();
         let before = describe(&home);
-        assert!(restore(&snaps, &snap.name, &home, RuntimeMode::Chroot).is_err());
         let file = snaps.join(&snap.name);
         let good = fs::read(&file).unwrap();
         // Every single byte, and every length.
@@ -1005,15 +1015,9 @@ mod tests {
             let mut bad = good.clone();
             bad[at] ^= 0x20;
             fs::write(&file, &bad).unwrap();
-            assert!(
-                restore(&snaps, &snap.name, &home, RuntimeMode::Native).is_err(),
-                "byte {at}"
-            );
+            assert!(restore(&snaps, &snap.name, &home).is_err(), "byte {at}");
             fs::write(&file, &good[..at]).unwrap();
-            assert!(
-                restore(&snaps, &snap.name, &home, RuntimeMode::Native).is_err(),
-                "length {at}"
-            );
+            assert!(restore(&snaps, &snap.name, &home).is_err(), "length {at}");
         }
         assert_eq!(describe(&home), before);
         assert_eq!(
@@ -1021,9 +1025,9 @@ mod tests {
             2,
             "nothing is left behind"
         );
-        assert!(restore(&snaps, "../../etc", &home, RuntimeMode::Native).is_err());
+        assert!(restore(&snaps, "../../etc", &home).is_err());
         fs::write(&file, &good).unwrap();
-        restore(&snaps, &snap.name, &home, RuntimeMode::Native).unwrap();
+        restore(&snaps, &snap.name, &home).unwrap();
     }
 
     /// The checksum proves that a file is complete, not who made it.
@@ -1054,7 +1058,7 @@ mod tests {
                     T::Regular,
                     b"snapshot.properties",
                     "",
-                    b"version=2\nmode=native\n",
+                    b"version=2\nmode=ubuntu\n",
                 ),
                 entry(T::Directory, b"home/", "", b""),
             ]
@@ -1087,13 +1091,7 @@ mod tests {
             .line();
             data.extend(footer.as_bytes());
             fs::write(snaps.join("DroidDesk-20261225-010203.tar.gz"), data).unwrap();
-            assert!(restore(
-                &snaps,
-                "DroidDesk-20261225-010203.tar.gz",
-                &home,
-                RuntimeMode::Native
-            )
-            .is_err());
+            assert!(restore(&snaps, "DroidDesk-20261225-010203.tar.gz", &home,).is_err());
         }
         assert_eq!(describe(&home), before);
         assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
@@ -1104,21 +1102,13 @@ mod tests {
         if security::own_uid() == 0 {
             // Root may read everything; a home that is missing is the case left to test.
             let d = tempfile::tempdir().unwrap();
-            assert!(create(
-                &d.path().join("s"),
-                &d.path().join("none"),
-                RuntimeMode::Native,
-                &[]
-            )
-            .is_err());
+            assert!(create(&d.path().join("s"), &d.path().join("none"), &[]).is_err());
             assert_eq!(fs::read_dir(d.path().join("s")).unwrap().count(), 0);
             return;
         }
         let (_d, snaps, home) = setup();
         fsutil::set_mode(&home.join("run.sh"), 0).unwrap();
-        let error = create(&snaps, &home, RuntimeMode::Native, &[])
-            .unwrap_err()
-            .to_string();
+        let error = create(&snaps, &home, &[]).unwrap_err().to_string();
         assert!(error.contains("run.sh"), "{error}");
         assert_eq!(fs::read_dir(&snaps).unwrap().count(), 0);
     }
@@ -1129,12 +1119,15 @@ mod tests {
         let (_d, snaps, home) = setup();
         fs::create_dir(&snaps).unwrap();
         let name = "DroidDesk-20260801-101112.zip";
-        let write = |crc: bool| {
+        let write = |crc: bool, mode: &str| {
             let mut zip = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
             let plain = zip::write::SimpleFileOptions::default()
                 .compression_method(zip::CompressionMethod::Stored);
             for (n, text) in [
-                ("snapshot.properties", "version=1\nmode=native\ncreated=1\n"),
+                (
+                    "snapshot.properties",
+                    format!("version=1\nmode={mode}\ncreated=1\n").as_str(),
+                ),
                 ("packages.txt", "vlc\nbad;name\n"),
                 ("home/old/a.txt", "from 1.3.1"),
             ] {
@@ -1154,20 +1147,17 @@ mod tests {
             }
             fs::write(snaps.join(name), data).unwrap();
         };
-        write(false);
+        write(false, "chroot");
         let before = describe(&home);
-        assert!(restore(&snaps, name, &home, RuntimeMode::Native)
+        assert!(restore(&snaps, name, &home)
             .unwrap_err()
             .to_string()
             .contains("restore"));
         assert_eq!(describe(&home), before);
-        write(true);
+        write(true, "chroot");
         assert_eq!(list(&snaps)[0].name, name);
         fsutil::set_mode(&home, 0o711).unwrap();
-        assert_eq!(
-            restore(&snaps, name, &home, RuntimeMode::Native).unwrap(),
-            ["vlc"]
-        );
+        assert_eq!(restore(&snaps, name, &home).unwrap().packages, ["vlc"]);
         assert_eq!(fs::read_to_string(home.join("link")).unwrap(), "from 1.3.1");
         let mode = |p: &str| fs::metadata(home.join(p)).unwrap().mode() & 0o7777;
         assert_eq!(
@@ -1178,6 +1168,21 @@ mod tests {
             .with_file_name(&kept_homes(&home)[0].0)
             .join("run.sh")
             .exists());
+        // Files of the Termux system come beside the others, whose settings they must not replace.
+        let before = describe(&home);
+        write(true, "native");
+        for expected in ["DroidDesk-2", "DroidDesk-2-2"] {
+            let done = restore(&snaps, name, &home).unwrap();
+            assert_eq!(done.folder.as_deref(), Some(expected));
+            assert!(done.packages.is_empty());
+            let text = fs::read_to_string(home.join(expected).join("link")).unwrap();
+            assert_eq!(text, "from 1.3.1");
+        }
+        fsutil::remove_any(&home.join("DroidDesk-2")).unwrap();
+        fsutil::remove_any(&home.join("DroidDesk-2-2")).unwrap();
+        assert_eq!(describe(&home).len(), before.len());
+        write(true, "other");
+        assert!(restore(&snaps, name, &home).is_err());
     }
 
     #[test]

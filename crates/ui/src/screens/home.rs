@@ -3,6 +3,7 @@ use super::scroll;
 use crate::app::{Actions, App, Page, StoreTab, Tab};
 use crate::theme::{Palette, ERROR, PRIMARY, SUCCESS, WARNING};
 use crate::widgets::{self, Kind, Lead, Trail};
+use droiddesk_core::text::format_bytes;
 use droiddesk_runtime::model::SessionState;
 use droiddesk_runtime::Model;
 use egui::{RichText, Ui};
@@ -11,7 +12,10 @@ use egui_phosphor::regular as icon;
 pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
     scroll(ui, "home", |ui| {
         ui.add_space(8.0);
-        widgets::heading(ui, RichText::new("DroidDesk").size(30.0), 1);
+        ui.horizontal(|ui| {
+            super::setup::logo(app, ui, 34.0);
+            widgets::heading(ui, RichText::new("DroidDesk").size(26.0), 1);
+        });
         ui.add_space(4.0);
         session(ui, p, m, actions);
         if m.package_task.is_some() {
@@ -36,14 +40,19 @@ pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
                 }
             });
         }
-        widgets::section(ui, p, "Workspace");
+        widgets::section(ui, p, "Ubuntu");
         widgets::list(ui, p, |ui| {
+            let updates = match m.store.upgrades.len() {
+                0 => "Browser, office, graphics, development".to_owned(),
+                1 => "1 update is available".into(),
+                n => format!("{n} updates are available"),
+            };
             if widgets::row(
                 ui,
                 p,
                 Lead::Icon(icon::STOREFRONT, PRIMARY),
-                "Add applications",
-                "Browser, office, graphics, development",
+                "Apps",
+                &updates,
                 Trail::Chevron,
             )
             .clicked()
@@ -55,32 +64,24 @@ pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
                 ui,
                 p,
                 Lead::Icon(icon::TOOLBOX, WARNING),
-                "Desktop Tools",
-                "Search, dock apps and backups",
+                "Search, dock and backups",
+                "Find programs and files, save your work",
                 Trail::Chevron,
             )
             .clicked()
             {
                 actions.push(Box::new(|a| a.open_page(Page::Tools)));
             }
+            let free = match m.free {
+                0 => "Space used by Ubuntu and clean-up".to_owned(),
+                free => format!("{} free on this phone", format_bytes(free)),
+            };
             if widgets::row(
                 ui,
                 p,
-                Lead::Icon(icon::TERMINAL_WINDOW, SUCCESS),
-                "Terminal",
-                "Open the Linux command line",
-                Trail::Chevron,
-            )
-            .clicked()
-            {
-                actions.push(Box::new(|a| a.open(Tab::Terminal)));
-            }
-            if widgets::row(
-                ui,
-                p,
-                Lead::Icon(icon::HARD_DRIVES, p.muted),
+                Lead::Icon(icon::HARD_DRIVES, SUCCESS),
                 "Storage",
-                "Space used by Linux and clean-up",
+                &free,
                 Trail::Chevron,
             )
             .clicked()
@@ -110,44 +111,47 @@ pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
 }
 
 fn session(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
-    let (dot, state, hint) = match m.session {
-        SessionState::Stopped => (p.muted, "Ready when you are", "Open the desktop to begin"),
-        SessionState::Starting => (WARNING, "Starting", "The desktop is starting"),
-        SessionState::Running => (
-            SUCCESS,
-            "Desktop active",
-            "Your session is waiting in the background",
-        ),
-        SessionState::Stopping => (WARNING, "Stopping", "Closing Linux programs"),
+    let (dot, state) = match m.session {
+        SessionState::Stopped => (p.muted, "Desktop is off"),
+        SessionState::Starting => (WARNING, "Starting..."),
+        SessionState::Running => (SUCCESS, "Desktop is running"),
+        SessionState::Stopping => (WARNING, "Stopping..."),
     };
     widgets::card(ui, p, |ui| {
         ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 24.0), egui::Sense::hover());
-            ui.painter().circle_filled(rect.center(), 5.0, dot);
-            widgets::heading(ui, RichText::new(state).size(20.0), 1);
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 26.0), egui::Sense::hover());
+            ui.painter().circle_filled(rect.center(), 5.5, dot);
+            widgets::heading(ui, RichText::new(state).size(22.0), 1);
         });
-        ui.label(RichText::new(hint).size(14.5).color(p.muted));
-        ui.add_space(2.0);
         let desktop = m.desktop.map_or("", |d| d.label());
         ui.label(
-            RichText::new(format!("{desktop} · {} · {}", m.system_label(), m.renderer))
-                .size(13.0)
+            RichText::new(format!("{} · {desktop}", m.system_label()))
+                .size(15.0)
                 .color(p.muted),
         );
-        ui.add_space(8.0);
-        let label = if m.session == SessionState::Running {
-            "Return to desktop"
+        let graphics = if m.accelerated {
+            "Graphics: accelerated by the phone's chip"
         } else {
-            "Open desktop"
+            "Graphics: drawn by the processor"
         };
-        let busy = m.session == SessionState::Stopping;
+        ui.label(RichText::new(graphics).size(13.5).color(p.muted));
+        ui.add_space(10.0);
+        let busy = m.session == SessionState::Stopping || m.snapshot_busy.is_some();
+        let on = matches!(m.session, SessionState::Running | SessionState::Starting);
+        let label = if on { "Open desktop" } else { "Start desktop" };
         if widgets::button(ui, p, label, Kind::Primary, !busy).clicked() {
             actions.push(Box::new(|a| a.engine.open_desktop()));
         }
-        if matches!(m.session, SessionState::Running | SessionState::Starting)
-            && widgets::button(ui, p, "Stop Linux", Kind::Danger, true).clicked()
-        {
-            actions.push(Box::new(|a| a.engine.stop_session()));
+        if on {
+            ui.columns(2, |half| {
+                let running = m.session == SessionState::Running && !busy;
+                if widgets::button(&mut half[0], p, "Restart", Kind::Quiet, running).clicked() {
+                    actions.push(Box::new(|a| a.engine.restart_session()));
+                }
+                if widgets::button(&mut half[1], p, "Stop", Kind::Danger, true).clicked() {
+                    actions.push(Box::new(|a| a.engine.stop_session()));
+                }
+            });
         }
     });
 }
