@@ -19,7 +19,7 @@ So 2.1.1 does not meet the goal: Ubuntu needs root, and the app asks for root by
 | No. | Operation | Where | Replacement without root |
 |---|---|---|---|
 | R1 | Looking for `su` and starting it at the start of the app | `security/src/su.rs`, `runtime/src/engine.rs` | Removed. Nothing in the app names or starts `su` |
-| R2 | `droiddesk-helper root …`, 21 commands run as root | `helper/src/root.rs` | Removed. The app owns all files and does this itself |
+| R2 | `droiddesk-helper root …`, 23 commands run as root | `helper/src/root.rs` | Removed. The app owns all files and does this itself |
 | R3 | Private mount namespace, `mount`, `chroot(2)`, `setns` | `linux/src/chroot.rs` | PRoot: `-r` for the root folder, `-b` for `/dev`, `/proc`, `/sys`, `/tmp` and the display socket |
 | R4 | Unpacking with owners, set-uid and hard links | `linux/src/rootfs.rs` | Unpacked as the app's user. PRoot shows root as the owner. Hard links become copies, because Android forbids them |
 | R5 | `apt` and `dpkg` as root, watched by the helper | `runtime/src/chroot.rs`, `helper/src/root.rs` | `apt` in PRoot with `-0`, watched by the app, which may signal its own processes |
@@ -55,7 +55,8 @@ updates, and the Termux runtime.
 | Hard links on Android | Fail | `--link2symlink` |
 | Nothing is left when it ends | No | `--kill-on-exit` |
 
-The app needs the fork. Upstream only served for the first proof on a PC.
+The app needs the fork. Upstream only served for the first proof on a PC. Only the second line was seen in a
+test; the others come from reading the source.
 
 ## First proof: real Ubuntu and XFCE without any privilege
 
