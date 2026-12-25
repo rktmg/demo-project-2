@@ -51,7 +51,7 @@ Two programs use the app's own code without its screens. They need an ordinary u
 1. `cargo xtask host-tools` builds PRoot and the launcher for the PC. Copy `target/host-tools` to
    `BASE/lib` and the folder `assets` to `BASE/assets`.
 2. Create `BASE/app/files/tmp/.X11-unix` and `BASE/app/cache`. `BASE/app` belongs to the user.
-3. Start `Xvfb :5 -screen 0 1080x2160x24 -ac -nolisten tcp` and link its socket:
+3. Start `Xvfb :5 -screen 0 1080x2160x24 -ac -nolisten tcp -noreset` and link its socket:
    `ln /tmp/.X11-unix/X5 BASE/app/files/tmp/.X11-unix/X0`
 4. `cargo build -p droiddesk-runtime --example console`
 5. `DROIDDESK_LIVE=BASE cargo test -p droiddesk-runtime --test ubuntu -- --ignored --nocapture`
@@ -101,11 +101,16 @@ Ubuntu's own `ubuntu-base` in content, but was served by the test server and sig
 | Setup of a system whose packages were already there | Passed |
 | Installing Git and htop from the store, a commit and a clone | Passed |
 | Python with TLS, PulseAudio client, Android launcher, `dpkg --audit`, snapshot | Passed |
-| All packages of XFCE installed there from nothing | ARM_FRESH |
+| All packages of XFCE installed there from nothing | Passed, about 4½ hours in emulation. Then started, terminal and file manager used |
 | LXQt, MATE, KDE | Not run on ARM64 |
 
-It found one fault, now fixed: PRoot's own answer to `statx` lacked fields, so `stat -c %F` called
-every file empty. PCs do not show this, because their kernel answers.
+It found two faults, now fixed.
+
+- An X server starts afresh when its last client leaves and drops whoever is connecting. DroidDesk
+  connects and leaves while a desktop starts, so on a slow device the desktop could stay black. The
+  server is now started with `-noreset`. Seen with `Xvfb`; not checked with `libXlorie.so`.
+- PRoot's own answer to `statx` lacked fields, so `stat -c %F` called every file empty. PCs do
+  not show this, because their kernel answers.
 
 **Known limit:** XFCE ignores a tap on its dock while the dock is still loading. On a PC this happened
 only under heavy load in the first seconds; with emulation it lasted about half a minute.
@@ -114,12 +119,12 @@ only under heavy load in the first seconds; with emulation it lasted about half 
 
 | Check | Result |
 |---|---|
-| `cargo test --workspace` | TESTS |
+| `cargo test --workspace` | 187 passed, 0 failed, 2 ignored; one of these is the life cycle above, run by hand |
 | `cargo fmt --check`; Clippy for PC, Android and the launcher | Clean |
 | `cargo audit` | No known weakness in 265 dependencies |
 | 333 Android names against API 28 and 37 | All exist or are behind a version check |
 | Test APK: `aapt`, `zipalign`, `apksigner` | Accepted; signature scheme v2, development key |
-| Two builds in different folders with the same key | The same file |
+| Two builds in different folders | The same file with an RSA key; with an EC key only the signature differs |
 | The app inside a Java virtual machine with stand-ins: tap on "Install Ubuntu" to the desktop | Worked; a simulation |
 
 The Java test harness is not part of the repository, because it is Java code.

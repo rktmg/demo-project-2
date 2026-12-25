@@ -15,7 +15,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Arguments of the embedded server.
-pub const SERVER_ARGS: &[&str] = &[":0", "-nolock"];
+///
+/// Without `-noreset` an X server starts afresh whenever its last client leaves, and drops whoever
+/// is connecting at that moment. DroidDesk itself connects and leaves while a desktop starts.
+pub const SERVER_ARGS: &[&str] = &[":0", "-nolock", "-noreset"];
 
 pub fn display_socket(paths: &AppPaths) -> PathBuf {
     paths.x11_socket_dir().join("X0")
