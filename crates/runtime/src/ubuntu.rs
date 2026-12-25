@@ -378,7 +378,7 @@ impl UbuntuRuntime {
             fsutil::remove_any(&archive)?;
         }
         progress.step(0.23, "Configuring Ubuntu...");
-        rootfs::configure(&self.paths)?;
+        rootfs::configure(&self.paths, &self.platform.dns_servers())?;
         proot::check(&self.paths)?;
         cancel.check()?;
         self.with_apt(cancel, progress, |apt| {
@@ -614,7 +614,7 @@ impl UbuntuRuntime {
         };
         // What a session left behind that Android cut off, or that lost its display.
         self.stop()?;
-        rootfs::configure(&self.paths)?;
+        rootfs::configure(&self.paths, &self.platform.dns_servers())?;
         if proot::running(&self.paths).is_empty() {
             self.clear_temporary_files();
         }

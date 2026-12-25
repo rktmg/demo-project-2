@@ -343,6 +343,47 @@ impl Platform for AndroidPlatform {
         self.version.clone()
     }
 
+    fn dns_servers(&self) -> Vec<String> {
+        let ask = with(|env| {
+            let manager = jvm::system_service(env, "connectivity")?;
+            let network = call_obj(
+                env,
+                &manager,
+                "getActiveNetwork",
+                "()Landroid/net/Network;",
+                &[],
+            )?;
+            if network.is_null() {
+                return Ok(vec![]);
+            }
+            let properties = call_obj(
+                env,
+                &manager,
+                "getLinkProperties",
+                "(Landroid/net/Network;)Landroid/net/LinkProperties;",
+                &[(&network).into()],
+            )?;
+            if properties.is_null() {
+                return Ok(vec![]);
+            }
+            let list = call_obj(env, &properties, "getDnsServers", "()Ljava/util/List;", &[])?;
+            let mut servers = vec![];
+            for i in 0..jvm::call_int(env, &list, "size", &[]).min(4) {
+                let server = call_obj(
+                    env,
+                    &list,
+                    "get",
+                    "(I)Ljava/lang/Object;",
+                    &[JValue::Int(i)],
+                )?;
+                let text = call_obj(env, &server, "getHostAddress", "()Ljava/lang/String;", &[])?;
+                servers.extend(string(env, &text));
+            }
+            Ok(servers)
+        });
+        logged("name servers", ask).unwrap_or_default()
+    }
+
     fn time_zone(&self) -> Option<String> {
         let zone = getprop("persist.sys.timezone");
         // "Asia/Kathmandu", "Etc/GMT+3"

@@ -162,7 +162,8 @@ pub fn put(root: &Path, name: &str, content: impl AsRef<[u8]>, mode: u32) -> Res
 }
 
 /// Settings that Ubuntu needs inside an app. Repeated before each start; changes only what differs.
-pub fn configure(paths: &AppPaths) -> Result<()> {
+/// `dns` are the name servers of the phone's network.
+pub fn configure(paths: &AppPaths, dns: &[String]) -> Result<()> {
     let root = &paths.ubuntu();
     crate::snapshot::recover_home(&paths.home())?;
     for dir in ["dev", "proc", "sys", "run", "tmp", "root", "usr/local/bin"] {
@@ -172,12 +173,6 @@ pub fn configure(paths: &AppPaths) -> Result<()> {
         }
     }
     for (name, text, mode) in [
-        // The phone's network changes, and packages like to replace this file.
-        (
-            "etc/resolv.conf",
-            "nameserver 8.8.8.8\nnameserver 1.1.1.1\nnameserver 8.8.4.4\n",
-            0o644,
-        ),
         ("etc/hostname", "droiddesk\n", 0o644),
         (
             "etc/hosts",
@@ -211,6 +206,18 @@ pub fn configure(paths: &AppPaths) -> Result<()> {
     ] {
         put(root, name, text, mode)?;
     }
+    // Packages like to replace this file. The public servers follow, because the phone may join
+    // another network while Ubuntu runs. Programs read three entries at most.
+    let public = ["8.8.8.8", "1.1.1.1", "8.8.4.4"].map(String::from);
+    let servers: String = dns
+        .iter()
+        .filter(|s| s.parse::<std::net::IpAddr>().is_ok())
+        .take(1)
+        .chain(&public)
+        .take(3)
+        .map(|s| format!("nameserver {s}\n"))
+        .collect();
+    put(root, "etc/resolv.conf", servers, 0o644)?;
     let mut profile = String::from("# Environment of DroidDesk, for shells inside the desktop\n");
     for (key, value) in crate::env::ubuntu() {
         if !matches!(
@@ -323,8 +330,17 @@ pub(crate) mod tests {
         // The app can work with it, and nothing pretends to give rights.
         assert_eq!(su.permissions().mode() & 0o7777, 0o755);
         assert_eq!(fs::read(root.join("usr/bin/su2")).unwrap(), b"elf");
-        configure(&p).unwrap();
-        configure(&p).unwrap();
+        configure(&p, &[]).unwrap();
+        let names = [
+            "fe80::1%wlan0\nnameserver 6.6.6.6",
+            "192.168.1.1",
+            "10.0.0.1",
+        ];
+        configure(&p, &names.map(String::from)).unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join("etc/resolv.conf")).unwrap(),
+            "nameserver 192.168.1.1\nnameserver 8.8.8.8\nnameserver 1.1.1.1\n"
+        );
         assert!(!root
             .join("etc/resolv.conf")
             .symlink_metadata()

@@ -29,6 +29,10 @@ pub trait Platform: Send + Sync + 'static {
     fn asset(&self, name: &str) -> Result<Box<dyn ReadSeek>>;
     fn version(&self) -> String;
     fn device(&self) -> DeviceInfo;
+    /// Addresses of the name servers of the network in use.
+    fn dns_servers(&self) -> Vec<String> {
+        vec![]
+    }
     /// Like "Asia/Kathmandu".
     fn time_zone(&self) -> Option<String> {
         None
