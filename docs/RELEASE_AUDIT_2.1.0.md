@@ -450,7 +450,7 @@ Rules for contributors are written down. `BUILDING.md` now warns against uninsta
   distribution's image is downloaded again and serves as the model for owners and rights. No content
   is changed, nothing is reinstalled, and the files in the home folder are left alone.
 - **Regression tests:** `rootfs::system_files_get_their_owners_back` and the screen test
-  `setup_asks_before_it_begins_beside_an_old_system`.
+  `storage_settings_and_themes`.
 - **Evidence:** `fix/m8.log`: 4,930 files corrected, the checksum over all contents is the same before
   and after, `su` works for another user, an unsigned image is refused.
 - **Limit:** the system was made in the shape of 1.3.1. A real one from a phone was **not available**.
