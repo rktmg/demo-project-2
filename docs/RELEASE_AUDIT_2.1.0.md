@@ -51,7 +51,7 @@ The same 72 tests, judged anew. Details of each fix are at the end of this docum
 | UPG-05 | PASS | Names, rights, owners, times, hard links and symbolic links come back | B2.log, safety_final.log |
 | UPG-06 | PASS | Not repeated; the code is unchanged | probe_diskfull.log |
 | SEC-03 | PARTIAL | Signature needed for Ubuntu; its real file and Kali are open | m7.log |
-| LIC-01 | PASS | The test build was made again from the source archive and is identical | repro.log |
+| LIC-01 | PASS | The test build was made again from the source archive in another folder; all 12 entries are identical, only the signature differs | repro.log |
 | REL-01, REL-02 | PASS, BLOCKED | Test build 20101 / 2.1.1, arm64, valid v2 signature of the **development key**; one changed byte is refused | apk.log |
 
 Tests that are not in this list were not affected and keep their result.
