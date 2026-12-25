@@ -62,6 +62,7 @@ the source of 2.1.1.
 | [BUILDING.md](docs/BUILDING.md) | Build the APK with one command |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Crates and processes |
 | [TESTING.md](docs/TESTING.md) | Tests and results |
+| [DEVICE_TEST_PLAN.md](docs/DEVICE_TEST_PLAN.md) | How to test on a phone, step by step |
 | [RELEASE_REPORT_3.0.0.md](docs/RELEASE_REPORT_3.0.0.md) | What is verified, what is not, what blocks a release |
 | [NON_ROOT_AUDIT.md](docs/NON_ROOT_AUDIT.md), [PLAN_3.0.md](docs/PLAN_3.0.md) | Why version 3 is built as it is |
 | [MIGRATION.md](docs/MIGRATION.md) | Status of every feature |

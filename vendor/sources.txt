@@ -1,0 +1,23 @@
+# Sources of the native parts that DroidDesk ships but does not compile itself.
+# `cargo xtask sources` collects them for a release. One per line:
+#   git FOLDER COMMIT ADDRESS...      Git checks the content against the commit, whoever serves it.
+#   file NAME SHA-256 ADDRESS...
+# Addresses are tried in order: the project itself, then a copy.
+git termux-x11 455aeee72caa1f81aef74dffe158b0b68179ae6e https://github.com/termux/termux-x11
+git termux-x11/app/src/main/cpp/bzip2 6a8690fc8d26c815e798c588f796eabe9d684cf0 https://gitlab.com/bzip2/bzip2.git https://github.com/libarchive/bzip2
+git termux-x11/app/src/main/cpp/libepoxy c84bc9459357a40e46e2fec0408d04fbdde2c973 https://github.com/anholt/libepoxy
+git termux-x11/app/src/main/cpp/libfontenc 780d1f6f192a331de7b298a96e23ebc44d2a884b https://gitlab.freedesktop.org/xorg/lib/libfontenc.git https://github.com/LizardByte-infrastructure/libfontenc
+git termux-x11/app/src/main/cpp/libtirpc 5ca4ca92f629d9d83e83544b9239abaaacf0a527 https://github.com/alisw/libtirpc
+git termux-x11/app/src/main/cpp/libx11 6c75545a1deb51f5903992c52af6bc35cc9bc103 https://gitlab.freedesktop.org/xorg/lib/libx11.git https://github.com/mirror/libX11
+git termux-x11/app/src/main/cpp/libxau a9c65683e68b3a4349afee5d7673b393fb924d2e https://gitlab.freedesktop.org/xorg/lib/libxau.git https://github.com/X11Libre/mirror.fdo.libXau
+git termux-x11/app/src/main/cpp/libxcvt dd8631c61465cc0de5e476c7a98e56528d62b163 https://gitlab.freedesktop.org/xorg/lib/libxcvt.git https://github.com/LizardByte-infrastructure/libxcvt
+git termux-x11/app/src/main/cpp/libxdmcp 1192d3bc407348ff316bd3bffc791b3ac73f591b https://gitlab.freedesktop.org/xorg/lib/libxdmcp.git https://github.com/cla7aye15I4nd/opensource-xorg__libxdmcp
+git termux-x11/app/src/main/cpp/libxfont 2c2e44c94ef17ecd5003a173237b57b315e28d93 https://gitlab.freedesktop.org/xorg/lib/libxfont.git https://github.com/qtmlabs/libXfont
+git termux-x11/app/src/main/cpp/libxkbfile 42e5dedd7fd3c7c73f3870a8751893c03c1afc69 https://gitlab.freedesktop.org/xorg/lib/libxkbfile.git https://github.com/fluffy-linux/libxkbfile
+git termux-x11/app/src/main/cpp/libxshmfence 89f064748554e11832a3ec783945e1f4c7fe846e https://gitlab.freedesktop.org/xorg/lib/libxshmfence.git https://github.com/fluffy-linux/libxshmfence
+git termux-x11/app/src/main/cpp/libxtrans cf05ba4a10c90da2c63805a5375e983b174e28b0 https://gitlab.freedesktop.org/xorg/lib/libxtrans.git https://github.com/X11Libre/mirror.fdo.libxtrans
+git termux-x11/app/src/main/cpp/pixman 9cc163c9da0fb4da430641715313d95a6ec466d9 https://gitlab.freedesktop.org/pixman/pixman.git https://github.com/LinuxDroidapp/pixman
+git termux-x11/app/src/main/cpp/xkbcomp 2c7789785981ad1fce3858c726615b49293f7de0 https://gitlab.freedesktop.org/xorg/app/xkbcomp.git https://github.com/AntonioRossi/xkbcomp
+git termux-x11/app/src/main/cpp/xorgproto c18d2bc22813793bba7f0e4e603c0104d7724802 https://gitlab.freedesktop.org/xorg/proto/xorgproto.git https://github.com/sjljeh/xorgproto
+git termux-x11/app/src/main/cpp/xserver 38efdcada1609139cb6673e1a4d0ebc8a96306f0 https://gitlab.freedesktop.org/xorg/xserver.git https://github.com/XQuartz/xorg-server
+file mesa_25.2.8.orig.tar.xz 097842f3e49d996868b38688db87b006f7d4541e93ce86d2f341d8b3e7be7c93 https://archive.mesa3d.org/mesa-25.2.8.tar.xz http://archive.ubuntu.com/ubuntu/pool/main/m/mesa/mesa_25.2.8.orig.tar.xz

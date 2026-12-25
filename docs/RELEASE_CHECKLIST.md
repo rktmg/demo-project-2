@@ -10,6 +10,8 @@ A release needs every box. The signed APK is made last. How to sign is in
 - [x] Complete life cycle with a real Ubuntu as an ordinary user, all four desktops, on a PC
 - [x] Interrupted, damaged and impossible installations; interrupted updates
 - [x] Data in the shape of 1.3.1, snapshots made by 2.1.1: opened without a change, brought over
+- [x] The real `libXlorie.so` outside Android: XFCE, input, clipboard, turning, coming back
+- [x] All third-party sources collected and checked; notices complete
 - [x] Test build: package, version, architecture, structure and signature checked. **It carries the
       development key and is not a release**
 
@@ -21,17 +23,12 @@ A release needs every box. The signed APK is made last. How to sign is in
       file, and that Android starts PRoot
 - [ ] **Signature with the key of 1.3.1.** No key was created, replaced or asked for
 - [ ] The CI workflow runs once on GitHub, with the NDK
+- [ ] Which repository built `libXlorie.so`, see [COMPLIANCE.md](../COMPLIANCE.md)
 - [ ] A word to users with root before the update: make a snapshot first
-
-## Needs somebody with network access to the sources
-
-- [ ] Copies of the sources of `libXlorie.so` and Mesa beside the APK, see
-      [COMPLIANCE.md](../COMPLIANCE.md)
-- [ ] The links in `vendor/libXlorie/README.md` work
 
 ## At the release
 
 - [ ] `cargo xtask apk --key … --cert … --out droiddesk-3.0.0.apk`
 - [ ] `apksigner verify --print-certs`: same certificate as 1.3.1
 - [ ] Upgrade over the published 1.3.1 on a phone, once more with this very file
-- [ ] Tag, source archive and release notes
+- [ ] Tag, release notes, source archive and the archive of `cargo xtask sources`

@@ -33,7 +33,8 @@ OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 GPL-2.0-or-later, Copyright 2015 STMicroelectronics, the PRoot and Termux developers. Version 5.1.107 of
 <https://github.com/termux/proot>, compiled from the source in `vendor/proot`, with the change
 in `vendor/proot/droiddesk.patch`. License text:
-`LICENSES/GPL-2.0.txt`. Used here under version 3 together with the rest.
+`LICENSES/GPL-2.0.txt`. Used here under version 3 together with the rest. One header of it has
+definitions from the GNU C Library, Copyright 1995-2020 Free Software Foundation, LGPL-2.1-or-later.
 
 **talloc 2.4.2, inside `libproot.so`**
 LGPL-3.0-or-later, Copyright 2004-2023 Andrew Tridgell, Stefan Metzmacher and the Samba team.
@@ -41,8 +42,9 @@ LGPL-3.0-or-later, Copyright 2004-2023 Andrew Tridgell, Stefan Metzmacher and th
 changes it can build the app again with `cargo xtask apk`.
 
 **Mesa 25.2.8, Turnip driver, `libdroiddesk_turnip.so`**
-MIT. Copyright the Mesa contributors, among them Google, Intel, Red Hat and Valve; see
-`LICENSES/MESA.txt`. `vendor/turnip/README.md` names the source and the commands. It includes the
+MIT. Copyright the Mesa contributors, among them Google, Intel, Red Hat and Valve. It includes Berkeley
+SoftFloat, xxHash and a sorting library of the Fuchsia project under BSD licenses, and headers of the
+Khronos Group under Apache-2.0. All notices and texts: `LICENSES/MESA.txt`. `vendor/turnip/README.md` names the source and the commands. It includes the
 kernel's interface description `msm_kgsl.h` (GPL-2.0 with the exception for system calls).
 
 **Wallpaper "sunset wave"**

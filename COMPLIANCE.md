@@ -24,26 +24,29 @@ sources with the checksum in `vendor/proot/README.md`.
 | Input code from Chromium | BSD-3-Clause | Notice and disclaimer | `THIRD_PARTY_NOTICES.md`; About screen |
 | PRoot | GPL-2.0-or-later | License text, source of the exact version, note of changes | `vendor/proot` with `droiddesk.patch`, `LICENSES/GPL-2.0.txt`; About screen |
 | talloc, linked into PRoot | LGPL-3.0-or-later | License texts, source, a way to use a changed version | `vendor/talloc`, `LICENSES/LGPL-3.0.txt`; everything around it is here as source and built with one command |
-| Turnip driver of Mesa | MIT and similar | Copyright notices and license text | `LICENSES/MESA.txt`; About screen |
+| Turnip driver of Mesa | MIT, BSD, Apache-2.0 and similar | Copyright notices and license text | `LICENSES/MESA.txt`; About screen |
 | Rust libraries, fonts | MIT, Apache-2.0, OFL and others | Notices and texts | `LICENSES/RUST-CRATES.txt`; About screen |
 | Wallpaper | Pexels License | No sale or redistribution of the picture itself on photo or wallpaper platforms. Changes and use in apps are allowed; no attribution needed | Not a free license in the sense of the GPL, but the picture is a separate file. Stores that only take free artwork, such as F-Droid, will want another one |
 
 GPL-3.0 section 6 (d) allows pointing to a server run by someone else for the source, as long as
-it stays available. If a listed source disappears, the project has to provide it.
+it stays available. DroidDesk does not rely on that: `cargo xtask sources` collects the source of
+everything in the APK that is not in this repository into one archive for the release page.
+`vendor/sources.txt` lists the commits and checksums; Git and SHA-256 check each one.
 
 ## To do for every release
 
-- [ ] Publish the source archive of the exact version next to the APK.
+- [ ] Publish next to the APK: the source archive of the exact version **and** the archive that
+      `cargo xtask sources` writes. No APK without both.
 - [ ] Sign with the project's own key. Users can only update from 1.3.1 with that key.
-- [ ] Check that the links in `vendor/libXlorie/README.md` and `vendor/turnip/README.md` work.
 
 ## Still open
 
-- [ ] **Safety copy of the sources.** The project does not host copies of the sources of
-      `libXlorie.so` and Mesa yet. Uploading them next to the APK makes it independent of
-      other servers. The machine used here could not reach several of them.
-- [ ] **Build `libXlorie.so` from its source** with the NDK. Its origin was proven by comparison,
-      not by building it again. An own build would end any doubt.
+- [ ] **Upload the archive of third-party sources** with the release. It exists and was checked, but only
+      the owner can publish it.
+- [ ] **Who built `libXlorie.so`?** It names a GitHub Actions run of a repository called `termux-x11`,
+      with a change that points to DroidDesk. That repository is not public. The owner should say which
+      it was, or build the library anew. The source is certain either way, see
+      `vendor/libXlorie/README.md`.
 - [ ] Have a maintainer or lawyer review this file.
 
 ## Done
@@ -51,6 +54,10 @@ it stays available. If a listed source disappears, the project has to provide it
 - [x] GPL-3.0 license, notices and attribution
 - [x] In-app legal screen with all texts
 - [x] Exact source, version, local change and licenses of `libXlorie.so`
+- [x] `libXlorie.so` built from the listed source: same functions, same texts, runs a desktop
+- [x] Archive of all third-party sources; every commit and checksum matches
+- [x] Notices compared line by line with the sources of the X server, Mesa, PRoot and talloc. 25 texts of
+      the X.Org libraries and the BSD and Apache parts of Mesa were missing and were added
 - [x] Source of PRoot and talloc in the repository, compiled with every build
 - [x] Author and license of the wallpaper
 - [x] Libraries of unknown origin removed (`libtalloc.so`, `libandroid-shmem.so`)

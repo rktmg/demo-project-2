@@ -62,3 +62,15 @@ later. One of them should have a Snapdragon processor.
 | DEV-50 | 1.3.1 to this version, with root | Installed published APK with own files; list them with checksums before and after | Same files; "From an earlier DroidDesk" copies them | | BLOCKED |
 | DEV-51 | 1.3.1 or 2.x without root | As above | Same files; copied; deleted only on request | | BLOCKED |
 | DEV-52 | Snapshot of 2.1.1 with root | Restore it | Files in the home folder | | BLOCKED |
+
+## Step by step, phones A and B
+
+The numbers of [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md). Enter PASS or FAIL with the folder of the evidence.
+
+| No. | Android 9 (A09) | Android 10 (A10) |
+|---|---|---|
+| 01 to 09, beginner | NOT TESTED | NOT TESTED |
+| 10 to 15, Android | NOT TESTED | NOT TESTED |
+| 20 to 30, use | NOT TESTED | NOT TESTED |
+| 40 to 48, recovery | NOT TESTED | NOT TESTED |
+| 60 to 67, sound, graphics, other desktops | NOT TESTED | NOT TESTED |

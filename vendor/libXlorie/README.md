@@ -18,7 +18,7 @@
 ```sh
 git clone https://github.com/termux/termux-x11 && cd termux-x11
 git checkout 455aeee72caa1f81aef74dffe158b0b68179ae6e
-git submodule update --init --recursive
+git submodule update --init --recursive    # or: the folder termux-x11 of the source archive
 git apply /path/to/DroidDesk/vendor/libXlorie/droiddesk.patch
 ./gradlew assembleDebug    # needs the Android SDK, NDK 28.2 and CMake
 ```
@@ -63,8 +63,15 @@ It entered DroidDesk's repository on 16 July 2026.
 5. All 335 longer texts in `lorie/*.c` were looked up. 30 belong to debug output of `shmem.c` that
    is compiled out. The other two are the path in `droiddesk.patch`; the machine code of
    `Java_com_termux_x11_CmdEntryPoint_start` shows the replacement in the same place.
+6. On 26 December 2026 the library was built from this source and the change, with Clang 18 and the
+   public headers of Android 9 and 14 instead of the NDK. All readable texts of the two files are the
+   same, except for the compiler's. Both ask Android for the same functions, but for two that belong to
+   the compiler, and export the same functions, but for one of pixman's for the processor's vector unit,
+   which that build left out. It ran an XFCE desktop like the shipped file.
+7. The paths in the file, `/home/runner/work/termux-x11/termux-x11/…`, show that GitHub Actions built it, in a
+   repository named `termux-x11`. The change is not in the original one, so this was a copy, and none is
+   public under the name of DroidDesk's owner.
 
-This proves the version and finds that change. A local change that touches neither texts nor the
-functions looked at would not have been noticed, and the library was not built again: that needs
-the NDK. DroidDesk sets `TMPDIR` before it starts the server, so the change has no effect, and an
+This proves the version and finds that change. The machine code is not identical, because the
+compiler was another. DroidDesk sets `TMPDIR` before it starts the server, so the change has no effect, and an
 unmodified build of the commit can take the file's place.

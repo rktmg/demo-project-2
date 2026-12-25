@@ -30,7 +30,8 @@ openssl pkcs12 -in release.p12 -nokeys -clcerts | openssl x509 -out cert.pem
 5. `cargo xtask apk --key key.pem --cert cert.pem --out droiddesk-3.0.1.apk`
 6. `apksigner verify --print-certs droiddesk-3.0.1.apk`: compare the certificate with the
    previous release.
-7. Create the GitHub release `v3.0.1` with the APK as its first `.apk` file and the
-   source archive. The release notes appear in the app; keep them short.
+7. `cargo xtask sources droiddesk-3.0.1-third-party-source.tar.xz`
+8. Create the GitHub release `v3.0.1` with the APK as its first `.apk` file and both source
+   archives. The licenses do not allow the APK without them. The release notes appear in the app; keep them short.
 
 Drafts and pre-releases are not offered to users.

@@ -6,6 +6,7 @@ mod dex;
 mod licenses;
 mod proot;
 mod res;
+mod sources;
 
 use apk::{Entry, Signer};
 use res::{el, text, Value};
@@ -28,6 +29,8 @@ cargo xtask shims      Builds only the program that runs inside Ubuntu.
 cargo xtask host-tools Builds PRoot and the program inside Ubuntu for this computer
     (target/host-tools), which the tests with a real Ubuntu use.
 cargo xtask licenses   Updates LICENSES/RUST-CRATES.txt after a change of dependencies.
+cargo xtask sources OUT.tar.xz [FOLDER]   Collects the source of everything in the APK that is not
+    in this repository, for publishing beside a release. Takes files from FOLDER if they are there.
 cargo xtask api android.jar   Checks every Android name we use against a version of Android
     (platforms/android-28/android.jar from the Android SDK).
 cargo xtask dex FILE   Writes only the glue classes, for inspection.
@@ -483,6 +486,12 @@ fn main() {
         "api" => match args.next() {
             Some(jar) => api::check(Path::new(&jar)),
             None => Err("api needs the path of an android.jar".into()),
+        },
+        "sources" => match args.next() {
+            Some(out) => {
+                sources::collect(&root().join(out), args.next().map(PathBuf::from).as_deref())
+            }
+            None => Err("sources needs the name of the archive to write".into()),
         },
         "licenses" => licenses::collect(&root(), ANDROID)
             .and_then(|t| write(&root().join("LICENSES/RUST-CRATES.txt"), t.as_bytes())),
