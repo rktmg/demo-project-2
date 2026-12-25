@@ -2,7 +2,68 @@
 
 25 December 2026. Source HEAD `132cdf3`, APK SHA-256 `67e9c81c…2a47313b`. No file of the project was changed.
 
-## Decision
+## State after the fixes: 2.1.1
+
+**2. RELEASE CANDIDATE — DEVICE TESTING REQUIRED**
+
+All blockers that can be fixed in the code are fixed: B1 to B5, and B8, which this audit had missed.
+**Two remain that nobody can fix here: B6, no test on a phone, and B7, the release key.** No release
+APK was made.
+
+The same 72 tests, judged anew. Details of each fix are at the end of this document.
+
+| Status | 2.1.0 | 2.1.1 | Which ones in 2.1.1 |
+|---|---|---|---|
+| PASS | 29 | 47 | |
+| PARTIAL | 10 | 9 | NAT-01, NAT-03, NODE-07, ROOT-15, UPG-02, SEC-03, SEC-04, LIC-02, LIC-04 |
+| FAIL | 15 | 0 | |
+| BLOCKED | 14 | 14 | All need a phone, the release key, GitHub or servers that cannot be reached here |
+| NOT TESTED | 4 | 2 | UPG-04, REL-03 |
+
+| ID | Now | What was done on 2.1.1 | Evidence |
+|---|---|---|---|
+| AUT-01 | PASS | 229 tests passed, 0 failed; 8 need root or files and were run by hand | check_final.log |
+| AUT-02, AUT-03 | PASS | Clippy for PC, Android and both shims, `cargo fmt --check`: clean | check_final.log |
+| AUT-04 | PASS | `cargo audit`: nothing in 269 libraries | cargo-audit.log |
+| AUT-06 | PASS | The three places that could hang read the notice first | `chroot_e2e.rs`, `native_e2e.rs` |
+| AUT-07 | PASS | 300 screens: 24 threads, 8 files, memory levels off as in 2.1.0 | jvm_cycle.log |
+| AND-01 | PASS | 326 names, API 28 and 37 | shell output |
+| AND-03 | PASS | Foreign intents ignored. **Simulation** | B5_final.log |
+| AND-04 | PASS | Permission removed | manifest test |
+| ROOT-01 | PASS | ARM64 emulation from an empty root folder, with 63 updates. The test computer restarted near the end, in the middle of a removal; the whole test was then run again in the interrupted system and passed | rooted_arm64_part1.log, rooted_arm64.log |
+| ROOT-02, ROOT-03 | PASS | App killed in the download and during the installation; resumed at byte 9,437,184; finished with 366 packages | setup_interrupted.log |
+| ROOT-04 | PASS | The old system stays; the user is asked | B1.log, safety_final.log |
+| ROOT-05, ROOT-06 | PASS | Tools killed at 12 moments of an installation and 3 times during a replacement: all repaired | crash_final.log, upg_final.log |
+| ROOT-07, ROOT-08 | PASS | Stop: 5 of 5 installations complete. Cancel: tells what happened, with two kinds of `su` | final_package_work.log |
+| ROOT-09 | PASS | Error without a network | M2.log |
+| ROOT-10 | PASS | Session found again, Stop leaves nothing | M1.log, safety_final.log |
+| ROOT-11 | PASS | Refused by name | M4.log |
+| ROOT-12 | PASS | Not repeated | probe_lifecycle_x86.log |
+| ROOT-13 | PASS | Other packages work and are reported as such; "Update all" names the broken one | setup_interrupted.log |
+| ROOT-14 | PASS | Refused before unpacking with both sizes; a storage that fills up is named and repaired | M5.log |
+| ROOT-15 | PARTIAL | A way back for single packages while the server has the earlier version. No rollback of a whole update, as decided | M7.log |
+| NAT-01 | PARTIAL | All four desktops passed again; their programs are stand-ins | native_final.log |
+| DE-01 to DE-04 | PASS | As above, repeated: typing, file manager, turning, setting kept, nothing left | desktops.log |
+| NODE-01 to NODE-06 | PASS | x86-64 and ARM64 emulation: install, project with `express`, worker, crypto, remove, install again, Node.js 22 and 16 beside it | node_x86.log, node_arm64.log |
+| NODE-07 | PARTIAL | Upgrade and way back work. Ubuntu 24.04 has only one version, so the newer one was the same program with a higher number | node_x86.log, node_arm64.log |
+| UPG-01 | PASS | Repeated with an installation made by 2.0.0 itself | upgrade_200.log |
+| UPG-02 | PARTIAL | Files untouched, owners can be repaired. The data has the shape of 1.3.1, it is not from a phone | migration.log, m8.log |
+| UPG-05 | PASS | Names, rights, owners, times, hard links and symbolic links come back | B2.log, safety_final.log |
+| UPG-06 | PASS | Not repeated; the code is unchanged | probe_diskfull.log |
+| SEC-03 | PARTIAL | Signature needed for Ubuntu; its real file and Kali are open | m7.log |
+| LIC-01 | PASS | The test build was made again from the source archive and is identical | repro.log |
+| REL-01, REL-02 | PASS, BLOCKED | Test build 20101 / 2.1.1, arm64, valid v2 signature of the **development key**; one changed byte is refused | apk.log |
+
+Tests that are not in this list were not affected and keep their result.
+
+Documents: [device tests](DEVICE_TEST_RESULTS.md), [upgrades](UPGRADE_COMPATIBILITY.md),
+[security](SECURITY_REVIEW.md), [release checklist](RELEASE_CHECKLIST.md).
+
+---
+
+**Everything from here to "Fixes after the audit" describes 2.1.0 and is unchanged.**
+
+## Decision for 2.1.0
 
 **3. NOT READY — CRITICAL BLOCKERS REMAIN**
 
@@ -212,9 +273,10 @@ One defect at a time, each with a regression test that fails before the fix:
 8. Device tests and the release signature, which need you
 
 Decisions needed: M7 (rollback) and m2 (request the storage permission or remove it).
+
 ## Fixes after the audit
 
-The tables above describe version 2.1.0 as it was audited and stay unchanged. This section records
+The tables above, from "Decision for 2.1.0" on, stay as they were. This section records
 each fix: cause, change, regression test and evidence. "Rooted PC" means the engine and helper on
 x86-64 with a real Ubuntu, apt and dpkg. None of it is proof for a phone.
 
@@ -472,3 +534,20 @@ Rules for contributors are written down. `BUILDING.md` now warns against uninsta
 - **Evidence:** `fix/m8.log`: 4,930 files corrected, the checksum over all contents is the same before
   and after, `su` works for another user, an unsigned image is refused.
 - **Limit:** the system was made in the shape of 1.3.1. A real one from a phone was **not available**.
+
+### Node.js: installation, removal, upgrade, reinstallation
+
+- **x86-64, through the app's store:** installed, a project with 65 packages from the registry ran as
+  a server, with a worker thread, crypto and a child process. Removed: `node` is gone, the project
+  stays. Installed again: the project runs. Upgraded and put back: the project runs each time.
+- **ARM64 under emulation, with apt inside the system:** the same steps with the same results, which
+  closes the gaps NODE-04 and NODE-06.
+- **Limits:** Ubuntu 24.04 offers one version, so the "newer" one was the genuine package under a
+  higher number from a local repository. npm was told to trust the certificate of the test computer's
+  proxy. Without root, only a stand-in package was installed (NAT-03).
+- **Evidence:** `fix/node_x86.log`, `fix/node_arm64.log`.
+
+### M9. `cargo fmt`: fixed
+
+The whole code was formatted with the default settings in one commit that does nothing else
+(`5f68c72`). CI checks it from now on.

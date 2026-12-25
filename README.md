@@ -7,7 +7,8 @@ packages, and shows it on the phone or on a connected monitor. It is not an emul
 run directly on the phone's processor.
 
 > **Version 2 is a rewrite and has not yet run on a phone.** It was tested on a PC as far as that is
-> possible, including its ARM64 programs with Android 9's C library. [docs/TESTING.md](docs/TESTING.md) lists what was tested and what was not.
+> possible, including its ARM64 programs with Android 9's C library. [docs/TESTING.md](docs/TESTING.md) lists what was tested and what was not,
+> [docs/DEVICE_TEST_RESULTS.md](docs/DEVICE_TEST_RESULTS.md) what a phone has to show.
 > Back up your data before trying it.
 
 ## Features
@@ -18,7 +19,7 @@ run directly on the phone's processor.
 - Rooted: Ubuntu or Kali. Not rooted: Termux packages
 - Not rooted: sound, and hardware graphics on Adreno through Turnip and Zink
 - Touch, trackpad mode, mouse, pen, and real or on-screen keyboards
-- App store, terminal, snapshots, storage overview
+- App store with a way back after updates, terminal, snapshots, storage overview
 - Android apps in the Linux menu and dock, shared clipboard
 - Can replace the phone's home screen
 - Works with screen readers, and shows text in all scripts that the phone has fonts for

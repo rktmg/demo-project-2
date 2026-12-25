@@ -2,7 +2,8 @@
 
 ```sh
 cargo test --workspace
-cargo clippy --workspace --all-targets
+cargo clippy --workspace --all-targets --all-features
+cargo fmt --all --check
 ```
 
 The tests run on a Linux PC without a phone or root. Some skip themselves when a tool is missing:
@@ -28,6 +29,13 @@ Screenshots of all screens:
 ```sh
 EGL_PLATFORM=surfaceless DROIDDESK_SHOTS=/tmp/shots cargo test -p droiddesk-ui
 ```
+
+## Rooted safety tests
+
+`crates/runtime/tests/chroot_safety.rs` tries what must never lose data: setup over an existing
+system, snapshots, Stop and Cancel during package work, a power loss, the end of the app. Prepare the
+folder `E` as described below, with an installed Xfce, and run
+`cargo test -p droiddesk-runtime --test chroot_safety -- --ignored --test-threads=1`.
 
 ## Android names
 
@@ -84,27 +92,23 @@ from a folder that may contain programs, or on a PC in a folder with Android's C
 extends the time limits and skips looking into a running session, because QEMU's threads keep a
 program from joining a mount namespace.
 
-## Results for 2.1.0
+## Results for 2.1.1
 
-Checked on 25 December 2026 on Ubuntu 24.04, x86-64.
+Checked on 25 December 2026 on Ubuntu 24.04, x86-64. The full list with evidence is in
+[RELEASE_AUDIT_2.1.0.md](RELEASE_AUDIT_2.1.0.md).
 
 | Check | Result |
 |---|---|
-| `cargo test --workspace` | 184 passed |
-| Clippy, PC and Android builds | No warnings |
-| Rooted life cycle, x86-64: XFCE, LXQt, MATE, KDE | Passed; no process and no mount left afterwards |
-| Rooted life cycle, **ARM64, Android 9 userspace**: XFCE | Passed, with 63 real updates |
-| Non-root life cycle, **ARM64, Android 9 userspace**: all four | Passed |
-| System calls of the non-root life cycle against Android 9's filter | None forbidden |
-| Turning the screen with each desktop | Panels, background and maximized windows follow |
-| 324 Android names against API 28 and 30 to 37 | All exist or are behind a version check |
-| App layer inside a Java virtual machine with stand-ins for Android 9 and libXlorie, `-Xcheck:jni` | Activities, services, input, clipboard, rotation, loss of the window and of the X server worked, with a real XFCE session behind them |
-| The same with a simulated screen reader | Explored by touch, moved the focus, pressed buttons, scrolled, opened the keyboard in a text field |
-| Processor time of the drawing threads during 5 idle seconds | 0 |
-| APK: `aapt`, `zipalign`, `apksigner` | Accepted; signature scheme v2 |
-| `classes.dex`: `dexdump`, and loaded as Java with full verification | All 11 classes accepted |
-| Libraries: undefined symbols compared with Android 9's lists | None missing |
-| Alignment for 16 KB pages | All libraries |
+| `cargo test --workspace` | 229 passed, 8 need root or files |
+| `cargo fmt --check`; Clippy for PC, Android, both shims | Clean |
+| `cargo audit` | No known weakness |
+| Rooted safety tests, x86-64 | 6 of 6 |
+| Rooted life cycle, x86-64: XFCE, LXQt, MATE, KDE | Passed |
+| Rooted life cycle, **ARM64, Android 9 C library**: XFCE | Passed, with 63 real updates |
+| Non-root life cycle, **ARM64, Android 9 C library**: all four | Passed, with stand-ins for the desktop programs |
+| 326 Android names against API 28 and 37 | All exist or are behind a version check |
+| App layer inside a Java virtual machine with stand-ins | Screens, foreign intents, update answer worked |
+| Test APK: `aapt`, `zipalign`, `apksigner` | Accepted; signature scheme v2, development key |
 
 The Java test harness is not part of the repository, because it is Java code.
 
@@ -113,25 +117,12 @@ The Java test harness is not part of the repository, because it is Java code.
 - Anything on a phone, including start-up, permissions, background limits and SELinux
 - The real `libXlorie.so`, any GPU, any sound, TalkBack
 - Real desktop programs from Termux's repositories
-- HTTPS downloads of root file systems, the Kali image, the update installer
+- The setup from Ubuntu's own server with its real signature, the Kali image, Android's update installer
 
 ## Device checklist
 
-Before a release, on one rooted and one non-rooted ARM64 phone, once with Android 9 or 10 and
-once with Android 15 or later:
-
-1. Install over version 1.3.1 signed with the release key. The desktop must still be there, with the
-   user's own settings.
-2. Fresh setup. Cancel it once in the middle, then finish it.
-3. Open the desktop. Try the three input modes, the keyboard, copy and paste in both
-   directions, rotation, and a USB or Bluetooth mouse.
-4. Install Firefox and a text editor from the store. Without root, play a video with sound.
-5. Change the desktop environment in Settings and back.
-6. Set the phone to Nepali, Japanese and Chinese and look at app names.
-7. Turn TalkBack on and set up, start and stop the desktop without looking.
-8. Leave the app for an hour with the screen off and return.
-9. Stop from the notification. `ps` must show no Linux process.
-10. Create a snapshot, change a file, restore.
-11. Compare `adb shell dumpsys batterystats` with the desktop idle.
+The tests for phones, with a place for their results, are in
+[DEVICE_TEST_RESULTS.md](DEVICE_TEST_RESULTS.md). What a release needs is in
+[RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 
 `adb logcat -s DroidDesk LorieNative` shows what the app does.

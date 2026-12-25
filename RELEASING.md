@@ -21,7 +21,7 @@ openssl pkcs12 -in release.p12 -nokeys -clcerts | openssl x509 -out cert.pem
 
 ## Each release
 
-1. Work through the device checklist in [docs/TESTING.md](docs/TESTING.md) and the open points in
+1. Work through [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) and the open points in
    [COMPLIANCE.md](COMPLIANCE.md).
 2. Run `cargo xtask api` with the `android.jar` of API 28 and of the newest Android.
 3. Set `version` under `[workspace.package]` in `Cargo.toml` and in both `shim` crates. The
