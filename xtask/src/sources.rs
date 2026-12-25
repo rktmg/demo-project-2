@@ -121,7 +121,7 @@ pub fn collect(out: &Path, local: Option<&Path>) -> Res<()> {
     let mut vendor = cargo();
     vendor
         .current_dir(root())
-        .args(["vendor", "--locked", "--quiet"]);
+        .args(["vendor", "--locked", "--quiet", "--versioned-dirs"]);
     if std::env::var_os("DROIDDESK_BUILD_STD").is_some() {
         // Also what Rust's own library needs, for those who compile that too.
         vendor.arg("--sync").arg(rust_library()?);

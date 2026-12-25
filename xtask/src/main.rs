@@ -75,13 +75,36 @@ fn cargo() -> Command {
     Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
 }
 
+/// The folder that holds the Rust libraries: cargo's own, or the one of the source archive.
+fn crates_folder() -> Res<PathBuf> {
+    let out = cargo()
+        .current_dir(root())
+        .args(["metadata", "--format-version", "1", "--locked"])
+        .output()
+        .map_err(|e| format!("cargo: {e}"))?;
+    let all: serde_json::Value = serde_json::from_slice(&out.stdout)
+        .map_err(|e| format!("{e}\n{}", String::from_utf8_lossy(&out.stderr)))?;
+    let library = all["packages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|p| !p["source"].is_null())
+        .and_then(|p| p["manifest_path"].as_str());
+    library
+        .and_then(|manifest| Path::new(manifest).ancestors().nth(2))
+        .map(Path::to_path_buf)
+        .ok_or_else(|| "cargo metadata names no library".into())
+}
+
 /// Shared by all release builds: no build paths in the output, so that two machines agree.
-fn remap() -> Vec<String> {
+fn remap() -> Res<Vec<String>> {
     let home = std::env::var("CARGO_HOME")
         .unwrap_or_else(|_| format!("{}/.cargo", std::env::var("HOME").unwrap_or_default()));
     let mut out = vec![
         format!("--remap-path-prefix={}=/src", root().display()),
         format!("--remap-path-prefix={home}=/cargo"),
+        // The last one that fits counts.
+        format!("--remap-path-prefix={}=/crates", crates_folder()?.display()),
     ];
     let sysroot = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
         .args(["--print", "sysroot"])
@@ -92,7 +115,7 @@ fn remap() -> Vec<String> {
             String::from_utf8_lossy(&o.stdout).trim()
         ));
     }
-    out
+    Ok(out)
 }
 
 /// Points cargo and the `cc` crate at the NDK unless the caller configured them already.
@@ -187,7 +210,7 @@ fn build_android(target: &Path, packages: &[&str]) -> Res<()> {
         c.arg("-Zbuild-std=std,panic_unwind")
             .env("RUSTC_BOOTSTRAP", "1");
     }
-    let mut flags = remap();
+    let mut flags = remap()?;
     // Devices with 16 KB memory pages, Android 15 and later.
     flags.push("-Clink-arg=-Wl,-z,max-page-size=16384".into());
     c.env("CARGO_ENCODED_RUSTFLAGS", flags.join("\x1f"))
@@ -207,7 +230,7 @@ fn build_shims(target: &Path, triple: &str) -> Res<()> {
             "-Zbuild-std-features=compiler-builtins-mem",
         ])
         .env("RUSTC_BOOTSTRAP", "1");
-    let mut flags = remap();
+    let mut flags = remap()?;
     // LLD from the Rust toolchain: no cross-compiler needed.
     flags.extend(
         [
