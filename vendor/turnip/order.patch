@@ -1,0 +1,874 @@
+--- a/src/freedreno/isa/encode.h
++++ b/src/freedreno/isa/encode.h
+@@ -1556,12 +1556,12 @@
+ static inline int64_t
+ __cat5_s2en_bindless_base_expr_anon_15(struct encode_state *s, const struct bitset_params *p, const struct ir3_instruction * src)
+ {
+-    int64_t BASE_HI;
+     int64_t BASE_LO;
+-
+-          BASE_HI = p->BASE_HI;
++    int64_t BASE_HI;
+ 
+           BASE_LO = src->cat5.tex_base & 0x1;
++
++          BASE_HI = p->BASE_HI;
+     return (BASE_HI * 2) | BASE_LO;
+ }
+ 
+@@ -1583,12 +1583,12 @@
+ static inline int64_t
+ __cat5_src2_expr_anon_20(struct encode_state *s, const struct bitset_params *p, const struct ir3_register * src)
+ {
+-    int64_t O;
+     int64_t NUM_SRC;
+-
+-          O = p->O;
++    int64_t O;
+ 
+           NUM_SRC = p->NUM_SRC;
++
++          O = p->O;
+     return O || (NUM_SRC > 1);
+ }
+ 
+@@ -1858,11 +1858,13 @@
+ __instruction_expr_anon_5(struct encode_state *s, const struct bitset_params *p, const struct ir3_instruction * src)
+ {
+     int64_t DST_TYPE;
+-    int64_t DST;
+     int64_t SRC_TYPE;
++    int64_t DST;
+ 
+           DST_TYPE = src->cat1.dst_type;
+ 
++          SRC_TYPE = src->cat1.src_type;
++
+           { 
+  struct bitset_params bp = {
+     .DST_REL = !!(src->dsts[0]->flags & IR3_REG_RELATIV),  /* DST_REL */
+@@ -1871,8 +1873,6 @@
+           const bitmask_t tmp = encode__cat1_dst(s, &bp, src->dsts[0]);
+           DST = bitmask_to_uint64_t(tmp);
+           }
+-
+-          SRC_TYPE = src->cat1.src_type;
+     return (DST == 0xf4 /* a0.x */) && (SRC_TYPE == 4 /* s16 */) && (DST_TYPE == 4);
+ }
+ 
+@@ -1882,11 +1882,13 @@
+ __instruction_expr_anon_6(struct encode_state *s, const struct bitset_params *p, const struct ir3_instruction * src)
+ {
+     int64_t DST_TYPE;
+-    int64_t DST;
+     int64_t SRC_TYPE;
++    int64_t DST;
+ 
+           DST_TYPE = src->cat1.dst_type;
+ 
++          SRC_TYPE = src->cat1.src_type;
++
+           { 
+  struct bitset_params bp = {
+     .DST_REL = !!(src->dsts[0]->flags & IR3_REG_RELATIV),  /* DST_REL */
+@@ -1895,8 +1897,6 @@
+           const bitmask_t tmp = encode__cat1_dst(s, &bp, src->dsts[0]);
+           DST = bitmask_to_uint64_t(tmp);
+           }
+-
+-          SRC_TYPE = src->cat1.src_type;
+     return (DST == 0xf5 /* a0.y */) && (SRC_TYPE == 2 /* u16 */) && (DST_TYPE == 2);
+ }
+ 
+@@ -1905,12 +1905,12 @@
+ static inline int64_t
+ __instruction_expr_anon_7(struct encode_state *s, const struct bitset_params *p, const struct ir3_instruction * src)
+ {
+-    int64_t DST_TYPE;
+     int64_t SRC_TYPE;
+-
+-          DST_TYPE = src->cat1.dst_type;
++    int64_t DST_TYPE;
+ 
+           SRC_TYPE = src->cat1.src_type;
++
++          DST_TYPE = src->cat1.dst_type;
+     return SRC_TYPE != DST_TYPE;
+ }
+ 
+@@ -1960,15 +1960,15 @@
+ static inline int64_t
+ __instruction_expr___cat2_cat3_nop_encoding(struct encode_state *s, const struct bitset_params *p, const struct ir3_instruction * src)
+ {
++    int64_t SRC1_R;
+     int64_t SRC2_R;
+     int64_t REPEAT;
+-    int64_t SRC1_R;
++
++          SRC1_R = extract_SRC1_R(src);
+ 
+           SRC2_R = extract_SRC2_R(src);
+ 
+           REPEAT = src->repeat;
+-
+-          SRC1_R = extract_SRC1_R(src);
+     return ((SRC1_R != 0) || (SRC2_R != 0)) && (REPEAT == 0);
+ }
+ 
+@@ -1977,12 +1977,12 @@
+ static inline int64_t
+ __instruction_expr___cat2_cat3_nop_value(struct encode_state *s, const struct bitset_params *p, const struct ir3_instruction * src)
+ {
+-    int64_t SRC2_R;
+     int64_t SRC1_R;
+-
+-          SRC2_R = extract_SRC2_R(src);
++    int64_t SRC2_R;
+ 
+           SRC1_R = extract_SRC1_R(src);
++
++          SRC2_R = extract_SRC2_R(src);
+     return SRC1_R | (SRC2_R << 1);
+ }
+ 
+@@ -1991,9 +1991,14 @@
+ static inline int64_t
+ __instruction_expr___dest_half(struct encode_state *s, const struct bitset_params *p, const struct ir3_instruction * src)
+ {
+-    int64_t DST;
+     int64_t FULL;
+     int64_t DST_CONV;
++    int64_t DST;
++
++          FULL = !(src->srcs[0]->flags & IR3_REG_HALF);
++
++          DST_CONV = ((src->dsts[0]->num >> 2) == 62) ? 0 :
++			!!((src->srcs[0]->flags ^ src->dsts[0]->flags) & IR3_REG_HALF);
+ 
+           { 
+  struct bitset_params bp = {
+@@ -2002,11 +2007,6 @@
+           const bitmask_t tmp = encode__reg_gpr(s, &bp, src->dsts[0]);
+           DST = bitmask_to_uint64_t(tmp);
+           }
+-
+-          FULL = !(src->srcs[0]->flags & IR3_REG_HALF);
+-
+-          DST_CONV = ((src->dsts[0]->num >> 2) == 62) ? 0 :
+-			!!((src->srcs[0]->flags ^ src->dsts[0]->flags) & IR3_REG_HALF);
+     return (FULL == DST_CONV) && (DST <= 0xf7 /* p0.x */);
+ }
+ 
+@@ -2248,12 +2248,12 @@
+ static inline int64_t
+ __instruction_expr_anon_32(struct encode_state *s, const struct bitset_params *p, const struct ir3_instruction * src)
+ {
+-    int64_t OFF_LO;
+     int64_t OFF_HI;
+-
+-          OFF_LO = extract_reg_iim(src->srcs[1]) & 0xff;
++    int64_t OFF_LO;
+ 
+           OFF_HI = extract_reg_iim(src->srcs[1]) >> 8;
++
++          OFF_LO = extract_reg_iim(src->srcs[1]) & 0xff;
+     return (OFF_HI << 8) | OFF_LO;
+ }
+ 
+@@ -2295,12 +2295,12 @@
+ static inline int64_t
+ __instruction_expr_anon_36(struct encode_state *s, const struct bitset_params *p, const struct ir3_instruction * src)
+ {
+-    int64_t OFF_LO;
+     int64_t OFF_HI;
+-
+-          OFF_LO = src->cat6.dst_offset & 0xff;
++    int64_t OFF_LO;
+ 
+           OFF_HI = src->cat6.dst_offset >> 8;
++
++          OFF_LO = src->cat6.dst_offset & 0xff;
+     return (OFF_HI << 8) | OFF_LO;
+ }
+ 
+@@ -6513,6 +6513,16 @@
+            
+     {
+ 
++             fld = src->cat1.src_type;
++             const bitmask_t packed = pack_field(50, 52, fld, false);  /* SRC_TYPE */
++             BITSET_OR(val.bitset, val.bitset, packed.bitset);
++             
++    }
++
++
++           
++    {
++
+              { 
+  struct bitset_params bp = {
+     .DST_REL = !!(src->dsts[0]->flags & IR3_REG_RELATIV),  /* DST_REL */
+@@ -6530,16 +6540,6 @@
+            
+     {
+ 
+-             fld = src->cat1.src_type;
+-             const bitmask_t packed = pack_field(50, 52, fld, false);  /* SRC_TYPE */
+-             BITSET_OR(val.bitset, val.bitset, packed.bitset);
+-             
+-    }
+-
+-
+-           
+-    {
+-
+              fld = !!(src->dsts[0]->flags & IR3_REG_RELATIV);
+              const bitmask_t packed = pack_field(49, 49, fld, false);  /* DST_REL */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+@@ -6710,6 +6710,16 @@
+            
+     {
+ 
++             fld = src->cat1.src_type;
++             const bitmask_t packed = pack_field(50, 52, fld, false);  /* SRC_TYPE */
++             BITSET_OR(val.bitset, val.bitset, packed.bitset);
++             
++    }
++
++
++           
++    {
++
+              { 
+  struct bitset_params bp = {
+     .DST_REL = !!(src->dsts[0]->flags & IR3_REG_RELATIV),  /* DST_REL */
+@@ -6727,16 +6737,6 @@
+            
+     {
+ 
+-             fld = src->cat1.src_type;
+-             const bitmask_t packed = pack_field(50, 52, fld, false);  /* SRC_TYPE */
+-             BITSET_OR(val.bitset, val.bitset, packed.bitset);
+-             
+-    }
+-
+-
+-           
+-    {
+-
+              fld = !!(src->dsts[0]->flags & IR3_REG_RELATIV);
+              const bitmask_t packed = pack_field(49, 49, fld, false);  /* DST_REL */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+@@ -7170,6 +7170,16 @@
+            
+     {
+ 
++             fld = src->cat1.src_type;
++             const bitmask_t packed = pack_field(50, 52, fld, false);  /* SRC_TYPE */
++             BITSET_OR(val.bitset, val.bitset, packed.bitset);
++             
++    }
++
++
++           
++    {
++
+              { 
+  struct bitset_params bp = {
+     .DST_REL = !!(src->dsts[0]->flags & IR3_REG_RELATIV),  /* DST_REL */
+@@ -7187,16 +7197,6 @@
+            
+     {
+ 
+-             fld = src->cat1.src_type;
+-             const bitmask_t packed = pack_field(50, 52, fld, false);  /* SRC_TYPE */
+-             BITSET_OR(val.bitset, val.bitset, packed.bitset);
+-             
+-    }
+-
+-
+-           
+-    {
+-
+              fld = !!(src->dsts[0]->flags & IR3_REG_RELATIV);
+              const bitmask_t packed = pack_field(49, 49, fld, false);  /* DST_REL */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+@@ -7368,6 +7368,16 @@
+            
+     {
+ 
++             fld = src->cat1.src_type;
++             const bitmask_t packed = pack_field(50, 52, fld, false);  /* SRC_TYPE */
++             BITSET_OR(val.bitset, val.bitset, packed.bitset);
++             
++    }
++
++
++           
++    {
++
+              { 
+  struct bitset_params bp = {
+     .DST_REL = !!(src->dsts[0]->flags & IR3_REG_RELATIV),  /* DST_REL */
+@@ -7385,16 +7395,6 @@
+            
+     {
+ 
+-             fld = src->cat1.src_type;
+-             const bitmask_t packed = pack_field(50, 52, fld, false);  /* SRC_TYPE */
+-             BITSET_OR(val.bitset, val.bitset, packed.bitset);
+-             
+-    }
+-
+-
+-           
+-    {
+-
+              fld = !!(src->dsts[0]->flags & IR3_REG_RELATIV);
+              const bitmask_t packed = pack_field(49, 49, fld, false);  /* DST_REL */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+@@ -7851,6 +7851,16 @@
+            
+     {
+ 
++             fld = src->cat1.src_type;
++             const bitmask_t packed = pack_field(50, 52, fld, false);  /* SRC_TYPE */
++             BITSET_OR(val.bitset, val.bitset, packed.bitset);
++             
++    }
++
++
++           
++    {
++
+              { 
+  struct bitset_params bp = {
+     .DST_REL = !!(src->dsts[0]->flags & IR3_REG_RELATIV),  /* DST_REL */
+@@ -7868,16 +7878,6 @@
+            
+     {
+ 
+-             fld = src->cat1.src_type;
+-             const bitmask_t packed = pack_field(50, 52, fld, false);  /* SRC_TYPE */
+-             BITSET_OR(val.bitset, val.bitset, packed.bitset);
+-             
+-    }
+-
+-
+-           
+-    {
+-
+              fld = !!(src->srcs[0]->flags & IR3_REG_LAST_USE);
+              const bitmask_t packed = pack_field(10, 10, fld, false);  /* LAST */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+@@ -8060,6 +8060,16 @@
+            
+     {
+ 
++             fld = src->cat1.src_type;
++             const bitmask_t packed = pack_field(50, 52, fld, false);  /* SRC_TYPE */
++             BITSET_OR(val.bitset, val.bitset, packed.bitset);
++             
++    }
++
++
++           
++    {
++
+              { 
+  struct bitset_params bp = {
+     .DST_REL = !!(src->dsts[0]->flags & IR3_REG_RELATIV),  /* DST_REL */
+@@ -8077,16 +8087,6 @@
+            
+     {
+ 
+-             fld = src->cat1.src_type;
+-             const bitmask_t packed = pack_field(50, 52, fld, false);  /* SRC_TYPE */
+-             BITSET_OR(val.bitset, val.bitset, packed.bitset);
+-             
+-    }
+-
+-
+-           
+-    {
+-
+              fld = !!(src->srcs[0]->flags & IR3_REG_LAST_USE);
+              const bitmask_t packed = pack_field(10, 10, fld, false);  /* LAST */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+@@ -9048,6 +9048,16 @@
+            
+     {
+ 
++             fld = src->cat1.src_type;
++             const bitmask_t packed = pack_field(50, 52, fld, false);  /* SRC_TYPE */
++             BITSET_OR(val.bitset, val.bitset, packed.bitset);
++             
++    }
++
++
++           
++    {
++
+              { 
+  struct bitset_params bp = {
+     .DST_REL = !!(src->dsts[0]->flags & IR3_REG_RELATIV),  /* DST_REL */
+@@ -9065,16 +9075,6 @@
+            
+     {
+ 
+-             fld = src->cat1.src_type;
+-             const bitmask_t packed = pack_field(50, 52, fld, false);  /* SRC_TYPE */
+-             BITSET_OR(val.bitset, val.bitset, packed.bitset);
+-             
+-    }
+-
+-
+-           
+-    {
+-
+              fld = !!(src->dsts[0]->flags & IR3_REG_RELATIV);
+              const bitmask_t packed = pack_field(49, 49, fld, false);  /* DST_REL */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+@@ -9246,6 +9246,16 @@
+            
+     {
+ 
++             fld = src->cat1.src_type;
++             const bitmask_t packed = pack_field(50, 52, fld, false);  /* SRC_TYPE */
++             BITSET_OR(val.bitset, val.bitset, packed.bitset);
++             
++    }
++
++
++           
++    {
++
+              { 
+  struct bitset_params bp = {
+     .DST_REL = !!(src->dsts[0]->flags & IR3_REG_RELATIV),  /* DST_REL */
+@@ -9263,16 +9273,6 @@
+            
+     {
+ 
+-             fld = src->cat1.src_type;
+-             const bitmask_t packed = pack_field(50, 52, fld, false);  /* SRC_TYPE */
+-             BITSET_OR(val.bitset, val.bitset, packed.bitset);
+-             
+-    }
+-
+-
+-           
+-    {
+-
+              fld = !!(src->dsts[0]->flags & IR3_REG_RELATIV);
+              const bitmask_t packed = pack_field(49, 49, fld, false);  /* DST_REL */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+@@ -9728,6 +9728,16 @@
+            
+     {
+ 
++             fld = src->cat1.src_type;
++             const bitmask_t packed = pack_field(50, 52, fld, false);  /* SRC_TYPE */
++             BITSET_OR(val.bitset, val.bitset, packed.bitset);
++             
++    }
++
++
++           
++    {
++
+              { 
+  struct bitset_params bp = {
+     .DST_REL = !!(src->dsts[0]->flags & IR3_REG_RELATIV),  /* DST_REL */
+@@ -9745,16 +9755,6 @@
+            
+     {
+ 
+-             fld = src->cat1.src_type;
+-             const bitmask_t packed = pack_field(50, 52, fld, false);  /* SRC_TYPE */
+-             BITSET_OR(val.bitset, val.bitset, packed.bitset);
+-             
+-    }
+-
+-
+-           
+-    {
+-
+              fld = !!(src->dsts[0]->flags & IR3_REG_RELATIV);
+              const bitmask_t packed = pack_field(49, 49, fld, false);  /* DST_REL */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+@@ -9926,6 +9926,16 @@
+            
+     {
+ 
++             fld = src->cat1.src_type;
++             const bitmask_t packed = pack_field(50, 52, fld, false);  /* SRC_TYPE */
++             BITSET_OR(val.bitset, val.bitset, packed.bitset);
++             
++    }
++
++
++           
++    {
++
+              { 
+  struct bitset_params bp = {
+     .DST_REL = !!(src->dsts[0]->flags & IR3_REG_RELATIV),  /* DST_REL */
+@@ -9943,16 +9953,6 @@
+            
+     {
+ 
+-             fld = src->cat1.src_type;
+-             const bitmask_t packed = pack_field(50, 52, fld, false);  /* SRC_TYPE */
+-             BITSET_OR(val.bitset, val.bitset, packed.bitset);
+-             
+-    }
+-
+-
+-           
+-    {
+-
+              fld = !!(src->dsts[0]->flags & IR3_REG_RELATIV);
+              const bitmask_t packed = pack_field(49, 49, fld, false);  /* DST_REL */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+@@ -11075,8 +11075,8 @@
+            
+     {
+ 
+-             fld = extract_SRC2_R(src);
+-             const bitmask_t packed = pack_field(51, 51, fld, false);  /* SRC2_R */
++             fld = extract_SRC1_R(src);
++             const bitmask_t packed = pack_field(43, 43, fld, false);  /* SRC1_R */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -11085,8 +11085,8 @@
+            
+     {
+ 
+-             fld = src->repeat;
+-             const bitmask_t packed = pack_field(40, 41, fld, false);  /* REPEAT */
++             fld = extract_SRC2_R(src);
++             const bitmask_t packed = pack_field(51, 51, fld, false);  /* SRC2_R */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -11095,8 +11095,8 @@
+            
+     {
+ 
+-             fld = extract_SRC1_R(src);
+-             const bitmask_t packed = pack_field(43, 43, fld, false);  /* SRC1_R */
++             fld = src->repeat;
++             const bitmask_t packed = pack_field(40, 41, fld, false);  /* REPEAT */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -11257,8 +11257,8 @@
+            
+     {
+ 
+-             fld = extract_SRC2_R(src);
+-             const bitmask_t packed = pack_field(51, 51, fld, false);  /* SRC2_R */
++             fld = extract_SRC1_R(src);
++             const bitmask_t packed = pack_field(43, 43, fld, false);  /* SRC1_R */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -11267,8 +11267,8 @@
+            
+     {
+ 
+-             fld = extract_SRC1_R(src);
+-             const bitmask_t packed = pack_field(43, 43, fld, false);  /* SRC1_R */
++             fld = extract_SRC2_R(src);
++             const bitmask_t packed = pack_field(51, 51, fld, false);  /* SRC2_R */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -11429,8 +11429,8 @@
+            
+     {
+ 
+-             fld = extract_SRC2_R(src);
+-             const bitmask_t packed = pack_field(51, 51, fld, false);  /* SRC2_R */
++             fld = extract_SRC1_R(src);
++             const bitmask_t packed = pack_field(43, 43, fld, false);  /* SRC1_R */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -11439,8 +11439,8 @@
+            
+     {
+ 
+-             fld = src->repeat;
+-             const bitmask_t packed = pack_field(40, 41, fld, false);  /* REPEAT */
++             fld = extract_SRC2_R(src);
++             const bitmask_t packed = pack_field(51, 51, fld, false);  /* SRC2_R */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -11449,8 +11449,8 @@
+            
+     {
+ 
+-             fld = extract_SRC1_R(src);
+-             const bitmask_t packed = pack_field(43, 43, fld, false);  /* SRC1_R */
++             fld = src->repeat;
++             const bitmask_t packed = pack_field(40, 41, fld, false);  /* REPEAT */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -11593,8 +11593,8 @@
+            
+     {
+ 
+-             fld = extract_SRC2_R(src);
+-             const bitmask_t packed = pack_field(51, 51, fld, false);  /* SRC2_R */
++             fld = extract_SRC1_R(src);
++             const bitmask_t packed = pack_field(43, 43, fld, false);  /* SRC1_R */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -11603,8 +11603,8 @@
+            
+     {
+ 
+-             fld = extract_SRC1_R(src);
+-             const bitmask_t packed = pack_field(43, 43, fld, false);  /* SRC1_R */
++             fld = extract_SRC2_R(src);
++             const bitmask_t packed = pack_field(51, 51, fld, false);  /* SRC2_R */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -11788,8 +11788,8 @@
+            
+     {
+ 
+-             fld = extract_SRC2_R(src);
+-             const bitmask_t packed = pack_field(51, 51, fld, false);  /* SRC2_R */
++             fld = extract_SRC1_R(src);
++             const bitmask_t packed = pack_field(43, 43, fld, false);  /* SRC1_R */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -11798,8 +11798,8 @@
+            
+     {
+ 
+-             fld = src->repeat;
+-             const bitmask_t packed = pack_field(40, 41, fld, false);  /* REPEAT */
++             fld = extract_SRC2_R(src);
++             const bitmask_t packed = pack_field(51, 51, fld, false);  /* SRC2_R */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -11808,8 +11808,8 @@
+            
+     {
+ 
+-             fld = extract_SRC1_R(src);
+-             const bitmask_t packed = pack_field(43, 43, fld, false);  /* SRC1_R */
++             fld = src->repeat;
++             const bitmask_t packed = pack_field(40, 41, fld, false);  /* REPEAT */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -11980,8 +11980,8 @@
+            
+     {
+ 
+-             fld = extract_SRC2_R(src);
+-             const bitmask_t packed = pack_field(51, 51, fld, false);  /* SRC2_R */
++             fld = extract_SRC1_R(src);
++             const bitmask_t packed = pack_field(43, 43, fld, false);  /* SRC1_R */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -11990,8 +11990,8 @@
+            
+     {
+ 
+-             fld = extract_SRC1_R(src);
+-             const bitmask_t packed = pack_field(43, 43, fld, false);  /* SRC1_R */
++             fld = extract_SRC2_R(src);
++             const bitmask_t packed = pack_field(51, 51, fld, false);  /* SRC2_R */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -12240,8 +12240,8 @@
+            
+     {
+ 
+-             fld = extract_SRC2_R(src);
+-             const bitmask_t packed = pack_field(15, 15, fld, false);  /* SRC2_R */
++             fld = extract_SRC1_R(src);
++             const bitmask_t packed = pack_field(43, 43, fld, false);  /* SRC1_R */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -12250,8 +12250,8 @@
+            
+     {
+ 
+-             fld = src->repeat;
+-             const bitmask_t packed = pack_field(40, 41, fld, false);  /* REPEAT */
++             fld = extract_SRC2_R(src);
++             const bitmask_t packed = pack_field(15, 15, fld, false);  /* SRC2_R */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -12260,8 +12260,8 @@
+            
+     {
+ 
+-             fld = extract_SRC1_R(src);
+-             const bitmask_t packed = pack_field(43, 43, fld, false);  /* SRC1_R */
++             fld = src->repeat;
++             const bitmask_t packed = pack_field(40, 41, fld, false);  /* REPEAT */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -12674,8 +12674,8 @@
+            
+     {
+ 
+-             fld = extract_SRC2_R(src);
+-             const bitmask_t packed = pack_field(15, 15, fld, false);  /* SRC2_R */
++             fld = extract_SRC1_R(src);
++             const bitmask_t packed = pack_field(43, 43, fld, false);  /* SRC1_R */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -12684,8 +12684,8 @@
+            
+     {
+ 
+-             fld = src->repeat;
+-             const bitmask_t packed = pack_field(40, 41, fld, false);  /* REPEAT */
++             fld = extract_SRC2_R(src);
++             const bitmask_t packed = pack_field(15, 15, fld, false);  /* SRC2_R */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -12694,8 +12694,8 @@
+            
+     {
+ 
+-             fld = extract_SRC1_R(src);
+-             const bitmask_t packed = pack_field(43, 43, fld, false);  /* SRC1_R */
++             fld = src->repeat;
++             const bitmask_t packed = pack_field(40, 41, fld, false);  /* REPEAT */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -13125,8 +13125,8 @@
+            
+     {
+ 
+-             fld = extract_SRC2_R(src);
+-             const bitmask_t packed = pack_field(15, 15, fld, false);  /* SRC2_R */
++             fld = extract_SRC1_R(src);
++             const bitmask_t packed = pack_field(43, 43, fld, false);  /* SRC1_R */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -13135,8 +13135,8 @@
+            
+     {
+ 
+-             fld = src->repeat;
+-             const bitmask_t packed = pack_field(40, 41, fld, false);  /* REPEAT */
++             fld = extract_SRC2_R(src);
++             const bitmask_t packed = pack_field(15, 15, fld, false);  /* SRC2_R */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -13145,8 +13145,8 @@
+            
+     {
+ 
+-             fld = extract_SRC1_R(src);
+-             const bitmask_t packed = pack_field(43, 43, fld, false);  /* SRC1_R */
++             fld = src->repeat;
++             const bitmask_t packed = pack_field(40, 41, fld, false);  /* REPEAT */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -13510,8 +13510,8 @@
+            
+     {
+ 
+-             fld = extract_SRC2_R(src);
+-             const bitmask_t packed = pack_field(15, 15, fld, false);  /* SRC2_R */
++             fld = extract_SRC1_R(src);
++             const bitmask_t packed = pack_field(43, 43, fld, false);  /* SRC1_R */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -13520,8 +13520,8 @@
+            
+     {
+ 
+-             fld = src->repeat;
+-             const bitmask_t packed = pack_field(40, 41, fld, false);  /* REPEAT */
++             fld = extract_SRC2_R(src);
++             const bitmask_t packed = pack_field(15, 15, fld, false);  /* SRC2_R */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -13530,8 +13530,8 @@
+            
+     {
+ 
+-             fld = extract_SRC1_R(src);
+-             const bitmask_t packed = pack_field(43, 43, fld, false);  /* SRC1_R */
++             fld = src->repeat;
++             const bitmask_t packed = pack_field(40, 41, fld, false);  /* REPEAT */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -19590,8 +19590,8 @@
+            
+     {
+ 
+-             fld = extract_reg_iim(src->srcs[1]) & 0xff;
+-             const bitmask_t packed = pack_field(32, 39, fld, false);  /* OFF_LO */
++             fld = extract_reg_iim(src->srcs[1]) >> 8;
++             const bitmask_t packed = pack_field(9, 13, fld, true);  /* OFF_HI */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -19600,8 +19600,8 @@
+            
+     {
+ 
+-             fld = extract_reg_iim(src->srcs[1]) >> 8;
+-             const bitmask_t packed = pack_field(9, 13, fld, true);  /* OFF_HI */
++             fld = extract_reg_iim(src->srcs[1]) & 0xff;
++             const bitmask_t packed = pack_field(32, 39, fld, false);  /* OFF_LO */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -20650,8 +20650,8 @@
+            
+     {
+ 
+-             fld = src->cat6.dst_offset & 0xff;
+-             const bitmask_t packed = pack_field(32, 39, fld, false);  /* OFF_LO */
++             fld = src->cat6.dst_offset >> 8;
++             const bitmask_t packed = pack_field(9, 13, fld, true);  /* OFF_HI */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
+@@ -20660,8 +20660,8 @@
+            
+     {
+ 
+-             fld = src->cat6.dst_offset >> 8;
+-             const bitmask_t packed = pack_field(9, 13, fld, true);  /* OFF_HI */
++             fld = src->cat6.dst_offset & 0xff;
++             const bitmask_t packed = pack_field(32, 39, fld, false);  /* OFF_LO */
+              BITSET_OR(val.bitset, val.bitset, packed.bitset);
+              
+     }
