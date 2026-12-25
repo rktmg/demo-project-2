@@ -328,6 +328,20 @@ neither output nor processor time. Then the installation script is ended, never 
   download to Android's question works. This is a simulation with Java stand-ins; on a phone it is
   **not verified**.
 
+### B8. The first setup with root failed on every phone that never had DroidDesk: found later, fixed
+
+- **This blocker was missed by the audit.** ROOT-01 passed because the test computer had the folder
+  of the display before the setup began. On a phone it does not exist then.
+- **Reproduced** with the delivered code of 2.1.0: unpacking works, and the first package command
+  ends with "bind X11 sockets: No such file or directory".
+- **Cause:** the root helper binds `files/tmp/.X11-unix` into the system. Only the X server created
+  that folder, and it starts with the first desktop, after the setup.
+- **Change:** the app creates the folder, as its own user, before each call of the helper.
+- **Regression test:** `first_setup::the_helper_finds_its_folders_before_the_first_desktop`, which
+  fails without the change.
+- **Evidence:** `fix/B8.log`: the failure of 2.1.0, and a complete setup of Ubuntu with Xfce from an
+  empty app folder. On a rooted phone **not verified**.
+
 ### M1. The desktop was lost when Android ended the app: fixed for the rooted runtime
 
 - **Reproduced:** the app was killed while the rooted desktop ran. The next start showed "Stopped",

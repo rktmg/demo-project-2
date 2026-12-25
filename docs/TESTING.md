@@ -53,6 +53,8 @@ without a password.
 3. Create a base system, `debootstrap noble base`, and pack it: `tar -C base -czf base.tar.gz .`
 4. Put a program `E/bin/su` in place that accepts `-c COMMAND` and runs it as root.
 5. Unpack: `E/lib/libdroiddesk_helper.so root E/app/files E/lib extract base.tar.gz`
+   This skips the download. The first setup of a phone is a different case, without any folder in
+   `E/app/files`; `crates/runtime/tests/first_setup.rs` covers what is special about it.
 6. Start `Xvfb :0 -screen 0 720x1600x24 -ac` and bind `/tmp/.X11-unix` to
    `E/app/files/tmp/.X11-unix`.
 7. As the unprivileged user, with `E/bin` first in `PATH`:

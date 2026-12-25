@@ -170,6 +170,14 @@ impl ChrootRuntime {
 
     /// `su -c '<helper>' 'root' ...`
     fn helper(&self, args: &[&str]) -> CommandSpec {
+        // The helper binds the first into the system and looks into the second for the wish to
+        // cancel. Until the desktop is shown for the first time, nobody else has made them. They
+        // must belong to the app: its X server puts its socket there.
+        for dir in [self.paths.x11_socket_dir(), self.paths.tmp()] {
+            if let Err(e) = std::fs::create_dir_all(&dir) {
+                log::error!("create {}: {e}", dir.display());
+            }
+        }
         let (files, native) = (
             self.paths.files.display().to_string(),
             self.paths.native_lib.display().to_string(),
