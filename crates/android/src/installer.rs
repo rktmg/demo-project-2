@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Installing a downloaded release through Android's `PackageInstaller`.
-use crate::jvm::{self, call, call_obj, context, err, jstr, new, static_call, string, with};
+use crate::jvm::{self, call, call_obj, context, err, jstr, lock, new, static_call, string, with};
 use crate::platform::{own_intent, package_manager, start};
+use crate::trust;
 use droiddesk_core::{Error, IoContext, Result, APP_ID};
 use droiddesk_runtime::model::Tone;
 use jni::objects::{JByteArray, JObject, JObjectArray, JValue};
 use jni::JNIEnv;
 use std::io::Read;
 use std::path::Path;
+use std::sync::Mutex;
 
 pub const STATUS_ACTION: &str = "com.orailnoor.droiddesk.action.INSTALL_STATUS";
 const GET_SIGNING_CERTIFICATES: i32 = 0x0800_0000;
 const GET_SIGNATURES: i32 = 0x40;
+/// Number of the installation that waits for Android's answer.
+static RUNNING: Mutex<Option<i32>> = Mutex::new(None);
 const SESSION: &str = "android/content/pm/PackageInstaller$Session";
 
 /// Signing certificates of a `PackageInfo`.
@@ -75,8 +79,10 @@ pub fn install(apk: &Path) -> Result<()> {
             .i()
             .map_err(err)?;
         let session = call_obj(env, &installer, "openSession", &format!("(I)L{SESSION};"), &[JValue::Int(id)])?;
+        *lock(&RUNNING) = Some(id);
         let result = send(env, &session, &mut file, size, id);
         if result.is_err() {
+            *lock(&RUNNING) = None;
             let _ = call(env, &session, "abandon", "()V", &[]);
         }
         let _ = call(env, &session, "close", "()V", &[]);
@@ -101,15 +107,14 @@ fn send(env: &mut JNIEnv, session: &JObject, file: &mut std::fs::File, size: u64
     }
     call(env, session, "fsync", "(Ljava/io/OutputStream;)V", &[(&out).into()])?;
     call(env, &out, "close", "()V", &[])?;
-    // Android fills in the result, so the intent has to be mutable from version 12 on. It
-    // names our own activity explicitly.
-    let status = own_intent(env, "MainActivity")?;
+    // Android fills in the result, so the intent has to be mutable from version 12 on. It names
+    // our service explicitly, and other apps cannot reach that.
+    let status = own_intent(env, "DroidDeskService")?;
     let action = jstr(env, STATUS_ACTION)?;
     call_obj(env, &status, "setAction", "(Ljava/lang/String;)Landroid/content/Intent;", &[(&action).into()])?;
-    call_obj(env, &status, "addFlags", "(I)Landroid/content/Intent;", &[JValue::Int(0x1000_0000 | 0x2000_0000)])?;
     let flags = 0x0800_0000 | if jvm::sdk() >= 31 { 0x0200_0000 } else { 0 };
     let pending = static_call(
-        env, "android/app/PendingIntent", "getActivity", "(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;",
+        env, "android/app/PendingIntent", "getService", "(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;",
         &[context().into(), JValue::Int(id), (&status).into(), JValue::Int(flags)],
     )?
     .l()
@@ -120,6 +125,11 @@ fn send(env: &mut JNIEnv, session: &JObject, file: &mut std::fs::File, size: u64
 
 /// Android's answer: usually a request to show the confirmation dialog.
 pub fn on_status(env: &mut JNIEnv, intent: &JObject) -> Result<()> {
+    let key = jstr(env, "android.content.pm.extra.SESSION_ID")?;
+    let session = call(env, intent, "getIntExtra", "(Ljava/lang/String;I)I", &[(&key).into(), JValue::Int(-1)])?.i().map_err(err)?;
+    if !trust::expected_answer(*lock(&RUNNING), session) {
+        return Err(Error::Invalid(format!("unexpected answer of the installer for session {session}")));
+    }
     let key = jstr(env, "android.content.pm.extra.STATUS")?;
     let status = call(env, intent, "getIntExtra", "(Ljava/lang/String;I)I", &[(&key).into(), JValue::Int(1)])?.i().map_err(err)?;
     match status {

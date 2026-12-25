@@ -26,3 +26,4 @@ mod platform;
 mod service;
 #[cfg(target_os = "android")]
 mod surface;
+mod trust;

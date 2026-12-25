@@ -2,18 +2,21 @@
 //! The keep-alive foreground service, and the separate process that hosts the X server.
 use crate::jvm::{self, call, call_obj, check, class, context, err, jstr, lock, logged, new, static_call, string, with, CMD_ENTRY};
 use crate::platform::own_intent;
+use crate::{installer, trust};
 use droiddesk_core::{AppPaths, Error, Result};
 use jni::objects::{GlobalRef, JObject, JValue};
 use jni::JNIEnv;
 use std::os::fd::{FromRawFd, OwnedFd};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 pub const STOP_ACTION: &str = "com.orailnoor.droiddesk.action.STOP_DESKTOP";
-pub const OPEN_ACTION: &str = "com.orailnoor.droiddesk.action.OPEN_DESKTOP";
 const CHANNEL: &str = "droiddesk_service";
 const NOTIFICATION: i32 = 1001;
 
 static WAKE_LOCK: Mutex<Option<GlobalRef>> = Mutex::new(None);
+/// The notification is visible, so the service has work beyond a single answer.
+static SHOWN: AtomicBool = AtomicBool::new(false);
 
 // ── Foreground service ──
 
@@ -34,6 +37,7 @@ pub fn keep_alive_create(env: &mut JNIEnv) -> Result<()> {
 }
 
 pub fn keep_alive_destroy(env: &mut JNIEnv) {
+    SHOWN.store(false, Ordering::Relaxed);
     if let Some(wake) = lock(&WAKE_LOCK).take() {
         logged("release wake lock", call(env, wake.as_obj(), "release", "()V", &[]));
     }
@@ -52,17 +56,29 @@ pub fn keep_alive_command(env: &mut JNIEnv, service: &JObject, intent: &JObject)
             }
             return Ok(());
         }
+        if string(env, &action).as_deref() == Some(installer::STATUS_ACTION) {
+            // The service is closed to other apps, so this is Android's answer to our request.
+            let result = installer::on_status(env, intent);
+            if !SHOWN.load(Ordering::Relaxed) {
+                call(env, service, "stopSelf", "()V", &[])?;
+            }
+            return result;
+        }
     }
     let notification = notification(env)?;
-    call(env, service, "startForeground", "(ILandroid/app/Notification;)V", &[JValue::Int(NOTIFICATION), (&notification).into()]).map(drop)
+    call(env, service, "startForeground", "(ILandroid/app/Notification;)V", &[JValue::Int(NOTIFICATION), (&notification).into()])?;
+    SHOWN.store(true, Ordering::Relaxed);
+    Ok(())
 }
 
 fn notification<'l>(env: &mut JNIEnv<'l>) -> Result<JObject<'l>> {
     // FLAG_UPDATE_CURRENT | FLAG_IMMUTABLE
     let flags = JValue::Int(0x0800_0000 | 0x0400_0000);
     let open = own_intent(env, "MainActivity")?;
-    let action = jstr(env, OPEN_ACTION)?;
+    let action = jstr(env, trust::OPEN_ACTION)?;
     call_obj(env, &open, "setAction", "(Ljava/lang/String;)Landroid/content/Intent;", &[(&action).into()])?;
+    let (key, pass) = (jstr(env, trust::PASS_KEY)?, jstr(env, trust::pass())?);
+    call_obj(env, &open, "putExtra", "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;", &[(&key).into(), (&pass).into()])?;
     call_obj(env, &open, "addFlags", "(I)Landroid/content/Intent;", &[JValue::Int(0x1000_0000 | 0x2000_0000)])?;
     const PENDING: &str = "android/app/PendingIntent";
     let sig = "(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;";

@@ -4,7 +4,7 @@ use crate::ime::{Edit, Ime};
 use crate::jvm::{self, call, call_bool, call_int, call_obj, class, context, err, jstr, lock, logged, new, post, static_call, string};
 use crate::platform::{own_intent, start, AndroidPlatform};
 use crate::surface::{self, Screen, Surface, Window};
-use crate::{accessibility, desktop, installer, logger, service};
+use crate::{accessibility, desktop, logger, service, trust};
 use droiddesk_core::{Error, Result};
 use droiddesk_display::keys::{code, KeyInput};
 use droiddesk_glue::{self as glue, Body, KIND_APP, KIND_OVERLAY, KIND_X11};
@@ -245,13 +245,16 @@ fn wants_desktop(env: &mut JNIEnv, intent: &JObject) -> bool {
         return false;
     }
     let action = call_obj(env, intent, "getAction", "()Ljava/lang/String;", &[]).ok().and_then(|a| string(env, &a));
-    match action.as_deref() {
-        Some(service::OPEN_ACTION) => true,
-        Some("android.intent.action.MAIN") => jstr(env, "android.intent.category.HOME")
-            .and_then(|c| call_bool(env, intent, "hasCategory", "(Ljava/lang/String;)Z", &[(&c).into()]))
-            .unwrap_or(false),
-        _ => false,
-    }
+    let home = jstr(env, "android.intent.category.HOME")
+        .and_then(|c| call_bool(env, intent, "hasCategory", "(Ljava/lang/String;)Z", &[(&c).into()]))
+        .unwrap_or(false);
+    let pass = jstr(env, trust::PASS_KEY)
+        .and_then(|k| call_obj(env, intent, "getStringExtra", "(Ljava/lang/String;)Ljava/lang/String;", &[(&k).into()]))
+        .ok()
+        .and_then(|p| string(env, &p));
+    // Asked only when it matters: it is a call to the system.
+    let is_home = home && engine().is_some_and(|e| e.platform().is_home_app());
+    trust::wish(action.as_deref(), home, is_home, pass.as_deref()) == trust::Wish::OpenDesktop
 }
 
 /// Without a message when Linux is not installed yet: then the app itself is what to show.
@@ -263,10 +266,6 @@ fn open_if_ready(engine: &Engine) {
 
 fn main_new_intent(env: &mut JNIEnv, activity: &JObject, intent: &JObject) -> Result<()> {
     call(env, activity, "setIntent", "(Landroid/content/Intent;)V", &[intent.into()])?;
-    let action = call_obj(env, intent, "getAction", "()Ljava/lang/String;", &[])?;
-    if string(env, &action).as_deref() == Some(installer::STATUS_ACTION) {
-        return installer::on_status(env, intent);
-    }
     if wants_desktop(env, intent) {
         if let Some(e) = engine() {
             open_if_ready(&e);

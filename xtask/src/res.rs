@@ -41,9 +41,9 @@ pub enum Value {
 }
 
 pub struct Element {
-    name: &'static str,
-    attributes: Vec<(&'static str, Value)>,
-    children: Vec<Element>,
+    pub name: &'static str,
+    pub attributes: Vec<(&'static str, Value)>,
+    pub children: Vec<Element>,
 }
 
 pub fn el(name: &'static str, attributes: Vec<(&'static str, Value)>, children: Vec<Element>) -> Element {

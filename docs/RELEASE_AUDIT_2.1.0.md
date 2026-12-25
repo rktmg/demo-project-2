@@ -309,3 +309,21 @@ x86-64 with a real Ubuntu, apt and dpkg. None of it is proof for a phone.
 
 There is no limit on the whole operation any more. A tool counts as stuck only after 5 minutes with
 neither output nor processor time. Then the installation script is ended, never dpkg.
+
+### B5. Any app could make DroidDesk start an intent of its choice: fixed
+
+- **Reproduced:** `MainActivity`, which has to be open to the launcher, took any intent with the
+  action `INSTALL_STATUS` for an answer of Android's installer and started the intent inside it.
+- **Cause:** the answers were sent to the one component that every app can reach, and nothing checked
+  who sent them.
+- **Change:** answers go to `DroidDeskService`, which is closed to other apps, and count only for the
+  installation that runs right now. `MainActivity` does no more than show the app. "Open the desktop"
+  needs a random pass that only our own notification carries, or the Home button while DroidDesk is
+  the chosen home app. This also fixes m4: an answer is no longer lost when the main screen was
+  closed meanwhile.
+- **Regression tests:** `trust::strangers_can_only_show_the_app`,
+  `trust::answers_belong_to_the_running_installation`,
+  `xtask::only_the_main_activity_is_open_to_other_apps` (reads the manifest).
+- **Evidence:** `fix/B5.log`: the audit's hostile intents are refused, the genuine way from the
+  download to Android's question works. This is a simulation with Java stand-ins; on a phone it is
+  **not verified**.

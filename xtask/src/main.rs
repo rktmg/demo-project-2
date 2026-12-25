@@ -149,6 +149,10 @@ fn version() -> (u32, &'static str) {
 }
 
 fn manifest() -> Vec<u8> {
+    res::manifest(&manifest_tree())
+}
+
+fn manifest_tree() -> res::Element {
     let (code, name) = version();
     let permission = |p: &str| el("uses-permission", vec![("name", text(&format!("android.permission.{p}")))], vec![]);
     // Handled by the activities themselves: rotation, resizing, keyboards, dark mode, density.
@@ -227,7 +231,7 @@ fn manifest() -> Vec<u8> {
         activities,
     ));
     let root = vec![("package", text(PACKAGE)), ("versionCode", Value::Int(code)), ("versionName", text(name))];
-    res::manifest(&el("manifest", root, children))
+    el("manifest", root, children)
 }
 
 fn signer(key: Option<PathBuf>, cert: Option<PathBuf>, target: &Path) -> Res<Signer> {
@@ -323,5 +327,34 @@ fn main() {
     if let Err(e) = result {
         eprintln!("error: {e}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn all<'a>(e: &'a res::Element, out: &mut Vec<&'a res::Element>) {
+        out.push(e);
+        e.children.iter().for_each(|c| all(c, out));
+    }
+
+    /// Installer answers and the Stop button go to components that no other app can reach.
+    #[test]
+    fn only_the_main_activity_is_open_to_other_apps() {
+        let tree = manifest_tree();
+        let mut elements = vec![];
+        all(&tree, &mut elements);
+        let attribute = |e: &res::Element, name: &str| e.attributes.iter().find(|(n, _)| *n == name).map(|(_, v)| format!("{v:?}"));
+        let components: Vec<_> = elements.iter().filter(|e| ["activity", "service", "receiver", "provider"].contains(&e.name)).collect();
+        assert_eq!(components.len(), 4);
+        for c in components {
+            let main = attribute(c, "name").unwrap().contains("MainActivity");
+            // Always written out: the default depends on the filters.
+            assert_eq!(attribute(c, "exported"), Some(format!("{:?}", Value::Bool(main))), "{:?}", attribute(c, "name"));
+            assert!(main || c.children.is_empty(), "a filter invites other apps");
+        }
+        let actions: Vec<_> = elements.iter().filter(|e| e.name == "action").map(|e| attribute(e, "name").unwrap()).collect();
+        assert!(actions.iter().all(|a| a.contains("android.intent.action.MAIN")), "{actions:?}");
     }
 }
