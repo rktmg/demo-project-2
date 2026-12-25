@@ -1,7 +1,8 @@
 # PRoot and talloc
 
 DroidDesk starts Ubuntu with PRoot. Both are C programs of other people. They are compiled from the
-source in this repository by `cargo xtask apk`, without changes. They are not part of the Rust code.
+source in this repository by `cargo xtask apk`, with one change that is described below. They are not
+part of the Rust code.
 
 | | |
 |---|---|
@@ -16,8 +17,8 @@ source in this repository by `cargo xtask apk`, without changes. They are not pa
 | Copyright | 2004-2023 Andrew Tridgell, Stefan Metzmacher and the Samba team |
 | License | LGPL-3.0-or-later, see `LICENSES/LGPL-3.0.txt` |
 
-`vendor/proot` holds the folder `src` and the license of PRoot, unchanged. Its documentation, tests
-and files for contributors are left out. `vendor/talloc` holds `talloc.c` and `talloc.h`, unchanged.
+`vendor/proot` holds the folder `src` and the license of PRoot. Its documentation, tests and files for
+contributors are left out. `vendor/talloc` holds `talloc.c` and `talloc.h`, unchanged.
 `vendor/talloc/replace.h` was written for DroidDesk (GPL-3.0-only) and stands in for a header of
 Samba.
 
@@ -27,4 +28,15 @@ source here and build the app again.
 
 A test compares the files with this checksum, which is that of the sorted list of their checksums
 (`find vendor/proot/src vendor/talloc/talloc.? -type f | LC_ALL=C sort | xargs sha256sum | sha256sum`):
-`8d796993160ad738e1ca9ec6e247eb51596860c6a27d4e6c8831d9beb0318f2b`
+`7b6b40d0e359d648351a3bf82dde3f34735e219b6e2d276ca45a8583000d10c2`
+
+## The change
+
+`droiddesk.patch` beside this file is the whole difference to the archive, in
+`src/extension/link2symlink/link2symlink.c`, made on 25 December 2026 (GPL-2.0-or-later like the file).
+
+Android lets no app create hard links, so PRoot imitates them. The number of links is a part of the
+real file's name, and that name changes with it. A program with several threads that removes one name
+and uses another at the same moment was told that the file does not exist. `npm install` failed that
+way almost every time. The old name now stays for half a second as a link to the new one, both are
+exchanged in one step, and a thread that is on its way to the file gets a millisecond to arrive.

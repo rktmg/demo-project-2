@@ -20,7 +20,7 @@ Copyright remains with the Termux:X11 contributors.
 
 DroidDesk starts Ubuntu with PRoot (GPL-2.0-or-later, Copyright STMicroelectronics and others), which
 uses talloc (LGPL-3.0-or-later, Copyright Andrew Tridgell and others). Both are compiled from the
-unchanged sources in `vendor/proot` and `vendor/talloc`. `vendor/turnip` holds a graphics driver of the
+sources in `vendor/proot` and `vendor/talloc`; `vendor/proot/droiddesk.patch` is a change to PRoot. `vendor/turnip` holds a graphics driver of the
 Mesa project (MIT), compiled from unchanged source.
 
 DroidDesk also installs software from Ubuntu and, if the user chooses it, from Mozilla and Microsoft.

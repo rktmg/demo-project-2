@@ -24,7 +24,8 @@ pub fn device_space(path: &Path) -> Result<(u64, u64)> {
 /// `root` is the prefix or root filesystem; `var` its `var` directory.
 pub fn measure(files: &Path, root: &Path, home: &Path, var: &Path, packages: usize) -> StorageInfo {
     let (device_free, device_total) = device_space(files).unwrap_or_default();
-    let cache = disk_usage(&var.join("cache/apt")) + disk_usage(&var.join("lib/apt/lists"));
+    // What `apt-get clean` deletes. The package lists are needed for the store.
+    let cache = disk_usage(&var.join("cache/apt/archives"));
     let home_size = disk_usage(home);
     let nested = if home.starts_with(root) { home_size } else { 0 };
     StorageInfo {
@@ -49,7 +50,7 @@ mod tests {
         for (f, kb) in [
             ("usr/bin/x", 100),
             ("root/doc", 40),
-            ("var/cache/apt/a.deb", 200),
+            ("var/cache/apt/archives/a.deb", 200),
         ] {
             write(&root.join(f), vec![7u8; kb * 1024]).unwrap();
         }

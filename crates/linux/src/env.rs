@@ -29,6 +29,9 @@ pub fn ubuntu() -> Env {
         ("GTK_A11Y", "none"),
         // Lets xfwm4 draw title bars, whose maximize button works on this X server.
         ("GTK_CSD", "0"),
+        // This way into the kernel passes by PRoot, so Node.js would look for files outside of
+        // Ubuntu. Android closes it to apps; other systems may not.
+        ("UV_USE_IO_URING", "0"),
         ("LANG", "C.UTF-8"),
         ("LC_ALL", "C.UTF-8"),
         ("LANGUAGE", "C.UTF-8"),

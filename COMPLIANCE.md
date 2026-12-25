@@ -22,7 +22,7 @@ sources with the checksum in `vendor/proot/README.md`.
 | `libXlorie.so` | GPL-3.0 | The same, including the local change | `vendor/libXlorie/README.md` with commit, submodules, patch and commands; About screen |
 | Libraries inside it | MIT, BSD and similar | Copyright notices and license texts | `LICENSES/XLORIE.txt`; About screen |
 | Input code from Chromium | BSD-3-Clause | Notice and disclaimer | `THIRD_PARTY_NOTICES.md`; About screen |
-| PRoot | GPL-2.0-or-later | License text, source of the exact version | `vendor/proot`, `LICENSES/GPL-2.0.txt`; About screen |
+| PRoot | GPL-2.0-or-later | License text, source of the exact version, note of changes | `vendor/proot` with `droiddesk.patch`, `LICENSES/GPL-2.0.txt`; About screen |
 | talloc, linked into PRoot | LGPL-3.0-or-later | License texts, source, a way to use a changed version | `vendor/talloc`, `LICENSES/LGPL-3.0.txt`; everything around it is here as source and built with one command |
 | Turnip driver of Mesa | MIT and similar | Copyright notices and license text | `LICENSES/MESA.txt`; About screen |
 | Rust libraries, fonts | MIT, Apache-2.0, OFL and others | Notices and texts | `LICENSES/RUST-CRATES.txt`; About screen |

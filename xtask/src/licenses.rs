@@ -186,7 +186,7 @@ mod tests {
         }
     }
 
-    /// The C sources of other people are said to be unchanged. A change has to be written down.
+    /// A change to the C sources of other people has to be written down.
     #[test]
     fn vendored_sources_are_the_documented_ones() {
         fn files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {

@@ -169,7 +169,7 @@ fn follow(shown: &mut String, task: Option<&Task>) {
 
 fn setup_ended(e: &Engine) {
     let mut shown = String::new();
-    wait(e, "setup ended", 3000, |m| {
+    wait(e, "setup ended", 6 * 3600, |m| {
         follow(&mut shown, m.setup.as_ref());
         m.setup_done || m.setup_error.is_some() || m.setup_question.is_some()
     });

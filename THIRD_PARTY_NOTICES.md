@@ -31,7 +31,8 @@ OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 **PRoot, `libproot.so` and `libproot-loader.so`**
 GPL-2.0-or-later, Copyright 2015 STMicroelectronics, the PRoot and Termux developers. Version 5.1.107 of
-<https://github.com/termux/proot>, compiled from the unchanged source in `vendor/proot`. License text:
+<https://github.com/termux/proot>, compiled from the source in `vendor/proot`, with the change
+in `vendor/proot/droiddesk.patch`. License text:
 `LICENSES/GPL-2.0.txt`. Used here under version 3 together with the rest.
 
 **talloc 2.4.2, inside `libproot.so`**

@@ -1,0 +1,298 @@
+diff -ru a/src/extension/link2symlink/link2symlink.c b/src/extension/link2symlink/link2symlink.c
+--- a/src/extension/link2symlink/link2symlink.c	2026-12-25 16:40:55.584968562 +0900
++++ b/src/extension/link2symlink/link2symlink.c	2026-12-25 16:40:55.597331269 +0900
+@@ -12,6 +12,7 @@
+ #include <stdbool.h>   /* bool, true, false, */
+ #include <stddef.h>    /* offsetof(), */
+ #include <stdint.h>    /* uint*_t, */
++#include <time.h>      /* clock_gettime(2), */
+ #include <dirent.h>    /* DT_LNK, IFTODT, */
+ #include <talloc.h>    /* talloc_*, */
+ 
+@@ -435,6 +436,214 @@
+ }
+ 
+ /**
++ * Names that final files had until their link count changed, c.f.
++ * rename_final().  Other tracees may be inside a syscall right now that
++ * PRoot has already translated to such a name -- threads of Node.js
++ * remove one link of a file and change the mode of the other at the same
++ * time, for instance -- so the name is kept for a moment, as a symbolic
++ * link to the new one.  (Added by DroidDesk.)
++ */
++#define OLD_NAME_CACHE_SIZE 1024
++#define OLD_NAME_LIFETIME 500 /* ms */
++
++static struct {
++	char *path;
++	long long since;
++} old_names[OLD_NAME_CACHE_SIZE];
++static size_t nb_old_names;
++
++static long long now_ms(void)
++{
++	struct timespec time;
++
++	clock_gettime(CLOCK_MONOTONIC, &time);
++	return time.tv_sec * 1000LL + time.tv_nsec / 1000000;
++}
++
++/**
++ * Remove the old name @path of a final file, unless it was reused.
++ */
++static void remove_old_name(const char *path)
++{
++	struct stat statl;
++
++	if (l2s_lstat(path, &statl) == 0 && S_ISLNK(statl.st_mode))
++		(void) l2s_unlink(path);
++}
++
++static void forget_old_name(size_t index)
++{
++	remove_old_name(old_names[index].path);
++	free(old_names[index].path);
++	old_names[index] = old_names[--nb_old_names];
++}
++
++/**
++ * Remove the old names that are older than @age milliseconds.
++ */
++static void expire_old_names(long long age)
++{
++	long long limit;
++	size_t i;
++
++	if (nb_old_names == 0)
++		return;
++
++	limit = now_ms() - age;
++	for (i = nb_old_names; i-- > 0;) {
++		if (old_names[i].since <= limit)
++			forget_old_name(i);
++	}
++}
++
++static void expire_all_old_names(void)
++{
++	expire_old_names(-1);
++}
++
++/**
++ * Remove the old names of the chain of @intermediate, whose file is
++ * about to be deleted: the tracee may remove their directory next.
++ */
++static void expire_old_names_of(const char *intermediate)
++{
++	size_t length = strlen(intermediate);
++	size_t i;
++
++	for (i = nb_old_names; i-- > 0;) {
++		if (   strncmp(old_names[i].path, intermediate, length) == 0
++		    && old_names[i].path[length] == '.')
++			forget_old_name(i);
++	}
++}
++
++/**
++ * Remember that @path is an old name now.
++ */
++static void remember_old_name(const char *path)
++{
++	static bool registered = false;
++	char *copy;
++
++	if (!registered) {
++		registered = true;
++		(void) atexit(expire_all_old_names);
++	}
++
++	if (nb_old_names == OLD_NAME_CACHE_SIZE)
++		forget_old_name(0);
++
++	copy = strdup(path);
++	if (copy == NULL) {
++		remove_old_name(path);
++		return;
++	}
++
++	old_names[nb_old_names].path = copy;
++	old_names[nb_old_names].since = now_ms();
++	nb_old_names++;
++}
++
++/**
++ * The final files that tracees were sent to most recently.  Their
++ * syscall is probably still running.
++ */
++#define NB_RECENT_USES 32
++#define RECENT_USE 5 /* ms */
++
++static struct {
++	char *path;
++	pid_t pid;
++	long long since;
++} recent_uses[NB_RECENT_USES];
++static size_t recent_use_index;
++static pid_t current_pid; /* the tracee whose event is being handled */
++
++static void remember_use(const char *path)
++{
++	char *copy = strdup(path);
++
++	if (copy == NULL)
++		return;
++
++	free(recent_uses[recent_use_index].path);
++	recent_uses[recent_use_index].path = copy;
++	recent_uses[recent_use_index].pid = current_pid;
++	recent_uses[recent_use_index].since = now_ms();
++	recent_use_index = (recent_use_index + 1) % NB_RECENT_USES;
++}
++
++/**
++ * Give the tracee that was just sent to @path, if any, the time to get
++ * there.  Looking up a name fails now and then while the kernel is
++ * giving it to another file, even if it exchanges both.  This is rare:
++ * it takes two tracees that use two names of one file at the same time.
++ */
++static void wait_for_users_of(const char *path)
++{
++	long long limit = now_ms() - RECENT_USE;
++	size_t i;
++
++	for (i = 0; i < NB_RECENT_USES; i++) {
++		if (   recent_uses[i].path != NULL
++		    && recent_uses[i].pid != current_pid
++		    && recent_uses[i].since >= limit
++		    && strcmp(recent_uses[i].path, path) == 0) {
++			(void) usleep(1000);
++			return;
++		}
++	}
++}
++
++/**
++ * Give the file @old the name @new, which is free, and make @old a
++ * symbolic link to it.  There is no moment without a file called @old,
++ * if the file system can exchange two names.  This function returns
++ * -errno if an error occured, otherwise 0.
++ */
++static int rename_and_keep(const char *old, const char *new)
++{
++	wait_for_users_of(old);
++
++#if defined(__NR_renameat2)
++	/* The link points to itself until both names are exchanged.  */
++	if (!get_l2s_directory() && symlink(new, new) == 0) {
++		if (syscall(__NR_renameat2, AT_FDCWD, old, AT_FDCWD, new, RENAME_EXCHANGE) == 0) {
++			remember_old_name(old);
++			return 0;
++		}
++		(void) unlink(new);
++	}
++#endif
++	if (l2s_rename(old, new) < 0)
++		return -errno;
++
++	if (l2s_symlink(new, old) == 0)
++		remember_old_name(old);
++
++	return 0;
++}
++
++/**
++ * Tell whether @path is an old name, also one that was left behind by a
++ * PRoot that got killed: a symbolic link named like a final file, to
++ * another name of the same final file.
++ */
++static bool is_old_name(const char path[PATH_MAX])
++{
++	char target[PATH_MAX];
++	size_t length;
++
++	if (!is_l2s_file(path) || my_readlink(path, target) < 0 || !is_l2s_file(target))
++		return false;
++
++	/* Up to the link count.  The directory may have been renamed.  */
++	path = strrchr(path, '/');
++	length = strrchr(path, '.') + 1 - path;
++	return strncmp(path, strrchr(target, '/'), length) == 0;
++}
++
++/**
+  * Rename the final file @final to @new_final, its name for another link
+  * count, c.f. name_link_count().  rename(2) replaces whatever is in the
+  * way: what's left of a broken chain -- a new one only checks the name
+@@ -446,15 +655,15 @@
+ {
+ 	struct stat statl;
+ 
++	if (is_old_name(new_final))
++		(void) l2s_unlink(new_final);
++
+ 	if (l2s_lstat(new_final, &statl) == 0)
+ 		return -EEXIST;
+ 	if (errno != ENOENT)
+ 		return errno > 0 ? -errno : -EEXIST;
+ 
+-	if (l2s_rename(final, new_final) < 0)
+-		return -errno;
+-
+-	return 0;
++	return rename_and_keep(final, new_final);
+ }
+ 
+ /**
+@@ -961,6 +1170,9 @@
+ 	if (type != DT_LNK)
+ 		return is_final_file(path);
+ 
++	if (is_old_name(path))
++		return true;
++
+ 	/* An intermediate points to its own name followed by the link
+ 	 * count of its file.  */
+ 	if (   read_chain_link(path, target) < 0
+@@ -1581,6 +1793,9 @@
+ 			return -errno;
+ 	} else {
+ 		/* If it is the last, delete the intermediate and final */
++		expire_old_names_of(intermediate);
++		if (name_link_count(final, 2, new_final) >= 0 && is_old_name(new_final))
++			(void) l2s_unlink(new_final);
+ 		status = l2s_unlink(intermediate);
+ 		if (status < 0)
+ 			return -errno;
+@@ -2705,6 +2920,9 @@
+ 		strcpy(translated_path, final);
+ 	}
+ 
++	if (is_l2s_file(translated_path))
++		remember_use(translated_path);
++
+ 	if (is_open_syscall(sysnum))
+ 		remember_opened_link(extension, translated_path);
+ }
+@@ -2822,6 +3040,11 @@
+ {
+ 	int status;
+ 
++	{
++		const Tracee *current = TRACEE(extension);
++		current_pid = (current != NULL ? current->pid : 0);
++	}
++
+ 	switch (event) {
+ 	case INITIALIZATION: {
+ 		/* List of syscalls handled by this extensions.  */
+@@ -2854,6 +3077,9 @@
+ 		/* Forget any dereference that was not consumed by the exit
+ 		 * stage of the syscall it was made for.  */
+ 		Link2SymlinkConfig *config = get_config(extension, false);
++
++		expire_old_names(OLD_NAME_LIFETIME);
++
+ 		if (config != NULL) {
+ 			config->pending_link[0] = '\0';
+ 			config->removed_link[0] = '\0';
