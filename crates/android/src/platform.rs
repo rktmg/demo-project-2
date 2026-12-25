@@ -4,9 +4,10 @@ use crate::jvm::{
     self, call, call_bool, call_obj, context, err, jstr, logged, new, static_call, string, with,
     PACKAGE,
 };
-use crate::{desktop, entry, installer};
+use crate::{audio, desktop, entry, installer};
 use droiddesk_core::{AppPaths, Error, IoContext, Result, APP_ID};
 use droiddesk_linux::launchers::AndroidApp;
+use droiddesk_runtime::audio::{Microphone, Speaker};
 use droiddesk_runtime::platform::ReadSeek;
 use droiddesk_runtime::{DeviceInfo, Platform};
 use jni::objects::{JByteArray, JObject, JValue};
@@ -522,6 +523,33 @@ impl Platform for AndroidPlatform {
             )
         })
         .unwrap_or(true)
+    }
+
+    fn speaker(&self) -> Result<Box<dyn Speaker>> {
+        audio::speaker()
+    }
+
+    fn microphone(&self) -> Result<Box<dyn Microphone>> {
+        audio::microphone()
+    }
+
+    fn request_microphone(&self) {
+        let ask = with(|env| {
+            let name = jstr(env, "android.permission.RECORD_AUDIO")?;
+            let list = env.new_object_array(1, "java/lang/String", &name);
+            let list = jvm::check(env, list)?;
+            entry::with_main_activity(|activity| {
+                call(
+                    env,
+                    activity,
+                    "requestPermissions",
+                    "([Ljava/lang/String;I)V",
+                    &[(&list).into(), JValue::Int(2)],
+                )
+                .map(drop)
+            })
+        });
+        logged("microphone permission", ask);
     }
 
     fn request_battery_exemption(&self) {

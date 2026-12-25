@@ -159,7 +159,7 @@ pub fn show(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Ac
         ui.add_space(12.0);
         let title = RichText::new("Advanced").size(16.0);
         egui::CollapsingHeader::new(title).show(ui, |ui| {
-            advanced(ui, p, m, actions);
+            advanced(app, ui, p, m, actions);
         });
     });
 }
@@ -191,7 +191,7 @@ fn change_desktop(app: &mut App, ui: &mut Ui, p: &Palette, m: &Model, actions: &
     ui.add_space(8.0);
 }
 
-fn advanced(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
+fn advanced(app: &App, ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
     widgets::list(ui, p, |ui| {
         if widgets::row(
             ui,
@@ -204,6 +204,19 @@ fn advanced(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
         .clicked()
         {
             actions.push(Box::new(|a| a.engine.toggle_home_app()));
+        }
+        let microphone = app.engine.settings().microphone;
+        if widgets::row(
+            ui,
+            p,
+            Lead::Icon(icon::MICROPHONE, ERROR),
+            "Microphone",
+            "Programs in Ubuntu may listen",
+            Trail::Switch(microphone),
+        )
+        .clicked()
+        {
+            actions.push(Box::new(|a| a.engine.toggle_microphone()));
         }
         widgets::row(
             ui,

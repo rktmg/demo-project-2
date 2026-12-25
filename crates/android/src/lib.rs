@@ -10,6 +10,8 @@
 #[cfg(target_os = "android")]
 mod accessibility;
 #[cfg(target_os = "android")]
+mod audio;
+#[cfg(target_os = "android")]
 mod desktop;
 #[cfg(target_os = "android")]
 mod entry;

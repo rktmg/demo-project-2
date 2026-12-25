@@ -53,6 +53,18 @@ pub trait Platform: Send + Sync + 'static {
     /// Hands the APK to the system installer; may first open the permission page.
     fn install_update(&self, apk: &Path) -> Result<()>;
 
+    /// Opens the loudspeaker for the format named in [`crate::audio`].
+    fn speaker(&self) -> Result<Box<dyn crate::audio::Speaker>> {
+        Err(droiddesk_core::Error::other("this device has no sound"))
+    }
+    /// Opens the microphone. Fails without the user's permission.
+    fn microphone(&self) -> Result<Box<dyn crate::audio::Microphone>> {
+        Err(droiddesk_core::Error::other(
+            "this device has no microphone",
+        ))
+    }
+    fn request_microphone(&self) {}
+
     fn battery_unrestricted(&self) -> bool;
     fn request_battery_exemption(&self);
     fn is_home_app(&self) -> bool;

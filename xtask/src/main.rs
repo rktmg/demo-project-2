@@ -351,6 +351,8 @@ fn manifest_tree() -> res::Element {
             "POST_NOTIFICATIONS",
             "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
             "REQUEST_INSTALL_PACKAGES",
+            // Asked for only when the user turns the microphone on.
+            "RECORD_AUDIO",
         ]
         .map(permission),
     );
@@ -563,7 +565,7 @@ mod tests {
             .filter(|e| e.name == "uses-permission")
             .map(|e| format!("{:?}", e.attributes))
             .collect();
-        assert_eq!(permissions.len(), 7);
+        assert_eq!(permissions.len(), 8);
         assert!(
             !permissions.iter().any(|p| p.contains("STORAGE")),
             "{permissions:?}"

@@ -6,6 +6,7 @@
 //! `BASE/lib`. Each command waits for its end and prints what the user would see.
 use droiddesk_core::{AppPaths, DesktopEnv, Error, IoContext, Result};
 use droiddesk_linux::launchers::AndroidApp;
+use droiddesk_runtime::audio::{Microphone, Speaker};
 use droiddesk_runtime::model::{SessionState, Task};
 use droiddesk_runtime::platform::ReadSeek;
 use droiddesk_runtime::{http::Http, DeviceInfo, Engine, Model, Platform};
@@ -15,6 +16,33 @@ use std::time::{Duration, Instant};
 
 struct Computer {
     base: PathBuf,
+}
+
+/// A loudspeaker that writes a file, and a microphone that hears a tone.
+struct Sound(Option<std::fs::File>, u32);
+
+impl Speaker for Sound {
+    fn play(&mut self, samples: &[u8]) -> Result<()> {
+        use std::io::Write;
+        std::thread::sleep(Duration::from_secs_f64(samples.len() as f64 / 192_000.0));
+        self.0
+            .as_mut()
+            .map_or(Ok(()), |f| f.write_all(samples))
+            .context("sound")
+    }
+}
+
+impl Microphone for Sound {
+    fn record(&mut self, samples: &mut [u8]) -> Result<()> {
+        std::thread::sleep(Duration::from_secs_f64(samples.len() as f64 / 192_000.0));
+        for frame in samples.chunks_exact_mut(4) {
+            let level = (f64::from(self.1) * 1000.0 * std::f64::consts::TAU / 48_000.0).sin();
+            let level = ((level * 12_000.0) as i16).to_le_bytes();
+            frame.copy_from_slice(&[level[0], level[1], level[0], level[1]]);
+            self.1 = (self.1 + 1) % 48_000;
+        }
+        Ok(())
+    }
 }
 
 impl Platform for Computer {
@@ -65,6 +93,19 @@ impl Platform for Computer {
     }
     fn install_update(&self, _: &Path) -> Result<()> {
         Err(Error::other("not on Android"))
+    }
+    fn speaker(&self) -> Result<Box<dyn Speaker>> {
+        println!("ANDROID: loudspeaker open");
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.base.join("app/cache/sound.raw"))
+            .context("sound file")?;
+        Ok(Box::new(Sound(Some(file), 0)))
+    }
+    fn microphone(&self) -> Result<Box<dyn Microphone>> {
+        println!("ANDROID: microphone open");
+        Ok(Box::new(Sound(None, 0)))
     }
     fn battery_unrestricted(&self) -> bool {
         true
@@ -366,6 +407,7 @@ fn main() {
                 e.delete_old_system(old.kind);
                 job_ended(&e);
             }
+            "microphone" => e.toggle_microphone(),
             "storage" => {
                 e.measure_storage();
                 wait(&e, "measured", 300, |m| m.storage.is_some());

@@ -196,6 +196,12 @@ pub fn configure(paths: &AppPaths) -> Result<()> {
             "APT::Install-Recommends \"false\";\n",
             0o644,
         ),
+        // The desktop starts the sound server. A second one would have no way to the loudspeaker.
+        (
+            "etc/pulse/client.conf.d/droiddesk.conf",
+            "autospawn = no\n",
+            0o644,
+        ),
         // Nothing here is started like at the start of a computer. 101 means "not allowed".
         (
             "usr/sbin/policy-rc.d",

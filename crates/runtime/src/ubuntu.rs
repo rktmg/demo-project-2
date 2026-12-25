@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The Linux runtime: Ubuntu in the app's own folder, run by PRoot. The app is an ordinary app of
 //! the phone; every file and every process here belongs to its user.
+use crate::audio::{self, Audio};
 use crate::http::Http;
 use crate::image;
 use crate::platform::Platform;
@@ -36,6 +37,8 @@ const CORE_PACKAGES: &[&str] = &[
     "sudo",
     "nano",
     "desktop-file-utils",
+    "pulseaudio",
+    "libasound2-plugins",
 ];
 /// The names of these may change between releases; each one is a bonus.
 const LOOK_PACKAGES: &[&str] = &["elementary-xfce-icon-theme", "fonts-dejavu-core"];
@@ -54,17 +57,23 @@ const SESSION: &str = r#"mkdir -p "$XDG_RUNTIME_DIR" /tmp/.ICE-unix && chmod 700
 rm -f /tmp/dbus-session
 dbus-daemon --session --nofork --nopidfile --address="$DBUS_SESSION_BUS_ADDRESS" &
 n=0; while [ ! -S /tmp/dbus-session ] && [ $n -lt 200 ]; do sleep 0.05; n=$((n+1)); done
+if [ -x /usr/bin/pulseaudio ]; then
+  pulseaudio -n -F /etc/droiddesk/pulse.pa --daemonize=no --exit-idle-time=-1 --use-pid-file=no --disable-shm=yes --realtime=no --high-priority=no --log-level=error &
+fi
 xrdb -merge /root/.Xresources
 xsetroot -cursor_name left_ptr
 xrandr --auto
 (sleep 5; xrandr --auto) &
 "$0"
+# PRoot ends everything that is left together with this script. Programs may still be saving.
+sleep 2
 "#;
 
 pub struct UbuntuRuntime {
     paths: AppPaths,
     platform: Arc<dyn Platform>,
     session: Mutex<Option<Session>>,
+    audio: Mutex<Option<Audio>>,
 }
 
 enum Session {
@@ -161,6 +170,7 @@ impl UbuntuRuntime {
             paths: platform.paths(),
             platform,
             session: Mutex::new(None),
+            audio: Mutex::new(None),
         }
     }
 
@@ -547,7 +557,7 @@ impl UbuntuRuntime {
         proot::running_in(&self.paths, pid)
     }
 
-    pub fn start(&self, dock: &[String], progress: &dyn Progress) -> Result<()> {
+    pub fn start(&self, dock: &[String], microphone: bool, progress: &dyn Progress) -> Result<()> {
         if self.is_running() {
             return Ok(());
         }
@@ -579,6 +589,13 @@ impl UbuntuRuntime {
             },
         );
         progress.step(0.6, "Starting desktop services...");
+        rootfs::put(
+            &self.paths.ubuntu(),
+            "etc/droiddesk/pulse.pa",
+            audio::configuration(microphone),
+            0o644,
+        )?;
+        self.attach_audio(microphone);
         let mut env = self.environment();
         env.insert("XDG_CURRENT_DESKTOP".into(), desktop.xdg_name().into());
         let argv = ["sh", "-c", SESSION, desktop.session_program()];
@@ -589,6 +606,13 @@ impl UbuntuRuntime {
         fsutil::write(&self.paths.session_pid_file(), service.pid().to_string())?;
         *self.lock() = Some(Session::Own(service));
         Ok(())
+    }
+
+    /// Sound is nice to have: without it the desktop starts nevertheless.
+    pub fn attach_audio(&self, microphone: bool) {
+        let started = Audio::start(self.platform.clone(), microphone)
+            .inspect_err(|e| log::warn!("sound: {e}"));
+        *self.audio.lock().unwrap_or_else(PoisonError::into_inner) = started.ok();
     }
 
     /// Like a restart of a computer: sockets and locks of the last session would confuse the next.
@@ -658,9 +682,12 @@ impl UbuntuRuntime {
             all
         };
         gentle::finish_package_work(&running, PACKAGES_LIMIT)?;
-        // The programs first, so that they can save; PRoot ends with the last of them.
+        // The programs first, so that they can save. Not the script, with which PRoot ends.
         let own = tree::marked(proot::MARK, &self.paths.ubuntu().display().to_string());
-        let programs: Vec<i32> = running().into_iter().filter(|p| !own.contains(p)).collect();
+        let programs: Vec<i32> = running()
+            .into_iter()
+            .filter(|p| !own.contains(p) && !tree::parent(*p).is_some_and(|q| own.contains(&q)))
+            .collect();
         tree::terminate(&programs, Duration::from_secs(2));
         // A session that is still starting has new children while it dies.
         for _ in 0..50 {
@@ -674,6 +701,7 @@ impl UbuntuRuntime {
         if let Some(Session::Own(service)) = self.lock().take() {
             service.stop();
         }
+        *self.audio.lock().unwrap_or_else(PoisonError::into_inner) = None;
         let _ = std::fs::remove_file(self.paths.session_pid_file());
         Ok(())
     }

@@ -21,6 +21,7 @@ pub fn ubuntu() -> Env {
         ("DISPLAY", ":0"),
         ("XDG_RUNTIME_DIR", "/tmp/runtime-root"),
         ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/dbus-session"),
+        ("PULSE_SERVER", "unix:/tmp/pulse/native"),
         ("XDG_SESSION_TYPE", "x11"),
         ("XDG_DATA_DIRS", "/usr/local/share:/usr/share"),
         ("XDG_CONFIG_DIRS", "/etc/xdg"),

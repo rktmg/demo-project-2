@@ -235,6 +235,7 @@ impl Engine {
             // It outlived an earlier process of the app. What belongs to a session starts anew.
             log::info!("found the running desktop again");
             self.start_bridge();
+            linux.attach_audio(self.settings().microphone);
             self.inner.platform.keep_alive(true);
             self.watch_session();
         }
@@ -439,7 +440,7 @@ impl Engine {
         let _guard = lock(&self.inner.packages);
         self.start_bridge();
         let linux = &self.inner.linux;
-        linux.start(&dock, &Log)?;
+        linux.start(&dock, self.settings().microphone, &Log)?;
         let ready = linux.wait_ready(cancel, READY_LIMIT);
         cancel.check()?;
         if linux.is_running() {
@@ -1370,6 +1371,18 @@ impl Engine {
     }
 
     // ── Android integration ──
+
+    /// Lets programs listen to the microphone, or not any more. Holds from the next start on.
+    pub fn toggle_microphone(&self) {
+        let on = !self.settings().microphone;
+        self.update_settings(|s| s.microphone = on);
+        if on {
+            self.inner.platform.request_microphone();
+        }
+        if self.model().session != SessionState::Stopped {
+            self.notify(Tone::Info, "Restart the desktop to apply this");
+        }
+    }
 
     pub fn toggle_home_app(&self) {
         if !self.inner.platform.is_home_app() {

@@ -3,6 +3,7 @@
 //! Knows nothing about widgets or JNI; Android services are reached through [`Platform`].
 #![forbid(unsafe_code)]
 
+pub mod audio;
 pub mod bridge;
 pub mod engine;
 pub mod http;

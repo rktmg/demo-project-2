@@ -58,6 +58,8 @@ pub struct Settings {
     pub auto_start_desktop: bool,
     pub desktop: DesktopEnv,
     pub input_mode: InputMode,
+    /// Programs may listen to the phone's microphone.
+    pub microphone: bool,
     /// Desktop pixels are the phone's pixels divided by this percentage.
     pub display_scale: u32,
     /// Packages installed through the app store, listed under "Installed".
@@ -77,6 +79,7 @@ impl Default for Settings {
             auto_start_desktop: false,
             desktop: DesktopEnv::default(),
             input_mode: InputMode::default(),
+            microphone: false,
             display_scale: DEFAULT_DISPLAY_SCALE,
             store_packages: BTreeSet::new(),
             dock_packages: None,
