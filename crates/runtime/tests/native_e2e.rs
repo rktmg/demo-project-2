@@ -216,6 +216,46 @@ fn life_cycle(base: &Path) {
         wait(&engine, "stopped", 60, |m| m.session == SessionState::Stopped);
     }
     assert_eq!(std::fs::read_to_string(paths.home().join("notes")).unwrap(), "mine");
+    backup(&engine, &paths);
+    damaged_system(&engine, &paths);
+}
+
+/// With the C library and the rules of Android: names of any bytes, private folders, links.
+fn backup(engine: &Engine, paths: &AppPaths) {
+    use std::os::unix::{ffi::OsStrExt, fs::PermissionsExt};
+    let home = paths.home();
+    let raw = home.join(std::ffi::OsStr::from_bytes(b"r\xe9sum\xe9"));
+    std::fs::write(&raw, "raw").unwrap();
+    fsutil::write(&home.join(".ssh/id"), "key").unwrap();
+    fsutil::set_mode(&home.join(".ssh"), 0o700).unwrap();
+    let _ = std::fs::hard_link(home.join("notes"), home.join("second"));
+    engine.create_snapshot();
+    wait(engine, "snapshot", 300, |m| m.snapshot_busy.is_none());
+    let name = engine.model().snapshots.first().map(|s| s.name.clone());
+    let name = name.unwrap_or_else(|| panic!("no snapshot"));
+    std::fs::remove_file(&raw).unwrap();
+    std::fs::write(home.join("notes"), "later").unwrap();
+    engine.restore_snapshot(&name);
+    wait(engine, "restored", 300, |m| m.snapshot_busy.is_none());
+    assert_eq!((std::fs::read(&raw).unwrap(), std::fs::read(home.join("notes")).unwrap()), (b"raw".to_vec(), b"mine".to_vec()));
+    assert_eq!(std::fs::metadata(home.join(".ssh")).unwrap().permissions().mode() & 0o777, 0o700);
+    let kept = engine.model().kept_homes[0].0.clone();
+    engine.put_home_back(&kept);
+    wait(engine, "restore undone", 60, |m| m.snapshot_busy.is_none());
+    assert_eq!(std::fs::read(home.join("notes")).unwrap(), b"later");
+}
+
+/// The setup must ask, and must keep what is there.
+fn damaged_system(engine: &Engine, paths: &AppPaths) {
+    let (bash, away) = (paths.bin().join("bash"), paths.bin().join("bash.lost"));
+    std::fs::rename(&bash, &away).unwrap();
+    engine.start_setup(false, Distro::Ubuntu, DesktopEnv::Xfce4);
+    wait(engine, "asks about the old system", 60, |m| m.setup_question.is_some());
+    assert!(away.exists() && !paths.files.join("usr-staging").exists());
+    engine.answer_setup(false);
+    std::fs::rename(&away, &bash).unwrap();
+    engine.refresh();
+    wait(engine, "system is back", 60, |m| m.desktop == Some(DesktopEnv::Xfce4));
 }
 
 // ── The package repository ──

@@ -36,10 +36,10 @@ pub fn is_safe_search(query: &str) -> bool {
         && query.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'.' | b'_' | b' ' | b'-'))
 }
 
-/// `DroidDesk-YYYYMMDD-HHMMSS.zip`
+/// `DroidDesk-YYYYMMDD-HHMMSS.tar.gz`, or `.zip` from earlier versions
 pub fn is_snapshot_name(name: &str) -> bool {
-    let Some(stamp) = name.strip_prefix("DroidDesk-").and_then(|s| s.strip_suffix(".zip")) else { return false };
-    is_stamp(stamp)
+    let rest = name.strip_prefix("DroidDesk-").unwrap_or_default();
+    rest.strip_suffix(".tar.gz").or_else(|| rest.strip_suffix(".zip")).is_some_and(is_stamp)
 }
 
 /// `YYYYMMDD-HHMMSS`
@@ -49,19 +49,24 @@ pub fn is_stamp(stamp: &str) -> bool {
 
 /// Joins an archive entry onto `root`, refusing absolute paths and `..`.
 pub fn safe_join(root: &Path, entry: &str) -> Result<PathBuf> {
+    safe_join_path(root, Path::new(entry))
+}
+
+/// The same for names that need not be text.
+pub fn safe_join_path(root: &Path, entry: &Path) -> Result<PathBuf> {
     let mut out = root.to_path_buf();
     let mut pushed = false;
-    for part in Path::new(entry).components() {
+    for part in entry.components() {
         match part {
             Component::Normal(p) => {
                 out.push(p);
                 pushed = true;
             }
             Component::CurDir => {}
-            _ => return Err(Error::Invalid(format!("archive entry escapes the target directory: {entry}"))),
+            _ => return Err(Error::Invalid(format!("archive entry escapes the target directory: {}", entry.display()))),
         }
     }
-    if entry.contains('\0') || !pushed {
+    if entry.as_os_str().as_encoded_bytes().contains(&0) || !pushed {
         return Err(Error::Invalid(format!("invalid archive entry: {entry:?}")));
     }
     Ok(out)
@@ -79,6 +84,32 @@ pub fn ensure_no_symlink_parents(root: &Path, target: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// SHA-256 of data that arrives in pieces.
+#[derive(Clone, Default)]
+pub struct Hasher(Sha256);
+
+impl Hasher {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn update(&mut self, data: &[u8]) {
+        self.0.update(data);
+    }
+    pub fn finish(self) -> String {
+        hex(&self.0.finalize())
+    }
+}
+
+impl std::io::Write for Hasher {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.update(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 pub fn hex(bytes: &[u8]) -> String {
@@ -162,7 +193,8 @@ mod tests {
         assert!(!is_safe_android_package("com.x/;reboot"));
         assert!(is_safe_icon_name("org.xfce.terminal") && !is_safe_icon_name("../x") && !is_safe_icon_name(".."));
         assert!(is_safe_search("libre office") && !is_safe_search("x'; id"));
-        assert!(is_snapshot_name("DroidDesk-20260801-101112.zip"));
+        assert!(is_snapshot_name("DroidDesk-20260801-101112.zip") && is_snapshot_name("DroidDesk-20260801-101112.tar.gz"));
+        assert!(!is_snapshot_name("DroidDesk-20260801-101112.tar") && !is_snapshot_name("20260801-101112.zip"));
         assert!(!is_snapshot_name("DroidDesk-20260801-101112.zip/../x") && !is_snapshot_name("DroidDesk-2026080-1101112.zip"));
     }
 

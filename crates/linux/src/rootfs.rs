@@ -93,7 +93,7 @@ fn unpack(reader: impl Read, root: &Path, report: &dyn Fn(&Path)) -> Result<()> 
         if name.components().all(|c| matches!(c, Component::CurDir)) {
             continue;
         }
-        let out = security::safe_join(root, &name.to_string_lossy())?;
+        let out = security::safe_join_path(root, &name)?;
         security::ensure_no_symlink_parents(root, &out)?;
         if let Some(parent) = out.parent() {
             fs::create_dir_all(parent).context(format!("create {}", parent.display()))?;
@@ -113,7 +113,7 @@ fn unpack(reader: impl Read, root: &Path, report: &dyn Fn(&Path)) -> Result<()> 
             if kind.is_symlink() {
                 std::os::unix::fs::symlink(&link, &out).context(format!("link {}", out.display()))?;
             } else {
-                let target = security::safe_join(root, &link.to_string_lossy())?;
+                let target = security::safe_join_path(root, &link)?;
                 security::ensure_no_symlink_parents(root, &target)?;
                 fs::hard_link(&target, &out).context(format!("hard link {}", out.display()))?;
                 continue;
@@ -160,6 +160,8 @@ pub fn refresh_dns(root: &Path) -> Result<()> {
 
 /// Android-specific configuration. Idempotent; runs after extraction and before each session.
 pub fn configure(root: &Path, paths: &AppPaths) -> Result<()> {
+    // Before `root` is created below.
+    crate::snapshot::recover_home(&root.join("root"))?;
     open_to_app(root)?;
     for dir in ["dev", "proc", "sys", "run", "tmp", "root", "etc/apt/apt.conf.d", "etc/profile.d", "usr/local/lib", "usr/local/bin"] {
         let dir = root.join(dir);

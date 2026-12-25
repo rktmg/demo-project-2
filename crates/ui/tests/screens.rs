@@ -222,6 +222,37 @@ fn tools_dock_and_snapshots() {
     assert!(rig.sees("Workspace"));
 }
 
+/// From the first tap to the last, with real files.
+#[test]
+fn a_restore_can_be_undone() {
+    use std::os::unix::ffi::OsStrExt;
+    let mut rig = Rig::new();
+    let paths = rig.engine.platform().paths();
+    let home = paths.home();
+    let write = |f: &str, text: &str| droiddesk_core::fsutil::write(&home.join(f), text).unwrap();
+    write("note", "first");
+    let latin1 = home.join(std::ffi::OsStr::from_bytes(b"r\xe9sum\xe9"));
+    std::fs::write(&latin1, "mine").unwrap();
+    installed(&rig);
+    rig.tap("Desktop Tools");
+    rig.tap("Create snapshot");
+    let idle = |r: &mut Rig| {
+        r.settle();
+        r.engine.model().snapshot_busy.is_none()
+    };
+    rig.wait("snapshot", |r| idle(r) && r.sees("Restore"));
+    write("note", "second");
+    rig.tap("Restore");
+    assert!(rig.sees("Restore this snapshot?") && std::fs::read(home.join("note")).unwrap() == b"second");
+    rig.tap("Restore");
+    rig.wait("restored", |r| idle(r) && r.sees("Files from before a restore"));
+    shoot(&mut rig, "09b-kept-files");
+    assert_eq!((std::fs::read(home.join("note")).unwrap(), std::fs::read(&latin1).unwrap()), (b"first".to_vec(), b"mine".to_vec()));
+    rig.tap("Put back");
+    rig.tap("Put back");
+    rig.wait("undone", |r| idle(r) && std::fs::read(home.join("note")).is_ok_and(|t| t == b"second"));
+}
+
 #[test]
 fn storage_settings_and_themes() {
     let mut rig = Rig::new();

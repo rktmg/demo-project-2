@@ -237,3 +237,26 @@ x86-64 with a real Ubuntu, apt and dpkg. None of it is proof for a phone.
   `chroot_safety::setup_never_replaces_an_existing_system`.
 - **Evidence:** `fix/B1.log`. Damaged, closed, set aside, new system beside it, put back, other
   one deleted: the user's file was there at every step.
+
+### B2. Restoring a snapshot lost files: fixed
+
+- **Reproduced:** a file named `bad\xffname` and a set of permissions, snapshot, restore: the file
+  was gone, `.ssh` was open to everybody, owner, times and hard links were lost.
+- **Cause:** the ZIP writer took names as text and left out what did not fit, with a line in the
+  log. Restore then deleted the originals. ZIP knows neither owners nor hard links.
+- **Change:** snapshots are now `.tar.gz` files with a SHA-256 and the number of entries at the end.
+  They keep names of any bytes, modes, owners, times, symbolic and hard links, pipes and empty
+  folders. A file that cannot be read stops the backup with an error. A new snapshot is written to
+  the disk, read again and checked, and only then gets its name. Restore checks the whole file
+  first, unpacks beside the home folder and then exchanges the two. **The replaced files are kept**
+  until the user deletes them, and can be put back. An exchange that was cut off is repaired at the
+  next start.
+- **Earlier snapshots** (`.zip` of 1.3.1, 2.0.0, 2.1.0) can still be restored, with their limits.
+- **Not kept:** extended attributes, fractions of a second, sockets.
+- **Replaced test:** `wrong_mode_or_damage_leaves_home_untouched` damaged one place and accepted
+  either result. `any_damage_is_noticed_before_anything_changes` changes every byte and cuts at
+  every length, and accepts only a refusal.
+- **Regression tests:** 9 in `snapshot.rs`, run as root and as an ordinary user;
+  `screens::a_restore_can_be_undone`; `chroot_safety::a_snapshot_brings_everything_back` on the
+  rooted PC; `native_e2e` in the ARM64 emulator with Android 9's C library.
+- **Evidence:** `fix/B2.log`, `fix/native_B2.log`.

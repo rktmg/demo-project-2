@@ -33,6 +33,7 @@ pub fn installed_helper(paths: &AppPaths) -> PathBuf {
 /// the prefix. The refresh runs on every start because an app update replaces the helper.
 /// A prefix that lacks its shell is left alone: it holds the packages and data of the user.
 pub fn ensure<R: Read + Seek>(paths: &AppPaths, open: impl FnOnce() -> Result<R>, progress: &dyn Progress) -> Result<()> {
+    crate::snapshot::recover_home(&paths.home())?;
     for dir in [paths.tmp(), paths.home(), paths.x11_socket_dir()] {
         fs::create_dir_all(&dir).context(format!("create {}", dir.display()))?;
     }

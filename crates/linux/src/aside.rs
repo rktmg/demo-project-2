@@ -152,7 +152,7 @@ mod tests {
         std::os::unix::fs::symlink("/nonexistent/linux", &link).unwrap();
         assert_eq!(state(&link, never).unwrap(), State::Unusable);
         if droiddesk_security::own_uid() != 0 {
-            fs::set_permissions(&root, fs::Permissions::from_mode(0)).unwrap();
+            fs::set_permissions(&root, fs::Permissions::from_mode(0o0)).unwrap();
             assert!(state(&root, never).is_err());
             fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
         }

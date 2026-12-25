@@ -227,6 +227,7 @@ impl Engine {
         // First: it can make the root filesystem visible to us.
         let existing = self.existing(chroot);
         let asides = aside::list(&self.inner.paths.files);
+        let kept_homes = snapshot::kept_homes(&self.linux_home(chroot));
         let (mode, desktop, distro, running) = match chroot {
             Some(c) => (RuntimeMode::Chroot, c.installed_desktop(), c.distro(), c.is_running()),
             None => {
@@ -244,11 +245,16 @@ impl Engine {
             m.is_home = home;
             m.snapshots = snapshots;
             m.asides = asides;
+            m.kept_homes = kept_homes;
             m.existing = existing.unwrap_or(State::Unusable);
             if !matches!(m.session, SessionState::Starting | SessionState::Stopping) {
                 m.session = if running { SessionState::Running } else { SessionState::Stopped };
             }
         });
+    }
+
+    fn linux_home(&self, chroot: Option<&ChrootRuntime>) -> PathBuf {
+        if chroot.is_some() { self.inner.paths.rootfs().join("root") } else { self.inner.paths.home() }
     }
 
     fn existing(&self, chroot: Option<&ChrootRuntime>) -> Result<State> {
@@ -888,9 +894,11 @@ impl Engine {
         self.spawn("snapshot", move |e| {
             let result = work(e);
             let list = snapshot::list(&e.inner.paths.snapshots());
+            let kept_homes = snapshot::kept_homes(&e.linux_home(e.chroot()));
             e.edit(|m| {
                 m.snapshot_busy = None;
                 m.snapshots = list;
+                m.kept_homes = kept_homes;
             });
             match result {
                 Ok(text) => e.notify(Tone::Success, text),
@@ -931,6 +939,30 @@ impl Engine {
                 Ok(()) => Ok("Snapshot restored".into()),
                 Err(error) => Ok(format!("Files restored, but some packages are missing: {error}")),
             }
+        });
+    }
+
+    /// Undoes a restore: the files from before it come back, and the present ones are kept.
+    pub fn put_home_back(&self, name: &str) {
+        let name = name.to_owned();
+        self.background_job("Putting your files back...", "Your files were not changed", move |e| {
+            e.end_session_and_wait()?;
+            match e.chroot() {
+                Some(c) => c.put_home_back(&name)?,
+                None => snapshot::put_home_back(&e.inner.paths.home(), &name)?,
+            }
+            Ok("Your earlier files are back".into())
+        });
+    }
+
+    pub fn delete_kept_home(&self, name: &str) {
+        let name = name.to_owned();
+        self.background_job("Deleting the earlier files...", "The files were not deleted", move |e| {
+            match e.chroot() {
+                Some(c) => c.delete_kept_home(&name)?,
+                None => snapshot::delete_kept_home(&e.inner.paths.home(), &name)?,
+            }
+            Ok("Earlier files deleted".into())
         });
     }
 

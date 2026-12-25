@@ -120,6 +120,41 @@ fn snapshots(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
             actions.push(Box::new(|a| a.engine.create_snapshot()));
         }
     });
+    for (name, stamp) in &m.kept_homes {
+        ui.add_space(2.0);
+        widgets::card(ui, p, |ui| {
+            let date = droiddesk_runtime::storage::display_stamp(stamp);
+            ui.label(RichText::new("Files from before a restore").size(16.0));
+            ui.label(RichText::new(format!("Replaced on {date}")).size(13.5).color(p.muted));
+            ui.horizontal(|ui| {
+                let idle = m.snapshot_busy.is_none();
+                let kept = name.clone();
+                if widgets::pill(ui, "Put back", &format!("Put back the files of {date}"), PRIMARY, idle).clicked() {
+                    actions.push(Box::new(move |a| {
+                        a.confirm = Some(Confirm {
+                            title: "Use these files again?".into(),
+                            body: "The Linux session will stop. The files in use now are kept too, and appear in this list.".into(),
+                            action: "Put back".into(),
+                            danger: false,
+                            run: Box::new(move |e| e.put_home_back(&kept)),
+                        });
+                    }));
+                }
+                let kept = name.clone();
+                if widgets::pill(ui, "Delete", &format!("Delete the files of {date}"), ERROR, idle).clicked() {
+                    actions.push(Box::new(move |a| {
+                        a.confirm = Some(Confirm {
+                            title: "Delete these files for good?".into(),
+                            body: "Check first that everything you need was restored. This cannot be undone.".into(),
+                            action: "Delete".into(),
+                            danger: true,
+                            run: Box::new(move |e| e.delete_kept_home(&kept)),
+                        });
+                    }));
+                }
+            });
+        });
+    }
     for s in &m.snapshots {
         ui.add_space(2.0);
         widgets::card(ui, p, |ui| {
@@ -133,7 +168,7 @@ fn snapshots(ui: &mut Ui, p: &Palette, m: &Model, actions: &mut Actions) {
                     actions.push(Box::new(move |a| {
                         a.confirm = Some(Confirm {
                             title: "Restore this snapshot?".into(),
-                            body: "The Linux session will stop. Your current Linux files and settings are replaced, and missing packages are installed again.".into(),
+                            body: "The Linux session will stop. The snapshot is checked first. Then its files take the place of your Linux home folder, and missing packages are installed again. The files you have now are kept until you delete them here.".into(),
                             action: "Restore".into(),
                             danger: true,
                             run: Box::new(move |e| e.restore_snapshot(&name)),

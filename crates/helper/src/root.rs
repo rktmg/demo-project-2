@@ -55,6 +55,7 @@ pub fn run(args: &[String]) -> Result<i32> {
         }
         ("delete-aside", [name]) => aside::delete(&paths.files, name, RuntimeMode::Chroot).map(|_| 0),
         ("exec", [program, args @ ..]) => {
+            snapshot::recover_home(&root.join("root"))?;
             rootfs::refresh_dns(&root)?;
             chroot::enter(&root, &paths.x11_socket_dir(), live_session(&paths))?;
             let mut env = env::chroot(Path::new(chroot::CLOSE_RANGE_SHIM).exists());
@@ -105,11 +106,17 @@ pub fn run(args: &[String]) -> Result<i32> {
             Ok(0)
         }
         ("restore", [name]) => {
+            stop(&paths);
             for package in snapshot::restore(&paths.snapshots(), name, &root.join("root"), RuntimeMode::Chroot)? {
                 println!("{package}");
             }
             Ok(0)
         }
+        ("put-home-back", [name]) => {
+            stop(&paths);
+            snapshot::put_home_back(&root.join("root"), name).map(|_| 0)
+        }
+        ("delete-home", [name]) => snapshot::delete_kept_home(&root.join("root"), name).map(|_| 0),
         ("release-home-role", [user]) if user.bytes().all(|c| c.is_ascii_digit()) => Err(replace(
             CommandSpec::new("/system/bin/cmd")
                 .args(["role", "remove-role-holder", "--user", user.as_str(), "android.app.role.HOME", droiddesk_core::APP_ID])

@@ -449,6 +449,14 @@ impl ChrootRuntime {
         Ok(text.lines().filter(|l| security::is_safe_package_name(l)).map(str::to_owned).collect())
     }
 
+    pub fn put_home_back(&self, name: &str) -> Result<()> {
+        self.quietly(&["put-home-back", name]).map(drop)
+    }
+
+    pub fn delete_kept_home(&self, name: &str) -> Result<()> {
+        self.quietly(&["delete-home", name]).map(drop)
+    }
+
     /// Lets root drop our Home role; without it only the user can, in Android's settings.
     pub fn release_home_role(&self) -> Result<()> {
         self.quietly(&["release-home-role", &(security::own_uid() / 100_000).to_string()]).map(drop)
