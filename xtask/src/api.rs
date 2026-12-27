@@ -300,12 +300,13 @@ pub fn check(jar: &Path) -> Res<()> {
     let api = Api::load(jar)?;
     let mut files = vec![];
     sources(&root().join("crates/android/src"), &mut files)?;
-    let own = files.len();
-    sources(&adapter()?, &mut files)?;
+    let adapter = adapter()?;
+    sources(&adapter, &mut files)?;
     let (mut problems, mut checked) = (vec![], 0);
-    for (i, f) in files.iter().enumerate() {
+    for f in &files {
         // Offered by the adapter for apps without glue classes of their own; we do not use it.
-        if i >= own && f.ends_with("inject.rs") {
+        // By folder: the list is sorted as a whole, so its order depends on where the two lie.
+        if f.starts_with(&adapter) && f.ends_with("inject.rs") {
             continue;
         }
         let source = String::from_utf8(read(f)?).map_err(|e| e.to_string())?;
