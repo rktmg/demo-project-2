@@ -26,7 +26,8 @@ The earlier report assumed an unpublished copy of the repository. **That was wro
 | Mesa's Turnip driver, MIT and others | Complete | Yes, identical |
 | `libXlorie.so`, GPL-3.0, with 16 libraries | Complete, commits checked | **Not identical**: same functions and texts, other compiler |
 
-All builds were made on one computer. This is no legal advice, and nobody with legal training has looked at it.
+All byte-for-byte comparisons were made on one computer. GitHub Actions builds the APK with the NDK; its files were
+not compared. The Git history holds the old Termux bootstrap without its source, see [COMPLIANCE.md](../COMPLIANCE.md). This is no legal advice, and nobody with legal training has looked at it.
 **Do not pass on the test APK without both source archives.**
 
 ## Defects
@@ -50,8 +51,8 @@ All builds were made on one computer. This is no legal advice, and nobody with l
 | ARM64 machine with Android 9's C library and system call filter | The four desktops with the real `libXlorie.so` and the APK's PRoot, start and restart | Passed, late panels as above |
 | **Phone** | [DEVICE_TEST_PLAN.md](DEVICE_TEST_PLAN.md) | **Nothing tested** |
 
-Test APK `DroidDesk-3.0.0-test.apk`, development key, SHA-256
-`8bd274b5af47c689236b01cf7eddc652cf7af2533c805bf6cfbba9fb3def0bb8`. It is for tests on phones without a DroidDesk, and no release.
+Test APK `DroidDesk-3.0.0-test.apk`, development key. Its SHA-256 is in `SHA256SUMS`, handed over with it.
+It is for tests on phones without a DroidDesk, and no release.
 
 Also untested: SELinux, graphics chips and the Adreno driver, AAudio, the signature of Ubuntu's image server,
 Firefox, VS Code, an update over 1.3.1.

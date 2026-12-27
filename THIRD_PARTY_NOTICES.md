@@ -59,6 +59,12 @@ libraries". The interface uses Ubuntu Light (Ubuntu Font Licence), Hack (MIT and
 Noto Emoji (OFL), emoji-icon-font (MIT) and Phosphor icons (MIT). TLS certificates come from Mozilla's list
 (CDLA-Permissive-2.0).
 
+**Rust's standard library and compiler runtimes**
+The standard library is MIT OR Apache-2.0, Copyright the Rust project contributors,
+<https://github.com/rust-lang/rust>. The crates inside it are listed in `LICENSES/RUST-CRATES.txt`. The native
+files contain small parts of the compilers' own runtimes: LLVM's under Apache-2.0 with the LLVM exception, and,
+in the Turnip driver, GCC's under GPL-3.0 with the GCC Runtime Library Exception.
+
 ## Installed at run time
 
 DroidDesk lets the owner of the phone download packages directly from Ubuntu, Mozilla and Microsoft.

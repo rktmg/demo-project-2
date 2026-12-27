@@ -12,8 +12,12 @@ fn text<'a>(v: &'a Value, key: &str) -> &'a str {
     v[key].as_str().unwrap_or_default()
 }
 
+/// Packages of Rust's standard library that end up there too.
+const STANDARD: [&str; 3] = ["std", "panic_unwind", "panic_abort"];
+
 /// Everything the shipped packages use when they run, without build and test tools.
-fn shipped(meta: &Value) -> BTreeSet<&str> {
+fn shipped<'a>(meta: &'a Value, roots: &[&str]) -> BTreeSet<&'a str> {
+    let meta: &'a Value = meta;
     let list = |v: &'static str| meta[v].as_array().map(Vec::as_slice).unwrap_or_default();
     let nodes: BTreeMap<&str, &Value> = meta["resolve"]["nodes"]
         .as_array()
@@ -23,7 +27,7 @@ fn shipped(meta: &Value) -> BTreeSet<&str> {
         .collect();
     let mut open: Vec<&str> = list("packages")
         .iter()
-        .filter(|p| SHIPPED.contains(&text(p, "name")))
+        .filter(|p| roots.contains(&text(p, "name")))
         .map(|p| text(p, "id"))
         .collect();
     let mut seen = BTreeSet::new();
@@ -89,32 +93,39 @@ fn license_files(dir: &Path) -> Vec<String> {
     out
 }
 
-pub fn collect(root: &Path, target: &str) -> Result<String, String> {
-    let out = Command::new("cargo")
-        .current_dir(root)
-        .args([
-            "metadata",
-            "--format-version",
-            "1",
-            "--locked",
-            "--filter-platform",
-            target,
-        ])
-        .output()
-        .map_err(|e| e.to_string())?;
+/// What cargo knows about the workspace of `manifest`, or of the folder `root`.
+fn metadata(root: &Path, manifest: Option<&Path>, target: &str) -> Result<Value, String> {
+    let mut c = Command::new("cargo");
+    c.current_dir(root)
+        .args(["metadata", "--format-version", "1", "--locked"])
+        .args(["--filter-platform", target]);
+    if let Some(m) = manifest {
+        c.arg("--manifest-path").arg(m);
+    }
+    let out = c.output().map_err(|e| e.to_string())?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).into_owned());
     }
-    let meta: Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
-    let ids = shipped(&meta);
+    serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())
+}
+
+/// `library` is the manifest of Rust's standard library, part of the component `rust-src`.
+pub fn collect(root: &Path, library: &Path, target: &str) -> Result<String, String> {
+    let app = metadata(root, None, target)?;
+    let standard = metadata(root, Some(library), target)?;
+    let mut found = BTreeMap::new();
+    for (meta, roots) in [(&app, &SHIPPED[..]), (&standard, &STANDARD[..])] {
+        let ids = shipped(meta, roots);
+        for p in meta["packages"].as_array().into_iter().flatten() {
+            if ids.contains(text(p, "id")) && !p["source"].is_null() {
+                found.insert(format!("{} {}", text(p, "name"), text(p, "version")), p);
+            }
+        }
+    }
     let mut list = String::new();
     // The same text is used by many packages.
     let mut texts: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for p in meta["packages"].as_array().into_iter().flatten() {
-        if !ids.contains(text(p, "id")) || p["source"].is_null() {
-            continue;
-        }
-        let name = format!("{} {}", text(p, "name"), text(p, "version"));
+    for (name, p) in found {
         list.push_str(&format!(
             "{name}\n    License: {}\n    Source:  {}\n",
             text(p, "license"),

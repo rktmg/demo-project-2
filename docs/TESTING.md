@@ -186,6 +186,20 @@ the next start of the desktop; until then a terminal showed an empty home.
 
 These runs found three faults, now fixed.
 
+### GitHub Actions
+
+On 28 December 2026 the first push to GitHub ran the workflow on another computer for the first time, with
+Rust 1.100 and Android's NDK. It found three faults that the computer used until then could not show:
+
+| Fault | Cause |
+|---|---|
+| The APK was not built: `out of memory` | The NDK's compiler puts the headers and code of PRoot's loader into one segment, 128 GB long |
+| A lint failed | Newer Rust |
+| The API check reported names that the app never calls | It skipped a file by its position in a list whose order depends on folder names |
+
+All three are fixed and both jobs pass: 187 tests, the check of 265 libraries against known weaknesses, the APK
+build and the API names for Android 28 and 36.
+
 - Turned below a large window, XFCE's hidden dock was left standing in the middle of the upright screen.
   DroidDesk now makes it find its place again.
 

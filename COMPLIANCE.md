@@ -25,6 +25,17 @@ sources with the checksum in `vendor/proot/README.md`.
 
 All of it on one computer. The exact compiler for DroidDesk's own part is in `docs/BUILDING.md`.
 
+The source archive holds what is listed in `vendor/sources.txt` and the Rust libraries of `Cargo.lock`.
+Compilers, Android's NDK and Rust's standard library are not in it. Make it with `DROIDDESK_BUILD_STD=1` to
+include the libraries that the standard library needs.
+
+## The Git history holds more than the release
+
+Publishing the repository also publishes every old file in it. `assets/bootstrap-aarch64.zip` (31 MB) is a set
+of Termux's programs under several licenses, the GPL among them, which DroidDesk up to 2.1.1 shipped. Neither
+this repository nor the source archive has their source. Removing the file means rewriting the history, which
+was not done. Keeping the repository private avoids handing it on.
+
 ## Obligations
 
 | Part | License | What it asks for | Where it is met |
@@ -57,6 +68,8 @@ everything in the APK that is not in this repository into one archive for the re
 - [ ] **`libXlorie.so` was not rebuilt byte for byte.** Everything points to Termux:X11's own GitHub Actions
       and to commit `455aeee7`, see `vendor/libXlorie/README.md`. The original download is no longer offered
       and could not be compared. To remove the doubt, build the library with NDK r28c and ship that build.
+- [ ] **The old Termux bootstrap in the Git history** has no source beside it, see above. Before the repository
+      stays public: keep it private, or publish a history without that file.
 - [ ] Have a maintainer or lawyer review this file. Nothing here claims that every obligation is met.
 
 ## Done
@@ -75,5 +88,5 @@ everything in the APK that is not in this repository into one archive for the re
 - [x] Source of PRoot and talloc in the repository, compiled with every build
 - [x] Author and license of the wallpaper
 - [x] Libraries of unknown origin removed (`libtalloc.so`, `libandroid-shmem.so`)
-- [x] License list of all Rust libraries, generated from `Cargo.lock`
+- [x] License list of all Rust libraries, generated from `Cargo.lock` and from the standard library
 - [x] Source and build of every other native file is in this repository, or named with commands

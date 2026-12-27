@@ -516,7 +516,8 @@ fn main() {
             }
             None => Err("sources needs the name of the archive to write".into()),
         },
-        "licenses" => licenses::collect(&root(), ANDROID)
+        "licenses" => sources::rust_library()
+            .and_then(|library| licenses::collect(&root(), &library, ANDROID))
             .and_then(|t| write(&root().join("LICENSES/RUST-CRATES.txt"), t.as_bytes())),
         "dex" | "manifest" => match args.next() {
             Some(file) => write(

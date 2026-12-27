@@ -80,7 +80,7 @@ fn rustc(args: &[&str]) -> Res<String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
-fn rust_library() -> Res<PathBuf> {
+pub fn rust_library() -> Res<PathBuf> {
     let path = PathBuf::from(rustc(&["--print", "sysroot"])?)
         .join("lib/rustlib/src/rust/library/Cargo.toml");
     path.exists()

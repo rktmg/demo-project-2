@@ -33,4 +33,4 @@ A release needs every box. The signed APK is made last. How to sign is in
 - [ ] `cargo xtask apk --key … --cert … --out droiddesk-3.0.0.apk`
 - [ ] `apksigner verify --print-certs`: same certificate as 1.3.1
 - [ ] Upgrade over the published 1.3.1 on a phone, once more with this very file
-- [ ] Tag, release notes, source archive and the archive of `cargo xtask sources`
+- [ ] Tag, release notes, source archive and the archive of `DROIDDESK_BUILD_STD=1 cargo xtask sources`
