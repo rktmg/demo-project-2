@@ -146,6 +146,9 @@ pub fn build(compiler: &Compiler, root: &Path, out: &Path) -> Res<Built> {
         .arg(format!(
             "-Wl,--build-id=none,-Ttext={address},-z,noexecstack,-z,max-page-size=16384"
         ))
+        // Android's compiler turns this off for API 28. The headers and the code, which lie
+        // 128 GB apart, would then share one segment, and the file would be as long.
+        .arg("-Wl,--rosegment")
         .arg("-o")
         .arg(&loader)
         .args(&parts))?;
