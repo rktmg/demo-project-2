@@ -35,10 +35,10 @@ impl Speaker for Sound {
 impl Microphone for Sound {
     fn record(&mut self, samples: &mut [u8]) -> Result<()> {
         std::thread::sleep(Duration::from_secs_f64(samples.len() as f64 / 192_000.0));
-        for frame in samples.chunks_exact_mut(4) {
+        for frame in samples.as_chunks_mut::<4>().0 {
             let level = (f64::from(self.1) * 1000.0 * std::f64::consts::TAU / 48_000.0).sin();
             let level = ((level * 12_000.0) as i16).to_le_bytes();
-            frame.copy_from_slice(&[level[0], level[1], level[0], level[1]]);
+            *frame = [level[0], level[1], level[0], level[1]];
             self.1 = (self.1 + 1) % 48_000;
         }
         Ok(())
